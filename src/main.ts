@@ -1,3 +1,4 @@
+import {backend,desktop,full,kind,metadata,legacy} from './storage-v2/bridge';
 import { Plugin, PluginSettingTab, Setting, Notice, TFile, normalizePath, Menu, Modal } from 'obsidian';
 import { newBook, newPage, Notebook, Paper, Pen, InkProfile, clone, parseBook } from './model';
 import { notebookWizard, PAPER_NAMES, coverPreview } from './templates';
@@ -36,6 +37,7 @@ export default class PenbookPlugin extends Plugin {
       this.addCommand({id,name,checkCallback:checking=>{const v=this.app.workspace.getActiveViewOfType(PenbookView),target=document.activeElement?.closest('.prompt')?null:document.activeElement;if(!v||!v.canShortcut(id,target))return false;if(!checking)void v.executeShortcut(id,false,target).catch(error=>{console.error('Penbook',error);new Notice(String(error));});return true;}});
     }
     this.registerEvent(this.app.workspace.on('file-menu',(menu,file)=>{
+      if(file instanceof TFile && file.extension==='penbook' && desktop(this.app)){menu.addItem(i=>i.setTitle('升级为 V2 副本（保留原件）').onClick(()=>void this.migrate(file).catch(e=>new Notice(String(e)))));menu.addItem(i=>i.setTitle('恢复中断保存的写入锁').onClick(()=>{void backend(this.app).unlockInterrupted(full(this.app,file.path)).then(ok=>new Notice(ok?'已解锁，重新打开将读取完整提交':'没有中断写入锁')).catch(e=>new Notice(String(e)))}));}
       if(file instanceof TFile && file.extension==='pdf')menu.addItem(i=>i.setTitle('用 Penbook 批注 PDF').setIcon('pb-pen').onClick(()=>void this.fromPdf(file)));
       if(file instanceof TFile && file.extension==='penbook')menu.addItem(i=>i.setTitle('复制笔记本').setIcon('pb-copy').onClick(()=>void this.duplicate(file)));
     }));
@@ -48,7 +50,7 @@ export default class PenbookPlugin extends Plugin {
     this.registerMarkdownCodeBlockProcessor('penbook',async(source,el,ctx)=>{
       const [path,pageId]=source.trim().split('#');const file=this.app.metadataCache.getFirstLinkpathDest(path,ctx.sourcePath);
       if(!file||file.extension!=='penbook'){el.setText('找不到 Penbook 笔记本');return;}
-      try{const book=parseBook(await this.app.vault.read(file)),page=book.pages.find(p=>p.id===pageId)??book.pages[0];
+      try{const book=await metadata(this.app,file),page=book.pages.find(p=>p.id===pageId)??book.pages[0];
         const button=el.createEl('button',{text:`${book.title} · ${page.title||'第 '+(book.pages.indexOf(page)+1)+' 页'}`});icon(button,'notebook');
         button.onclick=async()=>{const leaf=this.app.workspace.getLeaf(false);await leaf.openFile(file);if(leaf.view instanceof PenbookView)leaf.view.goToId(page.id);};
         const cached=this.app.vault.getAbstractFileByPath(`${file.parent?.path??''}/${file.basename}.preview.png`);if(cached instanceof TFile)el.createEl('img',{attr:{src:this.app.vault.getResourcePath(cached),alt:book.title}});
@@ -67,10 +69,12 @@ export default class PenbookPlugin extends Plugin {
   async createNotebook(title?:string,book?:Notebook){
     if(!title){const draft=await notebookWizard(this.app,this.settings.paper);if(!draft)return;book=draft;title=draft.title;}
     const safe=title.replace(/[\\/:*?"<>|#\[\]]/g,'-'),folder=await this.folder(this.settings.folder);
-    const path=await this.unique(`${folder?folder+'/':''}${safe}.penbook`);const file=await this.app.vault.create(path,JSON.stringify(book??newBook(title,this.settings.paper)));
+    const path=await this.unique(`${folder?folder+'/':''}${safe}.penbook`);const data=book??newBook(title,this.settings.paper);let file:TFile;if(desktop(this.app)){await backend(this.app).createDoc(full(this.app,path),data);file=await this.waitFile(path)}else file=await this.app.vault.create(path,JSON.stringify(data));
     const leaf=this.app.workspace.getLeaf(false);await leaf.openFile(file);return leaf.view instanceof PenbookView?leaf.view:undefined;
   }
-  async duplicate(file:TFile){const b=parseBook(await this.app.vault.read(file));b.title+=' 副本';b.created=new Date().toISOString();await this.createNotebook(b.title,b);}
+  async waitFile(path:string){for(let i=0;i<100;i++){const f=this.app.vault.getAbstractFileByPath(path);if(f instanceof TFile)return f;await new Promise(r=>setTimeout(r,50))}throw Error('文件已写入：'+path+'。请从文件列表打开。')}
+  async migrate(file:TFile){const view=this.app.workspace.getActiveViewOfType(PenbookView);if(view?.file?.path===file.path)await view.saveForMigration();const dest=await this.unique(file.path.slice(0,-8)+'-V2.penbook');new Notice('正在逐块迁移并校验；保留 V1 原件。');await backend(this.app).migrateV1(full(this.app,file.path),full(this.app,dest));new Notice('已生成并校验：'+dest);return this.waitFile(dest)}
+  async duplicate(file:TFile){const path=await this.unique(file.path.slice(0,-8)+' 副本.penbook');await this.app.vault.copy(file,path);new Notice('已复制：'+path)}
   async fromPdf(file?:TFile){const pdf=file??await pickFile(this.app,f=>f.extension==='pdf','选择库中的 PDF');if(!pdf)return;const view=await this.createNotebook(pdf.basename);if(view)await view.importVaultFile(pdf,true);}
 }
 export const PAPERS=PAPER_NAMES;
@@ -80,8 +84,8 @@ class Library extends Modal {
   async onOpen(){
     this.titleEl.setText('Penbook · 笔记本');const search=this.contentEl.createEl('input',{attr:{placeholder:'搜索名称、标签、页面内容…',type:'search'}});search.addClass('pb-library-search');
     const list=this.contentEl.createDiv('pb-library');const entries: {file:TFile;book:Notebook}[]=[];
-    for(const file of this.app.vault.getFiles().filter(f=>f.extension==='penbook').sort((a,b)=>b.stat.mtime-a.stat.mtime)){try{entries.push({file,book:parseBook(await this.app.vault.read(file))});}catch{/* Invalid files remain available in the vault. */}}
-    const draw=()=>{list.empty();const query=search.value.toLowerCase();for(const {file,book} of entries){if(query&&!`${book.title} ${book.tags.join(' ')} ${book.pages.map(p=>p.title+' '+p.tags.join(' ')+' '+p.pdfText+' '+p.ocr+' '+p.items.map(o=>o.text??'').join(' ')).join(' ')}`.toLowerCase().includes(query))continue;
+    for(const file of this.app.vault.getFiles().filter(f=>f.extension==='penbook').sort((a,b)=>b.stat.mtime-a.stat.mtime)){try{entries.push({file,book:await metadata(this.app,file)});}catch{/* Invalid files remain available in the vault. */}}
+    const draw=()=>{list.empty();const query=search.value.toLowerCase();for(const {file,book} of entries){if(query&&!`${book.title} ${book.tags.join(' ')} ${book.pages.map(p=>p.title+' '+p.tags.join(' ')+' '+p.pdfText+' '+p.ocr+' '+((p as any).indexedText??'')+' '+p.items.map(o=>o.text??'').join(' ')).join(' ')}`.toLowerCase().includes(query))continue;
       const card=list.createEl('button',{cls:'pb-library-card'});const cover=card.createDiv({cls:'pb-book-cover'});if(book.hasCover!==false)coverPreview(cover,book);else cover.style.background=book.pages[0].color;card.createEl('strong',{text:book.title});card.createEl('small',{text:`${book.pages.length} 页 · ${file.path}`});card.onclick=async()=>{this.close();await this.app.workspace.getLeaf(false).openFile(file);};}
       if(!list.children.length)list.createEl('p',{text:'没有匹配的笔记本。使用左侧钢笔按钮新建。'});
     };search.oninput=draw;draw();

@@ -1,3 +1,4 @@
+import {stub} from './storage-v2/hooks';
 import { Item, Notebook, clone } from './model';
 export type Snapshot=Pick<Notebook,'pages'|'title'|'cover'|'tags'>;
 /** Share unchanged immutable item copies between history entries. */
@@ -5,7 +6,7 @@ export class SnapshotStore{
   private items=new WeakMap<Item,{key:string;points:Item['points'];masks:Item['eraseMasks'];ink:Item['frozenInk'];copy:Item}>();
   capture(book:Notebook):Snapshot{
     return{title:book.title,cover:book.cover,tags:[...book.tags],pages:book.pages.map(page=>{
-      const items=page.items.map(item=>{
+      const lazy=stub(page);if(lazy)return lazy;const items=page.items.map(item=>{
         const {points,eraseMasks,frozenInk,...rest}=item,key=JSON.stringify(rest),cached=this.items.get(item);
         if(cached&&cached.key===key&&cached.points===points&&cached.masks===eraseMasks&&cached.ink===frozenInk)return cached.copy;
         const copy=clone(item);this.items.set(item,{key,points,masks:eraseMasks,ink:frozenInk,copy});return copy;

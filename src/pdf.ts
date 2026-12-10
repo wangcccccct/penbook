@@ -1,3 +1,5 @@
+import {rangedPDF} from './pdf-range.mjs';
+import {ranged} from './storage-v2/hooks';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import pdfWorkerSource from 'pdfjs-dist/legacy/build/pdf.worker.mjs';
 import { PDFDocument, PDFPage, PDFName, PDFRef, PDFDict, degrees } from 'pdf-lib';
@@ -28,23 +30,25 @@ export class PDFs {
     const old=[...this.docs.values()],worker=this.worker,port=this.port;this.docs.clear();this.worker=undefined;this.port=undefined;
     await Promise.allSettled([...old.map(async p=>(await p).cleanup()),...this.disposing]);worker?.destroy();port?.terminate();
   }
+  private ensureWorker(){if(!this.worker){
+        const workerUrl=URL.createObjectURL(new Blob([pdfWorkerSource],{type:'text/javascript'}));
+        try{this.port=new Worker(workerUrl,{type:'module',name:'penbook-pdf'});this.worker=pdfjs.PDFWorker.create({port:this.port});}catch(error){URL.revokeObjectURL(workerUrl);this.port?.terminate();throw error;}
+        void this.worker.promise.then(()=>URL.revokeObjectURL(workerUrl),()=>URL.revokeObjectURL(workerUrl));
+      }
+      return this.worker}
+
   document(key: string, book: Notebook) {
     let p = this.docs.get(key);
     if (!p) {
       const r=book.resources[key]; if(!r || r.type!=='pdf') throw new Error('PDF 资源缺失');
       // A blob URL gives the worker the same app:// origin without modifying
       // the host window's pdfjsWorker global used by Obsidian's PDF reader.
-      if(!this.worker){
-        const workerUrl=URL.createObjectURL(new Blob([pdfWorkerSource],{type:'text/javascript'}));
-        try{this.port=new Worker(workerUrl,{type:'module',name:'penbook-pdf'});this.worker=pdfjs.PDFWorker.create({port:this.port});}catch(error){URL.revokeObjectURL(workerUrl);this.port?.terminate();throw error;}
-        void this.worker.promise.then(()=>URL.revokeObjectURL(workerUrl),()=>URL.revokeObjectURL(workerUrl));
-      }
-      const worker=this.worker;
+      const worker=this.ensureWorker();
       p=(async()=>{
-        return pdfjs.getDocument({worker,data:decode(r.data),cMapUrl:this.asset('cmaps/'),cMapPacked:true,standardFontDataUrl:this.asset('standard_fonts/'),wasmUrl:this.asset('wasm/'),useWorkerFetch:false}).promise;
+        const source=ranged(r),opts={worker,cMapUrl:this.asset('cmaps/'),cMapPacked:true,standardFontDataUrl:this.asset('standard_fonts/'),wasmUrl:this.asset('wasm/'),useWorkerFetch:false};return source?rangedPDF(pdfjs,source,opts).promise:pdfjs.getDocument({...opts,data:decode(r.data)}).promise;
       })();
       this.docs.set(key,p);
-      this.sizes.set(key,r.size??r.data.length*1.5);
+      this.sizes.set(key,ranged(r)?.size??r.size??r.data.length*1.5);
       void p.catch(()=>{if(this.docs.get(key)===p)this.docs.delete(key);});
     }
     this.docs.delete(key);this.docs.set(key,p);return p;

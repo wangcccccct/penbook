@@ -1,0 +1,17 @@
+import { App, Platform, FileSystemAdapter, TFile } from 'obsidian';
+import type { Notebook, Resource, Page } from '../model';
+import { parseBook } from '../model';
+import { installHooks,searchText,type ByteSource } from './hooks';
+export type {ByteSource} from './hooks';
+export interface Store{pin(id:string):void;book:Notebook;capture():unknown;save(plan:unknown):Promise<unknown>;close():Promise<void>;source(id:string):ByteSource|undefined;attach(r:Resource,source:ByteSource):void;restore(p:Page):Page}
+interface Backend{pageSearchText(p:Page):string;formatOf(path:string):Promise<string>;openDoc(path:string):Promise<Store>;createDoc(path:string,b:Notebook):Promise<void>;migrateV1(src:string,dest:string):Promise<void>;fileSource(path:string):Promise<ByteSource>;blobSource(f:Blob):ByteSource;unlockInterrupted(path:string):Promise<boolean>;snapshotStub(p:Page):Page|null;pendingPage(p:Page):unknown;sourceFor(r:Resource):ByteSource|undefined}
+let api:Backend|undefined;
+export const desktop=(app:App)=>Platform.isDesktopApp&&app.vault.adapter instanceof FileSystemAdapter;
+export const full=(app:App,path:string)=>(app.vault.adapter as FileSystemAdapter).getFullPath(path);
+export function backend(app:App){if(!desktop(app))throw Error('此端未提供安全的本地随机读取与原子写入，无法使用 V2 笔记本；原件未修改。');if(!api){const path=full(app,app.vault.configDir+'/plugins/penbook/storage.cjs');api=require('node:module').createRequire(path)(path) as Backend;installHooks(api)}return api}
+export async function kind(app:App,f:TFile){if(desktop(app))return backend(app).formatOf(full(app,f.path));if(f.stat.size>32*1024*1024)throw Error('此设备没有可靠的随机读取接口，不整包打开超过 32 MiB 的笔记本。');const raw=new Uint8Array(await app.vault.readBinary(f));return raw[0]===80&&raw[1]===75?'v2':'v1'}
+export async function legacy(app:App,f:TFile){if(f.stat.size>48*1024*1024)throw Error('较大的 V1 笔记本请右键文件 → 升级为 V2 副本；原件保留。');return parseBook(await app.vault.read(f))}
+export async function metadata(app:App,f:TFile){if(await kind(app,f)!=='v2')return legacy(app,f);const s=await backend(app).openDoc(full(app,f.path));try{ // Library metadata only. No PDF, no ink read.
+return {...s.book,pages:s.book.pages.map(p=>Object.fromEntries(Object.keys(p).filter(k=>k!=='items').map(k=>[k,(p as any)[k]]) .concat([['items',[]],['indexedText',searchText(p)]])) as unknown as Page),resources:{}}}finally{await s.close()}}
+
+export async function readNotebook<T>(app:App,file:TFile,fn:(b:Notebook)=>Promise<T>){if(await kind(app,file)!=='v2')return fn(await legacy(app,file));const store=await backend(app).openDoc(full(app,file.path));try{return await fn(store.book)}finally{await store.close()}}

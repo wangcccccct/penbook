@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2
+
+- Add ZIP64-backed desktop notebooks. Page ink loads on demand, and embedded PDFs are kept byte-for-byte and read in ranges.
+- Add an explicit command to upgrade a legacy notebook to a verified V2 copy; the original remains untouched.
+- Append checked saves, retain the last complete save after an interruption, and reject conflicting writes.
+
 ## 0.3.1
 
 - Use Obsidian's settings heading and CSS APIs to satisfy current community review checks.
