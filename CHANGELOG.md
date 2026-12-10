@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+
+- Reduce memory use when first importing PDFs of at least 64 MiB by deferring image data that the indexing pass does not need. Rendering and the embedded PDF stay unchanged.
+- Recheck large legacy migration, last-page rendering, and save interruption recovery on macOS.
+
 ## 0.3.2
 
 - Add ZIP64-backed desktop notebooks. Page ink loads on demand, and embedded PDFs are kept byte-for-byte and read in ranges.

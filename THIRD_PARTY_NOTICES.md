@@ -18,3 +18,5 @@ Penbook uses the following open-source packages. Their license texts are include
 | `splaytree` | 3.2.3 | MIT |
 
 The complete package metadata and dependency versions are recorded in `package-lock.json`. These third-party components remain under their respective licenses; the MIT license for Penbook does not replace or alter them.
+
+V2 containers use zip.js (BSD-3-Clause) and stream-json / stream-chain (BSD-3-Clause); the shipped distribution includes their license files. For large V2 PDF imports only, Penbook applies a narrow transformation to its dedicated PDF.js indexing worker so it doesn't eagerly fetch raw image pixels when walking text resources. The viewing/rendering worker is the original pdfjs-dist build. PDF.js is licensed under Apache-2.0.

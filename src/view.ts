@@ -730,7 +730,7 @@ export class PenbookView extends FileView {
   private async importResource(resource:Resource,replaceEmpty=false){
     const key=uid(),book=this.book,before=this.snapshot(),isPdf=resource.type==='pdf';book.resources[key]=resource;
     try{
-      if(isPdf){new Notice('正在导入 PDF…');const pages=await this.pdfs.withDocument(key,book,pdf=>importPdfPages(pdf,key,resource.name,book));if(this.closed||this.book!==book)throw new Error('笔记本已切换，导入已取消');if(pages.length>256)this.layout='single';if(replaceEmpty&&book.pages.length===1&&!this.page.items.length&&!this.page.background){book.pages=pages;this.index=0;}else{book.pages.splice(this.index+1,0,...pages);this.index++;}
+      if(isPdf){new Notice('正在导入 PDF…');const pages=await this.pdfs.importDocument(key,book,pdf=>importPdfPages(pdf,key,resource.name,book));if(this.closed||this.book!==book)throw new Error('笔记本已切换，导入已取消');if(pages.length>256)this.layout='single';if(replaceEmpty&&book.pages.length===1&&!this.page.items.length&&!this.page.background){book.pages=pages;this.index=0;}else{book.pages.splice(this.index+1,0,...pages);this.index++;}
       }else{const img=await this.renderer.image(key,this.book);const w=Math.min(img.width,this.page.width*.75),h=w*img.height/img.width;this.page.items.push({...item('image',40,40,w,h,this.color),resource:key});}
       this.changed(before);this.render();
     }catch(error){delete book.resources[key];throw error;}

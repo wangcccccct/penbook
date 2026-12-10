@@ -1,3 +1,4 @@
+import {patchWorker} from './storage-v2/pdf-index-worker.mjs';
 import {rangedPDF} from './pdf-range.mjs';
 import {ranged} from './storage-v2/hooks';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -37,6 +38,15 @@ export class PDFs {
       }
       return this.worker}
 
+  // Dedicated PDF.js worker only for the metadata pass over large source PDFs.
+  // Render, edits, export and ordinary reads retain the stock worker.
+  async importDocument<T>(key:string,book:Notebook,work:(pdf:pdfjs.PDFDocumentProxy)=>Promise<T>){
+    const source=ranged(book.resources[key]);if(!source||source.size<64*1024*1024)return this.withDocument(key,book,work);
+    const url=URL.createObjectURL(new Blob([patchWorker(pdfWorkerSource)],{type:'text/javascript'}));
+    let port:Worker|undefined,worker:pdfjs.PDFWorker|undefined,task:ReturnType<typeof pdfjs.getDocument>|undefined;
+    try{port=new Worker(url,{type:'module',name:'penbook-pdf-index'});worker=pdfjs.PDFWorker.create({port});await worker.promise;const loading=rangedPDF(pdfjs,source,{worker,cMapUrl:this.asset('cmaps/'),cMapPacked:true,standardFontDataUrl:this.asset('standard_fonts/'),wasmUrl:this.asset('wasm/'),useWorkerFetch:false});task=loading.task;return await work(await loading.promise)}
+    finally{try{await task?.destroy()}finally{worker?.destroy();port?.terminate();URL.revokeObjectURL(url)}}
+  }
   document(key: string, book: Notebook) {
     let p = this.docs.get(key);
     if (!p) {

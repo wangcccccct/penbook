@@ -1,6 +1,6 @@
 {
   "name": "obsidian-penbook",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "license": "MIT",
   "description": "A Goodnotes-inspired handwriting experience for Obsidian, independently implemented from scratch.",
   "author": "Penbook contributors",
@@ -29,7 +29,7 @@
     "@zip.js/zip.js": "^2.25.1",
     "clipper-lib": "^6.4.2",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^6.4.299",
+    "pdfjs-dist": "6.4.299",
     "perfect-freehand": "^1.2.2",
     "polygon-clipping": "^0.15.7",
     "stream-json": "^1.9.1"

@@ -1,5 +1,10 @@
+import {patchWorker} from './src/storage-v2/pdf-index-worker.mjs';
 import { build, context } from 'esbuild';
 import { mkdir, copyFile, cp, readFile } from 'node:fs/promises';
+// Fail closed on upstream PDF.js changes instead of silently building an unreviewed transform.
+const pdfVersion=JSON.parse(await readFile('node_modules/pdfjs-dist/package.json','utf8')).version;
+if(pdfVersion!=='6.4.299')throw Error('Audit the indexed-PDF worker for version '+pdfVersion);
+patchWorker(await readFile('node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs','utf8'));
 const out = process.env.PENBOOK_OUT || 'release/penbook';
 await mkdir(out, { recursive: true });
 await build({entryPoints:['src/storage-v2/doc.mjs'],bundle:true,platform:'node',format:'cjs',target:'node22',outfile:out+'/storage.cjs',minify:true});

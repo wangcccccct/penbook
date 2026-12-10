@@ -1,8 +1,9 @@
-# Penbook 0.3.2
+# Penbook 0.3.3
 
-- Add ZIP64-backed desktop notebooks. Page ink loads on demand, and embedded PDFs are kept byte-for-byte and read in ranges.
-- Add an explicit command to upgrade a legacy notebook to a verified V2 copy; the original remains untouched.
-- Append checked saves, retain the last complete save after an interruption, and reject conflicting writes.
+- Reduce memory use when first importing PDFs of at least 64 MiB by deferring image data that the indexing pass does not need. Rendering and the embedded PDF stay unchanged.
+- Recheck large legacy migration, last-page rendering, and save interruption recovery on macOS.
+
+On the same synthetic 2,000-page, 2.15 GB PDF on macOS, peak process memory for first import decreased from 2.60 GB to 558 MB. This is a test result, not a guarantee for every PDF.
 
 ## Install or update
 
