@@ -1,5 +1,6 @@
 import {patchWorker} from './storage-v2/pdf-index-worker.mjs';
 import {rangedPDF} from './pdf-range.mjs';
+import {pdfVectorScene,pdfImageRGBA,type PdfVectorPlacement,type PdfVectorScene} from './pdf-vector.mjs';
 import {ranged} from './storage-v2/hooks';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import pdfWorkerSource from 'pdfjs-dist/legacy/build/pdf.worker.mjs';
@@ -18,6 +19,8 @@ export class PDFs {
   private port?:Worker;
   private renders=new Set<pdfjs.RenderTask>();
   private queue=new RenderQueue(2);
+  private vectorQueue=new RenderQueue(1);
+  private vectorCache=new BudgetCache<string,PdfVectorPlacement|null>(12*1024*1024);
   private backgrounds=new BudgetCache<string,HTMLCanvasElement>(32*1024*1024,canvas=>{canvas.width=canvas.height=1;});
   private generation=0;
   private leases=new Map<string,number>();
@@ -27,7 +30,7 @@ export class PDFs {
   constructor(private asset: (path: string) => string) {}
   async clear() {
     if(this.idleTimer!==undefined)clearTimeout(this.idleTimer);this.idleTimer=undefined;this.leases.clear();this.sizes.clear();
-    this.generation++;for(const task of this.renders)task.cancel();this.renders.clear();this.backgrounds.clear();
+    this.generation++;for(const task of this.renders)task.cancel();this.renders.clear();this.backgrounds.clear();this.vectorCache.clear();
     const old=[...this.docs.values()],worker=this.worker,port=this.port;this.docs.clear();this.worker=undefined;this.port=undefined;
     await Promise.allSettled([...old.map(async p=>(await p).cleanup()),...this.disposing]);worker?.destroy();port?.terminate();
   }
@@ -72,6 +75,112 @@ export class PDFs {
   private trimDocuments(all=false){
     let bytes=[...this.sizes.values()].reduce((sum,size)=>sum+size,0);
     for(const[key,promise]of this.docs){if(this.leases.get(key))continue;if(!all&&(this.docs.size<=1||this.docs.size<=3&&bytes<=96*1024*1024))break;this.docs.delete(key);bytes-=this.sizes.get(key)??0;this.sizes.delete(key);this.leases.delete(key);const dispose=promise.then(pdf=>pdf.loadingTask.destroy()).catch(()=>{});this.disposing.add(dispose);void dispose.finally(()=>this.disposing.delete(dispose));}
+  }
+  private awaitPdfObject<T>(cache:pdfjs.PDFPageProxy['commonObjs'],key:string,signal:AbortSignal):Promise<T|undefined>{
+    if(signal.aborted)return Promise.resolve(undefined);
+    if(cache.has(key))return Promise.resolve(cache.get(key) as T);
+    return new Promise<T|undefined>(resolve=>{
+      const done=(x?:T)=>{clearTimeout(timer);signal.removeEventListener('abort',abort);resolve(x)};
+      const abort=()=>done(),timer=window.setTimeout(abort,750);
+      signal.addEventListener('abort',abort,{once:true});
+      try{cache.get(key,done)}catch{done()}
+    });
+  }
+  private async vectorImages(page:pdfjs.PDFPageProxy,ops:Awaited<ReturnType<pdfjs.PDFPageProxy['getOperatorList']>>,signal:AbortSignal){
+    const images=new Map<unknown,string>(),requests=new Set<unknown>();
+    if(ops.fnArray.length>20000)return images;
+    for(let i=0;i<ops.fnArray.length;i++)if(ops.fnArray[i]===pdfjs.OPS.paintImageXObject||ops.fnArray[i]===pdfjs.OPS.paintInlineImageXObject)requests.add(ops.argsArray[i]?.[0]);
+    if(requests.size>12)return images;
+    let pixels=0;
+    for(const key of requests){
+      if(signal.aborted)return images;
+      type Img={width:number;height:number;bitmap?:ImageBitmap;data?:Uint8Array|Uint8ClampedArray;kind?:number};
+      const source:Img|undefined=typeof key!=='string'?key as Img:await this.awaitPdfObject<Img>(key.startsWith('g_')?page.commonObjs:page.objs,key,signal);
+      if(!source||signal.aborted)continue;
+      const {width,height}=source;
+      if(!Number.isInteger(width)||!Number.isInteger(height)||width<=0||height<=0||width*height>1000000)continue;
+      pixels+=width*height;if(pixels>2_000_000)break;
+      const scratch=document.createElement('canvas');scratch.width=width;scratch.height=height;
+      try{
+        const ctx=scratch.getContext('2d')!;
+        if(source.bitmap)ctx.drawImage(source.bitmap,0,0);
+        else{const data=pdfImageRGBA(source);if(!data)continue;const image=ctx.createImageData(width,height);image.data.set(data);ctx.putImageData(image,0,0);}
+        const png=scratch.toDataURL('image/png');if(png.length<1_250_000)images.set(key,png);
+      }finally{scratch.width=scratch.height=1;}
+    }
+    return images;
+  }
+  // Drawing source geometry needs a separate PDF.js session with glyph outlines.
+  // Keep the normal PDF.js renderer unmodified. The optional probe reads one
+  // page with its own capped range budget, never a second full large document.
+  private vectorKey(page:Page){const bg=page.background;return JSON.stringify([bg?.resource,bg?.page,page.backgroundRotation,page.backgroundCrop,page.pdfAnnotationIds]);}
+  cachedVectorBackground(page:Page){return page.background?this.vectorCache.get(this.vectorKey(page)):undefined;}
+  async vectorBackground(page:Page,book:Notebook,signal:AbortSignal):Promise<PdfVectorPlacement|null>{
+    const bg=page.background,r=bg&&book.resources[bg.resource];
+    if(!bg||!r||r.type!=='pdf')return null;
+    const source=ranged(r);
+    if(!source&&r.data.length*.75>24*1024*1024)return null;
+    const key=this.vectorKey(page);
+    const cached=this.vectorCache.get(key);if(cached!==undefined)return cached;
+    try{return await this.vectorQueue.run(async()=>{
+      const again=this.vectorCache.get(key);if(again!==undefined)return again;
+      // A private port isolates the optional probe from the live display worker
+      // and prevents a cancelled task from disrupting normal page rendering.
+      const url=URL.createObjectURL(new Blob([pdfWorkerSource],{type:'text/javascript'}));
+      let port:Worker|undefined,worker:pdfjs.PDFWorker|undefined;
+      const release=()=>{worker?.destroy();port?.terminate();URL.revokeObjectURL(url);};
+      try{
+        port=new Worker(url,{type:'module',name:'penbook-pdf-vector'});
+        worker=pdfjs.PDFWorker.create({port});
+      }catch{release();return null}
+      const opts={worker,cMapUrl:this.asset('cmaps/'),cMapPacked:true,standardFontDataUrl:this.asset('standard_fonts/'),wasmUrl:this.asset('wasm/'),useWorkerFetch:false,useSystemFonts:false,disableFontFace:true,fontExtraProperties:true,ignoreErrors:false,maxImageSize:1_000_000,isOffscreenCanvasSupported:false,isImageDecoderSupported:false};
+      let refuse:(error:Error)=>void;
+      const stop=new Promise<never>((_,reject)=>refuse=reject);
+      const abort=()=>refuse(new Error('Vector probe stopped'));
+      let transferred=0;
+      const range=source&&{size:source.size,read:async(start:number,length:number)=>{
+        if(signal.aborted||transferred+length>8*1024*1024){
+          const err=Error('Vector probe range budget');refuse(err);throw err;
+        }
+        transferred+=length;return source.read(start,length);
+      }};
+      let loading:ReturnType<typeof rangedPDF>|null,task:ReturnType<typeof pdfjs.getDocument>;
+      try{
+        loading=range?rangedPDF(pdfjs,range,opts):null;
+        task=loading?.task??pdfjs.getDocument({...opts,data:decode(r.data)});
+      }catch{release();return null;}
+      let destroyed:Promise<void>|undefined;
+      const close=()=>destroyed??=(loading?.destroy()??task.destroy()).catch(()=>{});
+      const timeout=window.setTimeout(abort,6000);signal.addEventListener('abort',abort,{once:true});
+      let value:PdfVectorPlacement|null=null,cacheable=true;
+      try{
+        if(signal.aborted)throw new DOMException('Cancelled','AbortError');
+        const pdf=await Promise.race([loading?.promise??task.promise,stop]);
+        const p=await Promise.race([pdf.getPage((bg.page??0)+1),stop]);
+        const ops=await Promise.race([p.getOperatorList(),stop]);
+        if(ops.fnArray.length>20000)return null;
+        const fonts=new Set<string>();
+        for(let i=0;i<ops.fnArray.length;i++){
+          if(ops.fnArray[i]===pdfjs.OPS.setFont)fonts.add(ops.argsArray[i]?.[0]);
+          if(ops.fnArray[i]===pdfjs.OPS.setGState)for(const [kind,value] of ops.argsArray[i]?.[0]??[])if(kind==='Font')fonts.add(value[0]);
+        }
+        if(fonts.size>256)return null;
+        if(fonts.size)await Promise.race([Promise.all([...fonts].map(ref=>this.awaitPdfObject(p.commonObjs,ref,signal))),stop]);
+        const excluded=page.pdfAnnotationIds;
+        let scene:PdfVectorScene|null=pdfVectorScene(pdfjs.OPS,ops,p.commonObjs,{excluded});
+        if(!scene&&!signal.aborted){
+          const images=await Promise.race([this.vectorImages(p,ops,signal),stop]);
+          if(images.size)scene=pdfVectorScene(pdfjs.OPS,ops,p.commonObjs,{excluded,images});
+        }
+        if(scene){
+          const {width,height,transform}=p.getViewport({scale:1,rotation:(p.rotate+(page.backgroundRotation??0))%360});
+          value={scene,viewport:{width,height,transform},crop:page.backgroundCrop??{x:0,y:0,w:1,h:1}};
+        }
+      }catch{cacheable=false;/* Temporary probe failure leaves the existing raster in place. */}
+      finally{clearTimeout(timeout);signal.removeEventListener('abort',abort);try{await close()}finally{release();}}
+      if(cacheable&&!signal.aborted)this.vectorCache.set(key,value,Math.max(256,value?.scene.weight??0));
+      return value;
+    },signal)}catch{return null}
   }
   async background(canvas: HTMLCanvasElement, page: Page, book: Notebook, renderer: Renderer, scale: number,signal?:AbortSignal) {
     const generation=this.generation;

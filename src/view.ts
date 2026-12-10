@@ -15,6 +15,8 @@ import { calculate } from './calculate';
 import { recognizeShape } from './auto-shape';
 import { fontSelect } from './fonts';
 import { itemSvg } from './svg-export';
+import {pdfVectorMarkup} from './pdf-vector.mjs';
+import {pageSvg,parseVectorMarkup,VectorInk} from './vector-ink';
 import { BackgroundEraser } from './erase-background';
 import { SnapshotStore, Snapshot, historyWeight } from './history';
 import { extendLaserTrail } from './laser';
@@ -27,7 +29,7 @@ import { cropPage, rotateCrop } from './page-crop';
 export const VIEW_TYPE='penbook-view';
 const AUTO_SHAPE_MOVE_THRESHOLD=8;
 type Tool='pen'|'eraser'|'lasso'|'shape'|'text'|'sticky'|'link'|'table'|'hand'|'laser'|'tape';
-interface Surface {page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;ink:HTMLCanvasElement;ui:HTMLCanvasElement;text:HTMLElement;epoch:number;visible?:boolean;backgroundReady?:boolean;controller?:AbortController;paintVersion?:number;images?:Map<string,HTMLImageElement>;}
+interface Surface {page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;vectorInk:VectorInk;w:number;h:number;ui:HTMLCanvasElement;text:HTMLElement;epoch:number;visible?:boolean;backgroundReady?:boolean;controller?:AbortController;paintVersion?:number;images?:Map<string,HTMLImageElement>;}
 interface SelectionFrame {cx:number;cy:number;w:number;h:number;angle:number;}
 interface Gesture {pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
 
@@ -271,10 +273,41 @@ export class PenbookView extends FileView {
     const loaders=new Map<Element,{surface:Surface;paint:()=>void}>(),observer=this.layout==='continuous'?new IntersectionObserver(entries=>{for(const entry of entries){const loader=loaders.get(entry.target);if(!loader)continue;const s=loader.surface,p=s.page;if(entry.isIntersecting)loader.paint();else if(this.gesture?.surface!==s&&!(this.inlineEditingId&&p.items.some(o=>o.id===this.inlineEditingId))&&!(p===this.page&&this.selection.size))this.releaseSurface(s);}},{root:this.stage,rootMargin:'400px'}):undefined;if(observer)this.pageObservers.push(observer);
     for(const p of pages){
       const sheet=this.pagesEl.createDiv('pb-sheet');sheet.toggleClass('is-active',p.id===this.page.id);sheet.toggleClass('is-reading',this.reading||this.tool==='hand');sheet.style.width=`${p.width*this.zoom}px`;sheet.style.height=`${p.height*this.zoom}px`;
-      const bg=sheet.createEl('canvas',{cls:'pb-bg'}),ink=sheet.createEl('canvas',{cls:'pb-ink'}),text=sheet.createDiv('pb-text-layer'),ui=sheet.createEl('canvas',{cls:'pb-interaction'});
+      const bg=sheet.createEl('canvas',{cls:'pb-bg'}),pdfSvg=pageSvg(p.width,p.height,'pb-vector-bg');
+      pdfSvg.style.display='none';sheet.appendChild(pdfSvg);
+      const ink=sheet.createEl('canvas',{cls:'pb-ink'}),inkSvg=pageSvg(p.width,p.height,'pb-vector-ink');
+      sheet.appendChild(inkSvg);
+      const text=sheet.createDiv('pb-text-layer'),ui=sheet.createEl('canvas',{cls:'pb-interaction'});
       const scale=Math.min(2,Math.max(.25,window.devicePixelRatio*this.zoom),Math.sqrt(4_000_000/(p.width*p.height)));for(const c of[bg,ink,ui]){c.width=1;c.height=1;}
-      const s:Surface={page:p,sheet,bg,ink,ui,text,epoch};this.surfaces.push(s);
-      const paint=()=>void this.run(async()=>{if(epoch!==this.renderEpoch||s.visible)return;s.visible=true;const controller=new AbortController();s.controller=controller;for(const c of[bg,ink,ui]){c.width=Math.max(1,Math.round(p.width*scale));c.height=Math.max(1,Math.round(p.height*scale));}await this.pdfs.background(bg,p,this.book,this.renderer,scale,controller.signal);if(epoch!==this.renderEpoch||controller.signal.aborted)return;s.backgroundReady=true;await this.paint(s);if(this.reading&&p.background&&this.book.resources[p.background.resource]?.type==='pdf')await this.pdfTextLayer(s);});
+      const s:Surface={page:p,sheet,bg,pdfSvg,ink,vectorInk:new VectorInk(inkSvg),ui,text,epoch,w:Math.max(1,Math.round(p.width*scale)),h:Math.max(1,Math.round(p.height*scale))};this.surfaces.push(s);
+      const paint=()=>void this.run(async()=>{
+        if(epoch!==this.renderEpoch||s.visible)return;
+        s.visible=true;
+        const controller=new AbortController();s.controller=controller;
+        ui.width=s.w;ui.height=s.h;
+        const mount=(result:NonNullable<ReturnType<PDFs['cachedVectorBackground']>>)=>{
+          try{
+            const vector=parseVectorMarkup(pdfVectorMarkup(result.scene,'p'+uid(),result.viewport,result.crop,p.width,p.height));
+            if(!vector)return false;
+            pdfSvg.replaceChildren(...Array.from(vector.children,c=>pdfSvg.ownerDocument.importNode(c,true)));pdfSvg.style.display='';bg.width=bg.height=1;
+            return true;
+          }catch{return false;}
+        };
+        const cached=this.pdfs.cachedVectorBackground(p);
+        if(!cached||!mount(cached)){
+          bg.width=s.w;bg.height=s.h;
+          await this.pdfs.background(bg,p,this.book,this.renderer,scale,controller.signal);
+        }
+        if(epoch!==this.renderEpoch||controller.signal.aborted)return;
+        s.backgroundReady=true;
+        await this.paint(s);
+        if(this.reading&&p.background&&this.book.resources[p.background.resource]?.type==='pdf')await this.pdfTextLayer(s);
+        // Raster first on uncached pages. A complete SVG later replaces it;
+        // repeated zooms use the cached geometry immediately, without rerasterizing.
+        if(cached!==undefined||controller.signal.aborted)return;
+        const result=await this.pdfs.vectorBackground(p,this.book,controller.signal);
+        if(result&&epoch===this.renderEpoch&&!controller.signal.aborted)mount(result);
+      });
       if(p.id===this.page.id||this.layout!=='continuous')paint();
       if(observer){loaders.set(sheet,{surface:s,paint});observer.observe(sheet);}
       ui.addEventListener('pointerdown',e=>this.pointerDown(e,s));ui.addEventListener('pointermove',e=>this.pointerMove(e,s));ui.addEventListener('pointerup',e=>this.pointerUp(e));ui.addEventListener('pointercancel',e=>this.pointerCancel(e));ui.addEventListener('pointerleave',()=>{if(!this.gesture){this.hover=undefined;this.paintUI(s);}});ui.addEventListener('lostpointercapture',e=>{if(this.gesture?.pointer===e.pointerId&&!this.gesture.ending)this.finishGesture(false);});
@@ -296,7 +329,7 @@ export class PenbookView extends FileView {
     const index=pageAtOffset(this.surfaces.length,leading,i=>{const r=this.surfaces[i].sheet.getBoundingClientRect();return horizontal?r.right:r.bottom;});
     if(index>=0)this.activate(this.surfaces[index]);
   }
-  private releaseSurface(s:Surface){s.controller?.abort();s.controller=undefined;s.visible=false;s.backgroundReady=false;s.images?.clear();s.paintVersion=(s.paintVersion??0)+1;for(const c of[s.bg,s.ink,s.ui])c.width=c.height=1;s.text.empty();this.eraserCursorRects.delete(s);}
+  private releaseSurface(s:Surface){s.controller?.abort();s.controller=undefined;s.visible=false;s.backgroundReady=false;s.images?.clear();s.paintVersion=(s.paintVersion??0)+1;for(const c of[s.bg,s.ink,s.ui])c.width=c.height=1;s.pdfSvg.replaceChildren();s.pdfSvg.style.display='none';s.vectorInk.clear();s.text.empty();this.eraserCursorRects.delete(s);}
   private releaseSurfaces(){for(const s of this.surfaces)this.releaseSurface(s);if(this.pageScrollFrame!==undefined)cancelAnimationFrame(this.pageScrollFrame);this.pageScrollFrame=undefined;if(this.repaintFrame!==undefined)cancelAnimationFrame(this.repaintFrame);this.repaintFrame=undefined;if(this.previewFrame!==undefined)cancelAnimationFrame(this.previewFrame);this.previewFrame=undefined;this.previewWork=undefined;if(this.thumbFrame!==undefined)cancelAnimationFrame(this.thumbFrame);this.thumbFrame=undefined;}
   private async pdfTextLayer(s:Surface){
     const bg=s.page.background!;await this.pdfs.withDocument(bg.resource,this.book,async pdf=>{const page=await pdf.getPage((bg.page??0)+1),vp=page.getViewport({scale:1,rotation:(page.rotate+(s.page.backgroundRotation??0))%360}),content=await page.getTextContent();if(s.epoch!==this.renderEpoch||!s.visible||s.controller?.signal.aborted)return;
@@ -313,14 +346,28 @@ export class PenbookView extends FileView {
     });
   }
   private async paint(s:Surface){
-    if(!s.visible||s.ink.width<=1)return;const version=s.paintVersion=(s.paintVersion??0)+1,items=[...s.page.items],ctx=s.ink.getContext('2d')!,epoch=s.epoch;const images=await Promise.all(items.map(o=>o.resource?(s.images?.get(o.resource)??this.renderer.image(o.resource,this.book).catch(()=>undefined)):undefined));if(epoch!==this.renderEpoch||version!==s.paintVersion||!s.visible||!s.sheet.isConnected)return;s.images=new Map(items.flatMap((o,i)=>o.resource&&images[i]?[[o.resource,images[i]!] as [string,HTMLImageElement]]:[]));
-    ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,s.ink.width,s.ink.height);ctx.scale(s.ink.width/s.page.width,s.ink.height/s.page.height);items.forEach((o,i)=>{if(o.id!==this.inlineEditingId&&(!o.resolved||this.plugin.settings.showResolved))this.renderer.draw(ctx,o,images[i]);});this.paintUI(s);
+    if(!s.visible||s.ui.width<=1)return;
+    const version=s.paintVersion=(s.paintVersion??0)+1,items=s.page.items.filter(o=>o.id!==this.inlineEditingId&&(!o.resolved||this.plugin.settings.showResolved)),epoch=s.epoch;
+    const images=await Promise.all(items.map(o=>o.resource?(s.images?.get(o.resource)??this.renderer.image(o.resource,this.book).catch(()=>undefined)):undefined));
+    if(epoch!==this.renderEpoch||version!==s.paintVersion||!s.visible||!s.sheet.isConnected)return;
+    s.images=new Map(items.flatMap((o,i)=>o.resource&&images[i]?[[o.resource,images[i]!] as [string,HTMLImageElement]]:[]));
+    let vector=false;
+    try{vector=s.vectorInk.paint(items,images,this.book,this.renderer)}catch{/* Fallback to the existing canvas for this page. */}
+    if(vector){s.ink.width=s.ink.height=1;s.vectorInk.el.style.display='';}
+    else{
+      s.vectorInk.clear();s.vectorInk.el.style.display='none';
+      if(s.ink.width!==s.w)s.ink.width=s.w;if(s.ink.height!==s.h)s.ink.height=s.h;
+      const ctx=s.ink.getContext('2d')!;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,s.w,s.h);ctx.scale(s.w/s.page.width,s.h/s.page.height);
+      items.forEach((o,i)=>this.renderer.draw(ctx,o,images[i]));
+    }
+    this.paintUI(s);
   }
   private repaint(){if(this.repaintFrame!==undefined)return;this.repaintFrame=requestAnimationFrame(()=>{this.repaintFrame=undefined;const s=this.surfaces.find(s=>s.page.id===this.page.id);if(s)void this.paint(s);});}
   private queuePreview(work:()=>void){this.previewWork=work;if(this.previewFrame!==undefined)return;this.previewFrame=requestAnimationFrame(()=>{this.previewFrame=undefined;const latest=this.previewWork;this.previewWork=undefined;latest?.();});}
   private repaintEraserRegion(s:Surface,x:number,y:number,w:number,h:number){
-    const epoch=s.epoch,scale=s.ink.width/s.page.width;
+    const epoch=s.epoch,scale=s.w/s.page.width;
     if(epoch!==this.renderEpoch||!s.sheet.isConnected)return;
+    if(s.vectorInk.el.style.display!=='none'){this.repaint();return;}
     const ctx=s.ink.getContext('2d')!;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(x*scale,y*scale,w*scale,h*scale);
     ctx.save();ctx.setTransform(scale,0,0,scale,0,0);ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
     s.page.items.forEach(o=>{const a=o.rotation*Math.PI/180,rw=(Math.abs(o.w*Math.cos(a))+Math.abs(o.h*Math.sin(a)))/2,rh=(Math.abs(o.w*Math.sin(a))+Math.abs(o.h*Math.cos(a)))/2,cx=o.x+o.w/2,cy=o.y+o.h/2,pad=(o.width??2)*8;if(cx+rw+pad<x||cx-rw-pad>x+w||cy+rh+pad<y||cy-rh-pad>y+h)return;if(o.id!==this.inlineEditingId&&(!o.resolved||this.plugin.settings.showResolved))this.renderer.draw(ctx,o,o.resource?s.images?.get(o.resource)??this.renderer.cachedImage(o.resource):undefined);});ctx.restore();
@@ -343,7 +390,7 @@ export class PenbookView extends FileView {
   }
   private paintUI(s:Surface,preview?:Item,polygon?:Point[],cursor?:Point){
     if(this.uiTheme?.root!==this.root){const theme=getComputedStyle(this.root);this.uiTheme={root:this.root,accent:theme.getPropertyValue('--interactive-accent').trim(),background:theme.getPropertyValue('--background-primary').trim(),muted:theme.getPropertyValue('--text-muted').trim()};}const {accent,background,muted}=this.uiTheme;
-    if(!s.visible||s.ink.width<=1)return;const overlay=s.page===this.page&&this.selection.size>0,ratio=(s.ink.width/s.page.width)/this.zoom;
+    if(!s.visible||s.ui.width<=1)return;const overlay=s.page===this.page&&this.selection.size>0,ratio=(s.w/s.page.width)/this.zoom;
     let offsetX=0,offsetY=0;
     if(overlay){
       if(s.ui.parentElement!==this.stage)this.stage.appendChild(s.ui);
@@ -353,7 +400,7 @@ export class PenbookView extends FileView {
     }else{
       if(s.ui.parentElement!==s.sheet)s.sheet.appendChild(s.ui);
       Object.assign(s.ui.style,{position:'absolute',left:'0',top:'0',right:'',bottom:'',width:'100%',height:'100%',zIndex:''});
-      if(s.ui.width!==s.ink.width)s.ui.width=s.ink.width;if(s.ui.height!==s.ink.height)s.ui.height=s.ink.height;
+      if(s.ui.width!==s.w)s.ui.width=s.w;if(s.ui.height!==s.h)s.ui.height=s.h;
     }
     const ctx=s.ui.getContext('2d')!;
     if(!this.reading&&(this.gesture?.tool==='eraser'||!this.gesture&&['pen','eraser'].includes(this.tool))&&!overlay&&!preview&&!polygon&&!this.laserTrail){
@@ -403,7 +450,24 @@ export class PenbookView extends FileView {
     if(!textPlacement)e.preventDefault();s.ui.setPointerCapture(e.pointerId);this.activate(s);if(!textPlacement)this.root.focus({preventScroll:true});
     if(e.pointerType==='touch'&&(!this.fingerInk||this.reading||this.tool==='hand')){this.touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(this.touches.size===2){const[a,b]=[...this.touches.values()];this.pinch={distance:Math.hypot(a.x-b.x,a.y-b.y),zoom:this.zoom,cx:(a.x+b.x)/2,cy:(a.y+b.y)/2};}return;}
     if(this.gesture)return;const pt=this.point(e,s);let tool=this.reading?'hand':this.tool;if(e.pointerType==='pen'&&(e.button===5||(e.buttons&32)!==0||e.button===2))tool='eraser';
-    if(this.sampleColor){this.sampleColor=false;const canvas=document.createElement('canvas');canvas.width=canvas.height=1;const ctx=canvas.getContext('2d')!;for(const layer of[s.bg,s.ink])ctx.drawImage(layer,pt[0]*layer.width/s.page.width,pt[1]*layer.height/s.page.height,1,1,0,0,1,1);const c=ctx.getImageData(0,0,1,1).data;this.chooseColor('#'+[c[0],c[1],c[2]].map(n=>n.toString(16).padStart(2,'0')).join(''));this.drawContext();return;}
+    if(this.sampleColor){
+      this.sampleColor=false;
+      const book=this.book,point=pt,epoch=this.renderEpoch;
+      void this.run(async()=>{
+        // Keep vector display decoupled from the raster eyedropper. Render only
+        // when the user actually samples a color, then release the scratch canvas.
+        const canvas=await this.pdfs.canvas(s.page,book,this.renderer,1);
+        try{
+          if(this.book!==book||epoch!==this.renderEpoch)return;
+          const x=Math.max(0,Math.min(canvas.width-1,Math.floor(point[0]*canvas.width/s.page.width)));
+          const y=Math.max(0,Math.min(canvas.height-1,Math.floor(point[1]*canvas.height/s.page.height)));
+          const c=canvas.getContext('2d')!.getImageData(x,y,1,1).data;
+          this.chooseColor('#'+[c[0],c[1],c[2]].map(n=>n.toString(16).padStart(2,'0')).join(''));
+          this.drawContext();
+        }finally{canvas.width=canvas.height=1;}
+      });
+      return;
+    }
     const frame=tool==='lasso'?this.selectionFrame():null,selectionHit=frame?this.selectionHit(pt,frame):undefined;
     const tape=[...s.page.items].reverse().find(o=>o.kind==='tape'&&contains(o,pt[0],pt[1]));if(tape&&['hand','lasso'].includes(tool)&&!selectionHit){const before=this.snapshot();tape.revealed=!tape.revealed;this.changed(before);this.repaint();return;}
     if(s.page.locked&&!['hand','laser'].includes(tool)){new Notice('页面已锁定，请在更多中解锁');return;}

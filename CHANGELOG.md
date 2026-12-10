@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4
+
+- Display editable ink as scalable SVG geometry, including erased/cut paths and supported page objects.
+- Display supported PDF graphics and embedded font glyphs as source-derived SVG paths; retain small embedded images as raster. Complex or scan-only pages fall back to the existing PDF.js renderer.
+- Keep V2 random-access storage, original PDF bytes, background viewport and text-selection overlay. The vector preview uses a bounded per-page probe.
+
 ## 0.3.3
 
 - Reduce memory use when first importing PDFs of at least 64 MiB by deferring image data that the indexing pass does not need. Rendering and the embedded PDF stay unchanged.
