@@ -40,6 +40,7 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
+ import {DEFAULT_INK,parseBook} from './src/model';
  import {PenbookView} from './src/view';
  import PenbookPlugin from './src/main';
  const close=(a,b,tol=.01)=>Math.abs(a-b)<=tol,check=(ok,msg)=>{if(!ok)throw Error(msg);};
@@ -137,6 +138,37 @@ const source=`
    const observed={down:down.filter(v=>v>10).length,frames, release:stats(first,beforeRelease)};
    check(observed.down>0&&frames.every(frame=>frame.different<=2),'land at down; early pixels must stay still: '+JSON.stringify(observed));
    await view.undo();check(view.page.items.length===2,'normal undo removes just last completed pencil stroke');
+   view.pen='pencil';view.penNib=undefined;view.width=6;view.setTool('pen');plugin.settings.inkProfiles.pencil={...DEFAULT_INK,autoShape:true,style:'solid'};
+   await tick();const pencilPage=view.page,inkSurface=view.surfaces[0],viewSamples=[],count=pencilPage.items.length;
+   const paint=view.renderer.draw.bind(view.renderer);view.renderer.draw=(ctx,o,...rest)=>{if(o.kind==='shape'&&o.pen==='pencil')viewSamples.push(o);return paint(ctx,o,...rest);};
+   const draft=JSON.stringify(plugin.settings.inkProfiles.pencil);
+   const inkAt=(x,y)=>{const b=inkSurface.sheet.getBoundingClientRect();return [b.left+x*b.width/pencilPage.width,b.top+y*b.height/pencilPage.height];};
+   const pen=(type,id,x,y)=>pointer(inkSurface.ui,type,id,...inkAt(x,y),type==='pointerup'?0:.65);
+   pen('pointerdown',894,45,204);pen('pointermove',894,84,204);pen('pointermove',894,145,204);
+   await wait(()=>view.gesture?.heldShown?.pen==='pencil','real pencil keeps graphite when automatic hold snaps');
+   pen('pointermove',894,166,213);await tick();
+   const graphiteHeld=view.gesture.heldShown,previewPaths=view.renderer.graphiteShape(graphiteHeld).texture.paths;
+   check(viewSamples.includes(graphiteHeld)&&previewPaths.every(p=>p.length>0)&&graphiteHeld.shape==='line'&&graphiteHeld.width>6,'painted preview uses actual graphite curve and resized width');
+   const preview=inkSurface.ui.getContext('2d').getImageData(0,Math.floor(inkSurface.ui.height*.44),inkSurface.ui.width,Math.floor(inkSurface.ui.height*.1)).data;
+   check(preview.some((v,i)=>i%4===3&&v>25),'preview canvas actually painted graphite');
+   pen('pointerup',894,166,213);await tick();
+   const committed=pencilPage.items.at(-1);
+   check(pencilPage.items.length===count+1&&committed===graphiteHeld&&committed.pen==='pencil'&&committed.kind==='shape'&&view.pen==='pencil'&&view.tool==='pen'&&JSON.stringify(plugin.settings.inkProfiles.pencil)===draft,'one graphite shape commits exact displayed item and leaves tool settings alone');
+   await wait(()=>inkSurface.vectorInk.el.lastElementChild?.querySelectorAll('path[fill-opacity]').length===3,'committed shape uses all three actual editable SVG graphite layers');
+   const restoredPencil=parseBook(JSON.stringify(view.book)).pages[0].items.at(-1);
+   check(JSON.stringify(view.renderer.graphiteShape(restoredPencil).texture.paths)===JSON.stringify(previewPaths),'V1 reopened graphite has the very same pigment path as the last painted preview');
+   view.setTool('shape');view.automaticShape=true;
+   const curve=Array.from({length:45},(_,i)=>[60+2*i,259+15*Math.sin(i/44*2*Math.PI)]);
+   pen('pointerdown',895,...curve[0]);for(const xy of curve.slice(1,-1))pen('pointermove',895,...xy);
+   pen('pointerup',895,...curve.at(-1));await tick();
+   check(pencilPage.items.at(-1).kind==='shape'&&pencilPage.items.at(-1).pen==='pencil'&&pencilPage.items.at(-1).fittedPath.smooth.length>=3,'dedicated free fit retains pencil and smooth editable geometry');
+   view.pen='highlighter';view.penNib=undefined;view.width=8;view.color='#ffe200';
+   pen('pointerdown',896,50,340);pen('pointermove',896,155,340);pen('pointerup',896,155,340);await tick();
+   const hi=pencilPage.items.at(-1);
+   check(hi.kind==='shape'&&hi.pen==='highlighter'&&hi.opacity===.3&&hi.color==='#ffe200','AutoShape retains the highlighted color and transparent compositing metadata');
+   const drawnHighlighter=inkSurface.vectorInk.el.lastElementChild;
+   check(drawnHighlighter?.getAttribute('style')?.includes('mix-blend-mode:multiply'),'committed highlighted AutoShape keeps the existing SVG multiply mode');
+   view.renderer.draw=paint;
    await view.onClose();
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
@@ -160,5 +192,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS actual Penbook pencil toolbar, live pressure canvas, 16 anchored reverse-turn preview frames, committed SVG, reopened pixels and undo.');
+  console.log('PASS actual Penbook pencil toolbar, live pressure canvas, 16 anchored reverse-turn preview frames, committed SVG, reopened pixels, undo, and rendered AutoShape pencil/highlighter preservation.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

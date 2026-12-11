@@ -467,9 +467,9 @@ const source=`
    };
    // Enter highlighter from ordinary fountain via the real tool button.
    buttonByLabel(f.contextEl,'荧光笔').click();await tick();
-   check(f.pen==='highlighter'&&f.currentNib===undefined&&f.ink.style==='dashed','older default highlighter stays implicit');
+   check(f.pen==='highlighter'&&f.currentNib==='flat'&&f.ink.style==='solid','new default highlighter uses the solid rectangular nib');
    buttonByLabel(f.contextEl,'荧光笔').click();await tick();
-   check(buttonByLabel(penTool(),'圆头荧光笔').getAttribute('aria-pressed')==='true','legacy starts on round geometry');
+   check(buttonByLabel(penTool(),'平头荧光笔').getAttribute('aria-pressed')==='true','rectangular geometry is selected on entering the tool');
    await nibClicks('平头荧光笔');
    check(f.currentNib==='flat'&&f.ink.style==='solid'&&penTool().textContent.includes('只用实线'),'flat is explicit and solid-only');
    const flatPreview=penTool().querySelector('.pb-pen-preview');

@@ -72,3 +72,10 @@ export function shapeDash(o:Item,width=o.width??2){
   const style=o.strokeStyle??o.ink?.style;
   return style==='dashed'?[width*4,width*2]:style==='dotted'?[.1,width*2]:[];
 }
+
+/** The user's flat highlighter keeps flat ends on open AutoShape outlines
+ * and dashes. Dotted marks use the round stamp of the original pen. */
+export function flatShapeCap(o:Item){
+  return o.kind==='shape'&&o.pen==='highlighter'&&o.ink?.nib==='flat'&&!o.pdfNative&&!o.pdfMarkup&&!o.connector&&
+    (o.strokeStyle??o.ink.style)!=='dotted';
+}

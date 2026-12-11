@@ -1,5 +1,6 @@
 import {issues} from './diagnostics';
-import { difference, intersection, union, MultiPolygon, Pair } from './ink-geometry';
+import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
+import { difference, intersection, union, unionPolygons, MultiPolygon, Pair } from './ink-geometry';
 import { Item, Point, localPoint, uid } from './model';
 const SEGMENT_LENGTH=3;
 let geometryWarningShown=false;
@@ -31,9 +32,13 @@ function standardMask(o:Item,center:Pair,r:number,half:number):MultiPolygon{
 }
 /** Cheap local-space rejection before building outlines or running polygon clipping. */
 export function eraserMayTouch(o:Item,point:Point,radius:number){const[x,y]=localPoint(o,point[0],point[1]),rx=radius*o.bw/Math.max(.001,o.w),ry=radius*o.bh/Math.max(.001,o.h);return x>=-rx&&y>=-ry&&x<=o.bw+rx&&y<=o.bh+ry;}
+function originalInk(o:Item,outline:number[][]):MultiPolygon{
+  if(o.frozenInk)return frozenGeometry(o.frozenInk);
+  return usesRectHighlighter(o)?unionPolygons(rectangularHighlighterRings(o).map(ring=>[ring])):union([outline.map(p=>[p[0],p[1]] as Pair)]);
+}
 function geometryFor(o:Item,outline:number[][]){
   let cached=geometry.get(o);
-  if(!cached||cached.outline!==outline||cached.frozen!==o.frozenInk){const ink:MultiPolygon=o.frozenInk?frozenGeometry(o.frozenInk):union([outline.map(p=>[p[0],p[1]] as Pair)]);cached={outline,ink,visible:o.eraseMasks?.length?difference(ink,o.eraseMasks):ink,masks:o.eraseMasks,frozen:o.frozenInk};geometry.set(o,cached);}
+  if(!cached||cached.outline!==outline||cached.frozen!==o.frozenInk){const ink:MultiPolygon=originalInk(o,outline);cached={outline,ink,visible:o.eraseMasks?.length?difference(ink,o.eraseMasks):ink,masks:o.eraseMasks,frozen:o.frozenInk};geometry.set(o,cached);}
   else if(cached.masks!==o.eraseMasks){cached.visible=o.eraseMasks?.length?difference(cached.ink,o.eraseMasks):cached.ink;cached.masks=o.eraseMasks;}
   return cached;
 }
@@ -52,7 +57,7 @@ export function eraseStroke(o:Item,point:Point,radius:number,standard:boolean,wh
   if(!intersection(visible,[[disk]]).length)return false;
   if(whole)return true;
   let masks:MultiPolygon=[[disk]];
-  if(standard){
+  if(standard&&!usesRectHighlighter(o)){
     const center=localPoint(o,point[0],point[1]),r=radius*Math.max(o.bw/o.w,o.bh/o.h),half=(o.width??3)*2+2;
     // Segment selection cannot remove ink outside the cursor footprint.
     const chunks=standardMask(o,center,r,half);if(chunks.length)masks=intersection(chunks,[[disk]]);
@@ -71,7 +76,7 @@ export function erasureClipPath(o:Item){const path=(rings:Pair[][])=>rings.map(r
 export function splitErasedStroke(o:Item,outline:number[][]):Item[]{
   try{
   if(outline.length<3||!o.frozenInk&&!o.eraseMasks?.length)return[o];
-  const ink:MultiPolygon=o.frozenInk?frozenGeometry(o.frozenInk):union([outline.map(p=>[p[0],p[1]] as Pair)]),visible=o.eraseMasks?.length?difference(ink,o.eraseMasks):ink;
+  const ink:MultiPolygon=originalInk(o,outline),visible=o.eraseMasks?.length?difference(ink,o.eraseMasks):ink;
   if(visible.length<2)return[o];
   const sx=o.w/o.bw,sy=o.h/o.bh,angle=o.rotation*Math.PI/180,cos=Math.cos(angle),sin=Math.sin(angle);
   return visible.map(polygon=>{

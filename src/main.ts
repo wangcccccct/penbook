@@ -15,7 +15,7 @@ import {backend,desktop,full,kind,metadata,initializeDesktop} from './storage-v2
 import { Plugin, PluginSettingTab, Notice, TFile, normalizePath, Modal, Platform, type MarkdownView, type WorkspaceLeaf, type Setting, type SettingDefinitionItem } from 'obsidian';
 import { newBook, Notebook, Paper, Pen, InkProfile } from './model';
 import { localizedPaperNames, notebookWizard, PAPER_NAMES } from './templates';
-import { PRESET_COLORS } from './palette';
+import { PRESET_COLORS, normalizeHighlighterPalette, type HighlighterPalette } from './palette';
 import { pickFile } from './dialogs';
 import { PenbookView, VIEW_TYPE } from './view';
 import { icon, registerIcons } from './icons';
@@ -31,7 +31,7 @@ import {normalizeLibraryState,recordLibraryOpen,recordLibraryTerm,remapLibraryPa
 export interface Preferences {
   folder:string; paper:Paper; penColor:string; penWidth:number; pressure:number; fingerInk:boolean;
   leftHanded:boolean; toolbarBottom:boolean; language:'zh'; exportScale:number; eraser:'stroke'|'pixel';
-  customColors:string[];presetColors:string[];
+  customColors:string[];presetColors:string[];highlighterPalette:HighlighterPalette;
   colorHistory:string[]; inkProfiles:Partial<Record<Pen,InkProfile>>; eraserPrecision:'fine'|'standard'; eraserOnly:'all'|'highlighter'|'tape'; eraserAutoPrevious:boolean;
   penFavorites:InkPreset[]; inkNibProfiles:Partial<Record<'flat'|'gel',InkProfile>>;
   lassoMode:LassoMode; lassoFilters:LassoFilters;
@@ -41,10 +41,10 @@ export interface Preferences {
   library?:LibraryState;
   penEnabled:boolean;scratchErase:boolean;scratchText:boolean; scrollDirection:'vertical'|'horizontal'; showResolved:boolean;
 }
-export const DEFAULTS:Preferences={folder:'手写笔记',paper:'ruled',penColor:'#000000',penWidth:3,pressure:1,fingerInk:false,leftHanded:false,toolbarBottom:false,language:'zh',exportScale:1.5,eraser:'stroke',customColors:[],presetColors:PRESET_COLORS,colorHistory:[],inkProfiles:{},eraserPrecision:'standard',eraserOnly:'all',eraserAutoPrevious:false,penFavorites:[],inkNibProfiles:{},lassoMode:'free',lassoFilters:defaultLassoFilters,penEnabled:true,scratchErase:false,scratchText:false,scrollDirection:'vertical',showResolved:false};
+export const DEFAULTS:Preferences={folder:'手写笔记',paper:'ruled',penColor:'#000000',penWidth:3,pressure:1,fingerInk:false,leftHanded:false,toolbarBottom:false,language:'zh',exportScale:1.5,eraser:'stroke',customColors:[],presetColors:PRESET_COLORS,colorHistory:[],highlighterPalette:normalizeHighlighterPalette(undefined),inkProfiles:{},eraserPrecision:'standard',eraserOnly:'all',eraserAutoPrevious:false,penFavorites:[],inkNibProfiles:{},lassoMode:'free',lassoFilters:defaultLassoFilters,penEnabled:true,scratchErase:false,scratchText:false,scrollDirection:'vertical',showResolved:false};
 
 export default class PenbookPlugin extends Plugin {
-  settings:Preferences={...DEFAULTS};
+  settings:Preferences={...DEFAULTS,highlighterPalette:normalizeHighlighterPalette(undefined)};
   selectionClipboard:SelectionClipboard|null=null;
   private librarySave=Promise.resolve();
   private notebookWrites=Promise.resolve();
@@ -58,6 +58,7 @@ export default class PenbookPlugin extends Plugin {
     registerIcons();
     const saved:unknown=await this.loadData();
     this.settings={...DEFAULTS,...(saved&&typeof saved==='object'?saved as Partial<Preferences>:{})};
+    this.settings.highlighterPalette=normalizeHighlighterPalette(this.settings.highlighterPalette);
     this.settings.scratchErase=this.settings.scratchErase===true;
     this.settings.scratchText=this.settings.scratchText===true;
     const shapeFill=normalizeShapeFillStyle(this.settings.shapeFill);

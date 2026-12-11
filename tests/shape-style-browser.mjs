@@ -77,6 +77,26 @@ const fixedWidth=async(r,graphics)=>{
 const run=async()=>{
  const r=new Renderer(),graphics=new PDFs(),w=180,h=126;
  await fixedWidth(r,graphics);await graphics.clear();
+ {
+  const b=newBook('AutoShape highlighter caps'),p=b.pages[0];Object.assign(p,{width:w,height:h,color:'#ffffff',paper:'blank'});
+  const itemFor=(y,nib,style,shape='line')=>({...item('shape',40,y,90,shape==='rectangle'?18:1,'#46a01b'),shape,points:[[0,0,.5],[90,0,.5]],width:10,opacity:.3,pen:'highlighter',strokeStyle:style,ink:{...DEFAULT_INK,nib,style}});
+  const flat=itemFor(15,'flat','solid'),round=itemFor(36,'round','solid'),dashes=itemFor(57,'flat','dashed');
+  const closed=itemFor(81,'flat','solid','rectangle'),other={...closed,ink:{...closed.ink,nib:'round'}};
+  p.items=[flat,round,dashes,closed];
+  const canvas=await graphics.canvas(p,b,r,1),bg=await graphics.canvas(p,b,r,1,'background');
+  const svg=await renderSvg(p,bg,b,r);
+  const copy=await graphics.canvas({...p,items:[flat,round,dashes,other]},b,r,1);
+  check(compare(snapshot(canvas,w,h),snapshot(copy,w,h)).mean===0,'closed solid highlighter geometry unaffected');
+  const bytes=await graphics.export(b,[p],r,'all');
+  b.resources.capPdf={type:'pdf',name:'caps.pdf',mime:'application/pdf',data:encode(bytes)};
+  const pdf=await graphics.canvas({...p,items:[],background:{resource:'capPdf',page:0}},b,r,1);
+  for(const [name,image] of [['Canvas',canvas],['SVG',svg],['PDF',pdf]]){
+    const ctx=image.getContext('2d'),pix=(x,y)=>ctx.getImageData(x,y,1,1).data[0];
+    check(pix(37,15)>248&&pix(37,36)<230&&pix(44,15)<230&&pix(44,36)<230&&pix(83,57)>245&&pix(77,57)<235,name+' preserves flat vs round tips and dash endpoints');
+    check(pix(75,82)<240&&pix(75,90)>247,name+' closed outline does not fill');
+  }
+  await graphics.clear();
+ }
  // A model resize assigns the new scalar width before export. Probe a
  // rotated shape's mutually perpendicular edges, not its pixel bbox.
  {

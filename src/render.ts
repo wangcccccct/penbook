@@ -1,8 +1,10 @@
+import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
 import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
 import { drawDatedPlanner } from './dated-planner';
 import {GRAPHITE_ALPHA,graphiteTexture,isGraphite,type GraphiteTexture} from './graphite';
-import {shapeDash,shapeGeometry,shapeCommands} from './shape-path';
+import {graphiteShapeTexture,isGraphiteShape} from './graphite-shape';
+import {flatShapeCap,shapeDash,shapeGeometry,shapeCommands} from './shape-path';
 import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
 import { specializedOutline, normalizedNib } from './ink-nibs';
 import { getStroke } from 'perfect-freehand';
@@ -23,12 +25,27 @@ export class Renderer {
   graphite(o:Item){
     const key=this.outlineKey(o),record=this.pencil.get(o);
     if(record?.points===o.points&&record?.key===key)return record;
-    const texture=graphiteTexture(o.points??[],o.width??3,o.strokeStyle??o.ink?.style,o.pencilDeposit===true);
+    const texture=graphiteTexture(o.points??[],o.width??3,o.strokeStyle??o.ink?.style,o.pencilDeposit===true,o.pencilTexture==='grain');
     const next={key,points:o.points,texture,paint:undefined as Path2D[]|undefined,edge:undefined as Path2D|undefined};
     this.pencil.set(o,next,texture.weight);return next;
   }
+  private shapePencil=new BudgetCache<Item,{key:string;points:Item['points'];texture:GraphiteTexture;paint?:Path2D[]}>(14*1024*1024);
+  graphiteShape(o:Item){
+    const key=JSON.stringify([o.shape,o.w,o.h,o.bw,o.bh,o.width,o.strokeStyle,o.ink?.style,o.pencilTexture,o.fittedPath,o.smoothContour]);
+    const previous=this.shapePencil.get(o);
+    if(previous?.key===key&&previous.points===o.points)return previous;
+    const texture=graphiteShapeTexture(o),next={key,points:o.points,texture,paint:undefined as Path2D[]|undefined};
+    this.shapePencil.set(o,next,texture.weight);return next;
+  }
+  private rectangularHighlight(ctx:CanvasRenderingContext2D,o:Item){
+    const p=new Path2D();
+    for(const ring of rectangularHighlighterRings(o)){
+      p.moveTo(...ring[0]);for(const point of ring.slice(1))p.lineTo(...point);p.closePath();
+    }
+    ctx.fill(p,'nonzero');
+  }
   private outlines=new BudgetCache<Item,{points:Item['points'];key:string;outline:number[][]}>(24*1024*1024);
-  private outlineKey(o:Item){return `${o.width}:${o.pen}:${o.strokeStyle}:${o.pencilDeposit}:${JSON.stringify(o.ink)}`;}
+  private outlineKey(o:Item){return `${o.width}:${o.pen}:${o.strokeStyle}:${o.pencilDeposit}:${o.pencilTexture}:${JSON.stringify(o.ink)}`;}
   cacheOutline(o:Item,outline:number[][]){this.outlines.set(o,{points:o.points,key:this.outlineKey(o),outline},outline.length*48);}
   private clips=new BudgetCache<Item,{masks:Item['eraseMasks'];ink:Item['frozenInk'];path:Path2D;inkPath?:Path2D}>(16*1024*1024);
   cacheClip(o:Item,clip:string){this.clips.set(o,{masks:o.eraseMasks,ink:o.frozenInk,path:new Path2D(clip)},clip.length*4);}
@@ -56,7 +73,7 @@ export class Renderer {
   private paperTiles=new BudgetCache<string,HTMLCanvasElement>(1024*1024,canvas=>{canvas.width=canvas.height=1;});
   private textLayouts=new BudgetCache<Item,{key:string;lines:string[]}>(4*1024*1024);
   private textLines(ctx:CanvasRenderingContext2D,o:Item){const text=o.text??'',key=`${ctx.font}:${o.bw}:${text}`,cached=this.textLayouts.get(o);if(cached?.key===key)return cached.lines;const lines=wrapText(text,o.bw-16,value=>ctx.measureText(value).width);this.textLayouts.set(o,{key,lines},512+key.length*2+lines.reduce((sum,line)=>sum+line.length*2,0));return lines;}
-  clear() { this.generation++;this.images.clear();this.loadedImages.clear();this.outlines.clear();this.pencil.clear();this.clips.clear();this.paperTiles.clear();this.textLayouts.clear(); }
+  clear() { this.generation++;this.images.clear();this.loadedImages.clear();this.outlines.clear();this.pencil.clear();this.shapePencil.clear();this.clips.clear();this.paperTiles.clear();this.textLayouts.clear(); }
   cachedImage(key:string){return this.loadedImages.get(key);}
   image(key: string, book: Notebook): Promise<HTMLImageElement> {
     const loaded=this.loadedImages.get(key);if(loaded)return Promise.resolve(loaded);
@@ -131,6 +148,7 @@ export class Renderer {
       if(o.eraseMasks?.length||o.frozenInk&&style!=='solid'){const cached=this.clip(o);if(cached.inkPath)ctx.clip(cached.inkPath,'evenodd');ctx.clip(cached.path,'evenodd');}
       if(style!=='solid'){ctx.setLineDash(style==='dashed'?[ctx.lineWidth*4,ctx.lineWidth*2]:[.1,ctx.lineWidth*2]);const points=o.points??[];if(points.length){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(const p of points.slice(1))ctx.lineTo(p[0],p[1]);ctx.stroke();}ctx.restore();return;}
       if(o.frozenInk){const cached=this.clip(o);ctx.fill(cached.inkPath??cached.path,'evenodd');ctx.restore();return;}
+      if(usesRectHighlighter(o)){this.rectangularHighlight(ctx,o);ctx.restore();return;}
       const pts = this.strokeOutline(o);
       if (pts.length) { ctx.beginPath(); ctx.moveTo(pts[0][0],pts[0][1]); for (let i=1;i<pts.length;i++) ctx.lineTo(pts[i][0],pts[i][1]); ctx.closePath(); ctx.fill(); }
     } else if (o.kind==='image' && img) {
@@ -138,6 +156,7 @@ export class Renderer {
     } else if(o.kind==='shape') {
       ctx.beginPath();
       const geometry=shapeGeometry(o);
+      if(flatShapeCap(o))ctx.lineCap='butt';
       ctx.setLineDash(shapeDash(o));
       if(geometry.kind==='rectangle')ctx.rect(0,0,geometry.w,geometry.h);
       else if(geometry.kind==='ellipse'){const {rx,ry}=geometry;ctx.ellipse(rx,ry,rx,ry,0,0,Math.PI*2);ctx.closePath();}
@@ -151,7 +170,12 @@ export class Renderer {
         }
       }
       const fill=shapeFill(o);if(fill!==undefined){ctx.save();ctx.fillStyle=fill;ctx.globalAlpha*=SHAPE_FILL_ALPHA;ctx.fill();ctx.restore();}
-      ctx.stroke();
+      if(isGraphiteShape(o)){
+        const record=this.graphiteShape(o);record.paint??=record.texture.paths.map(d=>new Path2D(d));
+        for(const [i,grain] of record.paint.entries()){ctx.globalAlpha=o.opacity*GRAPHITE_ALPHA[i];ctx.fill(grain);}
+        ctx.globalAlpha=o.opacity;
+      }else if(usesRectHighlighter(o))this.rectangularHighlight(ctx,o);
+      else ctx.stroke();
       if(shapeLabelText(o)){
         const label=shapeLabelFrame(o);
         if(label){ctx.save();ctx.clip();ctx.scale(o.w/w,o.h/h);

@@ -359,3 +359,8 @@
 .pb-pages:not(.pb-horizontal):not(.pb-spread){width:max-content;min-width:100%}
 .pb-page-card canvas.pb-thumb-lazy{aspect-ratio:var(--pb-thumb-ratio);object-fit:fill;background:var(--background-primary)}
 .pb-pages.pb-zoom-preview>.pb-sheet.pb-zoom-gap-corrected{transform:translate(var(--pb-preview-gap-x,0px),var(--pb-preview-gap-y,0px))}
+
+/* Noninteractive idle brush tip sits alongside the scrolling paper, not on it. */
+.pb-workspace>.pb-ink-hover{position:absolute;inset:0 auto auto 0;z-index:7;width:var(--pb-hover-side);height:var(--pb-hover-side);transform:translate(var(--pb-hover-x),var(--pb-hover-y));clip-path:var(--pb-hover-clip);pointer-events:none;opacity:.8}
+.pb-ink-hover[hidden]{display:none}
+@media print{.pb-workspace>.pb-ink-hover{display:none}}

@@ -17,3 +17,5 @@ function operation(type:Clipper.ClipType,subject:MultiPolygon,clips:MultiPolygon
 export const difference=(subject:MultiPolygon,...clips:MultiPolygon[])=>operation(Clipper.ClipType.ctDifference,subject,clips);
 export const intersection=(subject:MultiPolygon,clip:MultiPolygon)=>operation(Clipper.ClipType.ctIntersection,subject,[clip]);
 export const union=(polygon:Pair[][])=>operation(Clipper.ClipType.ctUnion,[polygon],[]);
+
+export const unionPolygons=(polygons:MultiPolygon)=>operation(Clipper.ClipType.ctUnion,polygons,[]);

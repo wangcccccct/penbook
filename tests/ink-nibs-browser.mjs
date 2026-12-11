@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';import {mkdtemp,rm} from 'node:fs/promis
 const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip nib browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
 const pdf=await PDFDocument.create(),page=pdf.addPage([225,180]),f=await pdf.embedFont(StandardFonts.Helvetica);page.drawRectangle({x:0,y:0,width:225,height:180,color:rgb(.92,.85,.74)});page.drawText('Crop fixture',{x:38,y:124,font:f,size:13});
 const scans=createCanvas(180,126),sc=scans.getContext('2d');sc.fillStyle='#ac9262';sc.fillRect(0,0,180,126);sc.fillStyle='#807061';sc.fillRect(0,63,180,63);
-const source=String.raw`import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {importPdfPages} from './src/pdf-import';import {eraseStroke} from './src/erase';
+const source=String.raw`import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {importPdfPages} from './src/pdf-import';import {eraseStroke} from './src/erase';import {rectangularSweep,usesRectHighlighter} from './src/rectangle-highlighter';
 window.createEl=tag=>document.createElement(tag);window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
 const profile=(nib)=>({...DEFAULT_INK,nib});
@@ -25,6 +25,33 @@ const renderSvg=async(p,bg,book,r)=>{
 };
 const run=async()=>{
  const r=new Renderer(),graphics=new PDFs(),w=180,h=126;
+ {
+   const b=newBook('Rotating rectangular highlighter'),p=b.pages[0];Object.assign(p,{width:w,height:h,paper:'blank',color:'#ffffff'});
+   const mk=points=>({...make(points,'highlighter','flat','#e0ff18',18),rectHighlighter:true});
+   const stationary=mk([[20,25,.1],[20,25,.95]]),corner=mk([[35,38,.8],[100,38,.1],[100,87,.9],[100,38,.8],[62,38,.5]]);
+   const other=mk([[50,72,.88],[123,72,.02]]);
+   const horizontal=rectangularSweep([[10,30],[40,30]],18)[0],v=rectangularSweep([[40,30],[40,60]],18)[0];
+   check(horizontal[0][1]===21&&horizontal[3][1]===39&&v[0][0]===49&&v[3][0]===31,'long nib is orthogonal to the current input direction');
+   check(usesRectHighlighter(corner)&&!usesRectHighlighter({...corner,rectHighlighter:undefined}),'existing files retain their old flat profile');
+   p.items=[stationary,corner,other];
+   const canvas=await graphics.canvas(p,b,r,1),bg=await graphics.canvas(p,b,r,1,'background'),svg=await renderSvg(p,bg,b,r);
+   const jpg=await decode(canvas.toDataURL('image/png'),w,h),native=await graphics.export(b,[p],r,'all');
+   b.resources.rectProof={data:encode(native),name:'rect.pdf',type:'pdf',mime:'application/pdf'};
+   const nativeCanvas=await graphics.canvas({...p,items:[],background:{resource:'rectProof',page:0}},b,r,1);
+   for(const [name,c] of [['Canvas',canvas],['SVG',svg],['PNG',jpg],['PDF',nativeCanvas]]){
+     const at=(x,y)=>c.getContext('2d').getImageData(x,y,1,1).data[2];
+     check(at(20,17)<220&&at(15,25)>248,name+' single stationary rectangular nib');
+     check(at(55,38)<220&&Math.abs(at(55,38)-at(75,38))<3&&Math.abs(at(55,38)-at(100,58))<3,name+' one translucent footprint at nonoverlap/reversal/vertical');
+     check(at(100,72)<at(55,38)-23&&at(50,52)>247,name+' separate strokes darken independently, corners do not paint away from their swept path');
+   }
+   const reopened=await graphics.withDocument('rectProof',b,d=>importPdfPages(d,'rectProof','rect.pdf',b));
+   check(reopened[0].items.length===3&&reopened[0].items.every(usesRectHighlighter),'new optional recipe survives editable PDF round-trip');
+   check(parseBook(JSON.stringify(b)).pages[0].items.every(usesRectHighlighter),'optional recipe survives V1');
+   const cut={...corner};
+   eraseStroke(cut,[100,62,.5],12,false,false,r.strokeOutline(cut));
+   check(cut.frozenInk?.length,'eraser freezes only the real rectangular sweep and accepts more than one ring');
+   await graphics.clear();
+ }
  const legacy=stroke([[28,35,.25],[115,35,.75]],'#20c040',18,'highlighter'),same=make([[28,35,.25],[115,35,.75]],'highlighter','round','#20c040',18);
  const malformed=make([[28,35,.25],[115,35,.75]],'highlighter','<script>','#20c040',18);
  const sharedLegacy=JSON.stringify(r.strokeOutline(legacy));

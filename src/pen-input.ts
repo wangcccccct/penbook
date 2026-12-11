@@ -4,10 +4,12 @@ export interface Sample { clientX:number; clientY:number; pressure?:number; time
 interface PointerPacket extends Sample { getCoalescedEvents?:()=>readonly Sample[] }
 type SheetRect = Pick<DOMRectReadOnly,'left'|'top'|'width'|'height'>;
 
+export function inkPressure(value:number|undefined,exponent:number):number {
+  const pressure=value!==undefined&&Number.isFinite(value)?value:.5;
+  return Math.pow(Math.min(1,Math.max(.05,pressure)),exponent);
+}
 export function projectPoint(e:Sample,r:SheetRect,width:number,height:number,pressureExponent:number):Point {
-  const pressure=e.pressure!==undefined && Number.isFinite(e.pressure)?e.pressure:.5;
-  return [(e.clientX-r.left)*width/r.width,(e.clientY-r.top)*height/r.height,
-    Math.pow(Math.min(1,Math.max(.05,pressure)),pressureExponent)];
+  return [(e.clientX-r.left)*width/r.width,(e.clientY-r.top)*height/r.height,inkPressure(e.pressure,pressureExponent)];
 }
 
 // A pointermove either summarizes recorded samples or is the sample itself.

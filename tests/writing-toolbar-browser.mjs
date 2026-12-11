@@ -186,6 +186,66 @@ const source=`
    next.click();check(visiblePanel().querySelector('h3').textContent==='触控笔和防误触','indicated submenu actually opens');
    visiblePanel().querySelector('[aria-label="关闭"]').click();
    await view.onClose();
+   const legacy='#4c345a',ordinary='#9a2477',oldColor='#945331',newColor='#77ff33';
+   const cases={penColor:legacy,customColors:['#304060'],presetColors:[ordinary,'#222333'],colorHistory:['#545455'],
+      inkProfiles:{highlighter:{sensitivity:.2,autoShape:false}},penFavorites:[{id:'hi',name:'Marker',pen:'highlighter',color:'#ff41ae',width:12,ink:{nib:'flat'}}]};
+   const state={value:structuredClone(cases),writes:0},pane=el('div');
+   pane.style.cssText='width:680px;height:600px';document.body.append(pane);
+   const initial=new PenbookPlugin(app,state);await initial.onload();
+   let current=new PenbookView({app,contentEl:pane},initial);app.workspace.getActiveViewOfType=()=>current;
+   const {stroke}=await import('./src/model');
+   const open=()=>{current.drawSidebar=()=>{};current.valid=true;current.book.pages[0].paper='blank';current.render();};
+   current.book.pages[0].items.push(stroke([[24,35,.5],[109,35,.5]],oldColor,7,'highlighter'));
+   open();
+   const button=(label,root=current.contextEl)=>root.querySelector('[aria-label="'+label+'"]');
+   const swatches=()=>[...current.contextEl.querySelectorAll('.pb-color-swatch')];
+   const labels=()=>swatches().map(b=>b.getAttribute('aria-label'));
+   const bg=()=>getComputedStyle(current.contextEl.querySelector('.pb-current-color')).backgroundColor;
+   const labelFor=(color,marker)=> (marker?'荧光笔颜色 ':'墨水颜色 ')+color;
+   const waitTool=(pen,tool='pen')=>wait(()=>current.pen===pen&&current.tool===tool,'tool selected: '+pen+'/'+tool);
+   const choose=(color,marker)=>{const b=button(labelFor(color,marker));check(b,'quick-color slot '+color);b.click();};
+   const panel=()=>document.querySelector('.pb-popover');
+   const closePanel=()=>panel()?.querySelector('[aria-label="关闭"]').click();
+   const textButton=(txt)=>[...panel().querySelectorAll('button')].find(b=>b.textContent===txt);
+   const runKey=async(key,code)=>{current.root.focus();const e=new KeyboardEvent('keydown',{key,code,bubbles:true,cancelable:true});check(current.key(e)&&e.defaultPrevented,'existing shortcut '+key);await tick();};
+   choose(ordinary,false);await wait(()=>current.color===ordinary,'regular color chosen');
+   check(bg()==='rgb(154, 36, 119)'&&labels().includes(labelFor('#304060',false)),'existing ordinary colors and selected value');
+   const savedNormal=JSON.stringify([initial.settings.presetColors,initial.settings.colorHistory]);
+   button('荧光笔').click();await waitTool('highlighter');
+   check(labels().length===8&&labels().every(x=>x.startsWith('荧光笔颜色 '))&&bg()==='rgb(255, 244, 92)'&&current.color==='#fff45c','independent default palette and current color');
+   choose('#79ccff',true);await wait(()=>current.color==='#79ccff','blue quick highlight selected');
+   check(button(labelFor('#79ccff',true)).getAttribute('aria-pressed')==='true','active color represented non-visually');
+   button('添加常用荧光笔颜色').click();textButton('自定义').click();
+   const hex=panel().querySelector('[aria-label="十六进制颜色"]');hex.value=newColor;hex.dispatchEvent(new Event('change',{bubbles:true}));
+   panel().querySelector('[aria-label="添加到预设"]').click();check(labels()[0]===labelFor(newColor,true),'custom color enters visible highlighter shortcut row immediately');
+   panel().querySelector('[aria-label="'+newColor+'"]').click();
+   check(current.color===newColor&&bg()==='rgb(119, 255, 51)','custom preset uses actual color');
+   textButton('历史').click();
+   check(panel().querySelector('[aria-label="'+newColor+'"]')&&panel().querySelector('[aria-label="#79ccff"]')&&!panel().querySelector('[aria-label="'+ordinary+'"]'),'separate history');
+   closePanel();
+   const markerSheet=current.surfaces[0].ui,r=markerSheet.getBoundingClientRect();
+   pointer(markerSheet,'pointerdown',52,r.left+76,r.top+80,.2);pointer(markerSheet,'pointermove',52,r.left+165,r.top+96,.85);pointer(markerSheet,'pointerup',52,r.left+194,r.top+101,0);
+   await wait(()=>current.book.pages[0].items.length===2,'physical highlighter stroke committed');const mark=current.book.pages[0].items[1];
+   check(mark.color===newColor&&mark.pen==='highlighter'&&mark.opacity===.3&&mark.rectHighlighter===true&&initial.settings.inkProfiles.highlighter.sensitivity===.2,'new marker keeps .3 opacity and does not overwrite old round pen profile');
+   await runKey('e','KeyE');check(current.tool==='eraser','eraser key reaches original command');
+   await runKey('p','KeyP');await waitTool('highlighter');check(current.color===newColor,'P returns to previously selected marker unchanged');
+   button('笔').click();await waitTool('fountain');check(current.color===ordinary&&bg()==='rgb(154, 36, 119)'&&JSON.stringify([initial.settings.presetColors,initial.settings.colorHistory])===savedNormal,'ordinary colors/prefs recovered unchanged');
+   const favorite=current.contextEl.querySelector('button[data-pb-favorite-id="hi"]');favorite.click();await waitTool('highlighter');
+   check(current.color==='#ff41ae'&&labels()[0]===labelFor(newColor,true),'favorite uses saved color with marker shortcuts');
+   choose('#ff839e',true);
+   check(current.color==='#ff839e'&&initial.settings.highlighterPalette.color===newColor&&initial.settings.penFavorites[0].color==='#ff41ae','favorite edit stays in draft');
+   button('笔').click();await waitTool('fountain');
+   button('荧光笔').click();await waitTool('highlighter');
+   check(current.color===newColor,'leaving favorite restores current marker, not draft');
+   closePanel();await current.onClose();pane.replaceChildren();
+   const freshPlugin=new PenbookPlugin(app,state);await freshPlugin.onload();
+   current=new PenbookView({app,contentEl:pane},freshPlugin); open();
+   check(freshPlugin.settings.penColor===legacy&&current.color===legacy&&JSON.stringify([freshPlugin.settings.presetColors,freshPlugin.settings.colorHistory])===savedNormal,'old regular defaults and private history survive reload');
+   button('荧光笔').click();await waitTool('highlighter');
+   check(current.color===newColor&&labels()[0]===labelFor(newColor,true),'independent settings survive fresh Plugin/loadData');
+   check(initial.settings.penFavorites[0].color==='#ff41ae'&&mark.color===newColor&&mark.opacity===.3,'stroke and favorite saved separately');
+   closePanel();await current.onClose();pane.remove();
+
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
 `;
@@ -208,5 +268,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS real Penbook toolbar: center DOM/tab order, keyboard reordering, active recovery, persisted preferences; page zoom isolation, pan, shortcuts and writing magnifier.');
+  console.log('PASS real Penbook toolbar: center DOM/tab order, keyboard reordering, active recovery, persisted preferences; page zoom isolation, pan, shortcuts and writing magnifier; separate highlighter swatches, customizations, history, strokes, favorites and reload.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

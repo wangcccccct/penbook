@@ -14,8 +14,22 @@ function noise(i:number,j:number,salt:number){
 }
 export interface GraphiteTexture {paths:[string,string,string];weight:number;marks:number}
 
-export function graphiteTexture(points:readonly Point[],size:number,style:Item['strokeStyle'],deposit=false):GraphiteTexture{
-  if(deposit)return depositedGraphite(points,size,style);
+/** Fixed support for a neutral deposit beside a rigid edge, independent of
+ * path length or direction. Include the outer grain in both density bands,
+ * dry tip and coordinate rounding so neither direction paints under the ruler. */
+export function ruledGraphiteClearance(width:number,grain=false){
+  const size=clamp(width,.25,72,3),strength=.5**.70,radius=size*(.28+.19*strength);
+  const legacySupport=radius*1.24+Math.max(.065,radius*.40*(.66+.50*strength)*.45);
+  const fineSupport=fineGraphiteRadius(size,strength)+fineGrainBreadth(size)*1.06*(.70+.40*strength)*.58;
+  const outer=grain?Math.max(fineSupport,size*(.20+.12*strength)*1.01):legacySupport;
+  const dry=size*.285+Math.max(.11,size*.12)*1.17*Math.hypot(1,.80);
+  return Math.max(outer,dry)+.012;
+}
+
+const fineGraphiteRadius=(size:number,strength:number)=>size*(.27+.19*strength);
+const fineGrainBreadth=(size:number)=>.115+Math.min(.47,size*.051);
+export function graphiteTexture(points:readonly Point[],size:number,style:Item['strokeStyle'],deposit=false,fine=false):GraphiteTexture{
+  if(deposit)return depositedGraphite(points,size,style,fine);
   const paths:GraphiteTexture['paths']=['','',''],out:GraphiteTexture={paths,weight:0,marks:0};
   if(!points.length)return out;
   size=clamp(size,.25,72,3);
@@ -80,17 +94,22 @@ const graphiteDotDistance=(distance:number,width:number)=>{const gap=width*2+.1,
 /** Commit material in travelled order. Future input may add pigment over an
  * old location, but does not choose a new sampling grid, seed or clip for it.
  * The start is in brush-relative coordinates, independent of live bounds. */
-function depositedGraphite(points:readonly Point[],size:number,style:Item['strokeStyle']):GraphiteTexture{
+function depositedGraphite(points:readonly Point[],size:number,style:Item['strokeStyle'],fine:boolean):GraphiteTexture{
   const paths:GraphiteTexture['paths']=['','',''],out={paths,weight:0,marks:0};
   const first=points[0];
   if(!first?.every(Number.isFinite))return out;
   size=clamp(size,.25,72,3);
-  const step=Math.max(.49,Math.min(1.18,size*.22)),regular=step*3500,sparse=regular+step*4*1900;
+  const step=fine?Math.max(.44,Math.min(.79,size*.145)):Math.max(.49,Math.min(1.18,size*.22));
+  const regular=step*(fine?2800:3500),sparse=regular+step*4*1900;
+  const grainCount=Math.max(5,Math.min(16,Math.round(4+size*.43)));
   const [ox,oy]=first,marks:[string[],string[],string[]]=[[],[],[]];
   const pAt=(p:number)=>clamp(p,0,1,.5);
   // Quantize relative to the real touch-down, not a bounding-box minimum
   // that changes when a long path loops left or above its starting point.
-  const coordinate=(x:number,anchor:number)=>Number((anchor+Math.round((x-anchor)*100)/100).toFixed(7));
+  // Stabilize an exact half-step across different bounding-box origins:
+  // translating equivalent local coordinates can otherwise flip one grain
+  // by a whole .01 paper unit through floating-point cancellation.
+  const coordinate=(x:number,anchor:number)=>Number((anchor+Math.round((x-anchor)*100+1e-7)/100).toFixed(7));
   const xy=(x:number,y:number)=>coordinate(x,ox)+','+coordinate(y,oy);
   const mark=(x:number,y:number,tx:number,ty:number,a:number,b:number,tone:0|1|2,r:number)=>{
     const point=(s:number,c:number)=>xy(x+tx*a*s-ty*b*c,y+ty*a*s+tx*b*c);
@@ -100,6 +119,24 @@ function depositedGraphite(points:readonly Point[],size:number,style:Item['strok
   };
   const drop=(x:number,y:number,p:number,tx:number,ty:number,index:number,gap:number,lanes:number)=>{
     const strength=p**.70,radius=size*(.28+.19*strength);
+    if(fine){
+      const count=lanes===6?grainCount:Math.max(grainCount,7),spread=fineGraphiteRadius(size,strength),breadth=fineGrainBreadth(size);
+      for(let grain=0;grain<count;grain++){
+        // Independent 2D samples, not parallel lanes. Local contact density
+        // varies at paper scale; the per-station seed never depends on the tail.
+        const cross=2*(noise(index,grain,11)*.77+noise(index,grain,12)*.23)-1,edge=Math.abs(cross);
+        const along=(noise(index,grain,13)-.5)*gap*1.97,offset=cross*spread;
+        const px=x+tx*along-ty*offset,py=y+ty*along+tx*offset;
+        const cell=noise(Math.floor((px-ox)*1.7+1e-7),Math.floor((py-oy)*1.7+1e-7),15);
+        const falloff=Math.max(0,1-edge**3*.52);
+        if(noise(index,grain,14)>(.62+.38*strength)*(.70+cell*.30)*falloff)continue;
+        const a=(.13+Math.min(.62,size*.076))*(.58+noise(index,grain,16)*.60)*(.78+.28*strength);
+        const b=breadth*(.51+noise(index,grain,17)*.55)*(.70+.40*strength)*(1-edge*.42);
+        const shade=noise(index,grain,18),tone=shade<(.07+.65*strength)*falloff?2:shade<.43+.44*strength?1:0;
+        mark(px,py,tx,ty,a,b,tone,noise(index,grain,19));
+      }
+      return;
+    }
     for(let lane=0;lane<lanes;lane++){
       const cross=((lane+(noise(index,lane,1)-.5)*.48)/(lanes-1))*2-1,edge=Math.min(1,Math.abs(cross));
       const likely=(.45+.71*strength)*(1-.56*edge**2);
@@ -114,12 +151,20 @@ function depositedGraphite(points:readonly Point[],size:number,style:Item['strok
   // This exact dry-pencil mark is retained by all continuations, including
   // a pressure-only event at the same location and a one-point tap.
   const p=pAt(first[2]),radius=size*(.19+.19*p);
-  for(let k=0;k<7+Math.round(18*p);k++){
+  if(fine){
+    // Deposit the same dry dab on the first frame and during a later reversal.
+    const count=9+Math.round(Math.min(22,size)*1.3)+Math.round(12*p),r0=size*(.20+.12*p**.70);
+    for(let k=0;k<count;k++){
+      const angle=2*Math.PI*noise(k,5,1),r=r0*noise(k,2,6)**.58,cos=Math.cos(angle),sin=Math.sin(angle);
+      const scale=(.10+Math.min(.42,size*.044))*(.55+.55*noise(k,1,7));
+      mark(ox+r*cos,oy+r*sin,cos,sin,scale,.8*scale,noise(k,2,0)<.12+p*.63?2:noise(k,2,2)<.63?1:0,noise(k,1,8));
+    }
+  }else for(let k=0;k<7+Math.round(18*p);k++){
     const theta=2*Math.PI*noise(k,5,1),r=radius*Math.sqrt(noise(k,2,6)),s=Math.max(.11,size*.12)*(.57+noise(k,1,7)*.60);
     const tx=Math.cos(theta),ty=Math.sin(theta);
     mark(ox+r*tx,oy+r*ty,tx,ty,s,.80*s,noise(k,2,0)<p*.67?2:noise(k,2,2)<.55?1:0,noise(k,1,8));
   }
-  mark(ox,oy,1,0,Math.max(.13,size*.12),Math.max(.1,size*.1),p>.5?2:1,.4);
+  mark(ox,oy,1,0,fine?fineGrainBreadth(size):Math.max(.13,size*.12),fine?fineGrainBreadth(size)*.8:Math.max(.1,size*.1),p>.5?2:1,.4);
 
   const styleAt=(length:number)=>style==='dashed'?length%(size*6)<=size*4:
     style==='dotted'?graphiteDotDistance(length,size)<=Math.max(.26,size*.25):true;

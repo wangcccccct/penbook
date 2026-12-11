@@ -1,10 +1,10 @@
 import {t} from './i18n';
-import type { Point } from './model';
+import type {InkProfile,Point} from './model';
 import type {PaperWindow} from './ruler-viewport';
 
 export const RULER_DEPTH=28; // page units, shared by the guide and pen geometry
 export type Ruler={a:Point;b:Point};
-export type RulerLatch={x:number;y:number;edgeX:number;edgeY:number;ux:number;uy:number;edge:'top'|'bottom'};
+export type RulerLatch={x:number;y:number;edgeX:number;edgeY:number;ux:number;uy:number;edge:'top'|'bottom';pencil?:{width:number;color:string;ink:InkProfile}};
 export function initialRuler(width:number,height:number):Ruler{
   return {a:[width*.24,height*.43,.5],b:[width*.76,height*.43,.5]};
 }

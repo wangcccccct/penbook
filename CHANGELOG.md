@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.51
+
+- Keep the idle pen tip at the pointer during ordinary scrolling. Its footprint comes from the chosen brush, pressure and page zoom rather than a fixed circle.
+- Use the same live and committed brush stroke, including straight-pen and highlighter modes.
+- New graphite has fine irregular grain, without bands. Ruler-guided pencil strokes keep existing marks in place as the pencil moves forward or folds back. Auto Shape preserves graphite and highlighter rendering instead of changing pens.
+- New rectangular highlighter tips turn across the direction of the stroke. Keep translucent ink underneath the appearance of scanned text, with a separate highlighter color palette.
+
 ## 0.3.50
 
 - Drag a selection corner around its fixed opposite corner, or resize one edge without moving the opposite edge. The pointer follows each handle’s direction; shorter edges use dots and compact corners.

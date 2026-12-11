@@ -4,7 +4,7 @@ const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip gr
 
 const source=String.raw`import {PDFs} from './src/pdf';
 import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';
-import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';
+import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode,item} from './src/model';
 import {itemSvg} from './src/svg-export';import {VectorInk} from './src/vector-ink';
 import {importPdfPages} from './src/pdf-import';import {eraseStroke,splitErasedStroke} from './src/erase';
 import {GRAPHITE_MAX_MARKS,graphiteTexture} from './src/graphite';
@@ -85,6 +85,80 @@ const run=async()=>{
  chk(reopened[0].items[0].pen==='pencil'&&JSON.stringify(reopened[0].items[0].points)===JSON.stringify(light.points),'native AP and annotation archive preserve editable pencil');
  const pdf=await PDFDocument.load(bytes),ap=pdf.context.lookup(pdf.getPage(0).node.Annots().get(0),PDFDict).lookup(PDFName.of('AP'),PDFDict).lookup(PDFName.of('N'));
  chk(new TextDecoder().decode(decodePDFRawStream(ap).decode()).includes('/G2 gs'),'native AP uses vector tone layers');
+ const shapeBook=newBook('graphite shape fixture'),shapePage=shapeBook.pages[0];
+ const pencil={...item('shape',26,35,128,66,'#221916'),shape:'ellipse',pen:'pencil',ellipseAxes:true,width:6,opacity:.72};
+ Object.assign(shapePage,{width:w,height:h,color:'#ffffff',paper:'blank',items:[pencil]});
+ const pencilCanvas=render([pencil],r,zoom),ballShape=render([{...pencil,pen:'ballpoint'}],r,zoom);
+ const graphiteStats=stats(region(pencilCanvas,65,105,33,37,zoom)),ballStats=stats(region(ballShape,65,105,33,37,zoom));
+ chk(graphiteStats.levels>ballStats.levels+14&&graphiteStats.d>9,'real shape has visibly distinct fine particles '+JSON.stringify({graphiteStats,ballStats}));
+ const graphiteSvg=compare(pencilCanvas,await svg(shapePage,shapeBook,r,zoom));
+ const graphitePng=compare(pencilCanvas,await decode(pencilCanvas.toDataURL('image/png'),zoom));
+ const shapeBytes=await graphics.export(shapeBook,[shapePage],r,'all');
+ shapeBook.resources.graphiteShapePdf={type:'pdf',name:'shape.pdf',mime:'application/pdf',data:encode(shapeBytes)};
+ const shapePdf=compare(pencilCanvas,await graphics.canvas({...shapePage,items:[],background:{resource:'graphiteShapePdf'}},shapeBook,r,zoom,'background'));
+ chk(graphiteSvg.mad<.08&&graphitePng.mad===0&&shapePdf.mad<2.4,'one editable graphite shape matches real Canvas/SVG/PNG/PDF '+JSON.stringify({graphiteSvg,graphitePng,shapePdf}));
+ const shapeRestored=await graphics.withDocument('graphiteShapePdf',shapeBook,doc=>importPdfPages(doc,'graphiteShapePdf','shape.pdf',shapeBook));
+ chk(shapeRestored[0].items[0].kind==='shape'&&shapeRestored[0].items[0].shape==='ellipse'&&shapeRestored[0].items[0].pen==='pencil','native annotation archive reopens as graphite ellipse');
+ const graphiteLight=compare(pencilCanvas,render(shapeRestored[0].items,r,zoom));chk(graphiteLight.mad<.1,'reopened PDF reproduces graphite pixels '+JSON.stringify(graphiteLight));
+ const newPencil={...pencil,pencilTexture:'grain'};
+ const newBookView=newBook('new graphite test'),newPage=newBookView.pages[0];
+ Object.assign(newPage,{width:w,height:h,color:'#ffffff',paper:'blank',items:[newPencil]});
+ const naturalShape=render([newPencil],r,zoom),naturalShapeSVG=compare(naturalShape,await svg(newPage,newBookView,r,zoom));
+ chk(naturalShapeSVG.mad<.08,'new grain shape SVG keeps canvas texture');
+ const fineStroke={...make(129,.78),pencilTexture:'grain'};
+ newPage.items.push(fineStroke);
+ const newer=render(newPage.items,r,zoom);
+ const finePdf=await graphics.export(newBookView,[newPage],r,'all');
+ newBookView.resources.fine={type:'pdf',name:'fine.pdf',mime:'application/pdf',data:encode(finePdf)};
+ const finePdfRaster=await graphics.canvas({...newPage,items:[],background:{resource:'fine'}},newBookView,r,zoom,'background');
+ const finePdfDiff=compare(newer,finePdfRaster);
+ chk(finePdfDiff.mad<2.4&&finePdfDiff.big<.04,'new graphite actual PDF optics '+JSON.stringify(finePdfDiff));
+ const fineImport=await graphics.withDocument('fine',newBookView,doc=>importPdfPages(doc,'fine','fine.pdf',newBookView));
+ chk(fineImport[0].items.every(o=>o.pen==='pencil'&&o.pencilTexture==='grain')&&compare(newer,render(fineImport[0].items,r,zoom)).mad<.08,'PDF reopens preserving new graphite');
+
+ const naturalDiff=compare(pencilCanvas,naturalShape);
+ chk(naturalDiff.mad>.10&&naturalDiff.big<.1,'new shape brush does not silently rewrite old strokes');
+ const avg=v=>v.reduce((a,b)=>a+b,0)/v.length;
+ const newDensities=[];
+ for(const width of [2,6,16]){
+   const pressureSweep=[];
+   for(const pressure of [.1,.5,.9]){
+     const raw=[[22,41,pressure],[182,41,pressure]];
+     const old=graphiteTexture(raw,width,'solid',true);
+     const fresh=graphiteTexture(raw,width,'solid',true,true);
+     const measure=(ink,step)=>{
+       const scale=8,view=canvas(scale),ctx=view.getContext('2d');ctx.fillStyle='#000';ctx.scale(scale,scale);
+       ink.paths.forEach((d,i)=>{ctx.globalAlpha=[.18,.43,.76][i]*.72;ctx.fill(new Path2D(d));});
+       const data=pixels(view),W=view.width,alpha=(x,y)=>data[(y*W+x)*4+3]/255;
+       const profile=[];
+       const first=45*scale,last=155*scale,min=32*scale,max=50*scale;
+       const phase=Array.from({length:8},()=>[0,0]);
+       for(let x=first;x<last;x++){
+         let total=0;for(let y=min;y<max;y++){const a=alpha(x,y);profile[y-min]=(profile[y-min]??0)+a;total+=a;}
+         const index=Math.floor((((x+.5)/scale-22)%step)/step*8);
+         phase[index][0]+=total;phase[index][1]++;
+       }
+       const normalized=profile.map(n=>n/(last-first)),samples=phase.map(([v,n])=>v/n);
+       const smoothed=normalized.map((val,i)=>(val*2+(normalized[i-1]??val)+(normalized[i+1]??val))/4);
+       const peaks=smoothed.flatMap((v,i)=>i&&i<smoothed.length-1&&v>.03&&v>=smoothed[i-1]&&v>smoothed[i+1]?[i]:[]);
+       const valleys=peaks.slice(1).map((i,j)=>Math.min(...smoothed.slice(peaks[j],i+1))/Math.min(smoothed[i],smoothed[peaks[j]]));
+       return {density:avg(normalized),lanes:Math.min(1,...valleys),phase:(Math.max(...samples)-Math.min(...samples))/avg(samples)};
+     };
+     const a=measure(old,Math.max(.49,Math.min(1.18,width*.22))),b=measure(fresh,Math.max(.44,Math.min(.79,width*.145)));
+     pressureSweep.push(b.density);
+     if(width>=6){
+       chk(b.lanes>.62&&b.phase<a.phase*.65,'new particle field removes fixed lanes/pulse '+JSON.stringify({width,pressure,a,b}));
+       chk(b.density>=a.density*.55,'no reduction to invisible sparse particles');
+       chk(fresh.marks>=old.marks*1.35,'wide texture adds independent grains rather than scaling old particles');
+     }
+     newDensities.push({width,pressure,old:a,grain:b});
+   }
+   chk(pressureSweep[2]>pressureSweep[1]*1.25&&pressureSweep[1]>pressureSweep[0]*1.3,'pencil gets denser across real pressure');
+ }
+ const naturalTrace=long.slice(0,200),naturalFrames=[1,2,15,44,120,200].map(n=>graphiteTexture(naturalTrace.slice(0,n),6,'solid',true,true).paths);
+ chk(naturalFrames.slice(1).every((p,i)=>p.every((d,j)=>d.startsWith(naturalFrames[i][j]))),'new natural grain preserves all previous pigment');
+ const naturalSvgCheck=compare(render([{...heavy,pencilTexture:'grain'}],r,zoom),await svg({...page,items:[{...heavy,pencilTexture:'grain'}]},book,r,zoom));
+ chk(naturalSvgCheck.mad<.08,'new graphite PDF/SVG geometry follows the new recipe');
  const samples=Array.from({length:5000},(_,i)=>[i*.42,8+Math.sin(i*.028)*4,.3+(i%24)/40]);
  chk(graphiteTexture(samples,6,'solid').marks<=GRAPHITE_MAX_MARKS,'unbounded vector vertices prevented');
  const median=fn=>{const time=[];for(let i=0;i<9;i++){const t=performance.now();fn();time.push(performance.now()-t);}return time.sort((a,b)=>a-b)[4];};
@@ -94,9 +168,12 @@ const run=async()=>{
  const small=Array.from({length:1200},(_,i)=>stroke([[i%25*8,4+i%600*.22,.72],[i%25*8+8,6+i%600*.22,.5]],'#242122',3,'pencil'));
  const view=new VectorInk(createSvg('svg'));document.body.append(view.el);
  const start=performance.now();chk(view.paint(small,[],book,r),'cold page') ;const coldPage=performance.now()-start;
+ const naturalLive=median(()=>r.draw(ctx,{...typical,pencilTexture:'grain',points:[...typical.points]}));
+ const broadLive=median(()=>{const a=stroke(samples.slice(0,300),'#111111',16,'pencil');r.draw(ctx,{...a,pencilTexture:'grain'});});
+ chk(naturalLive<8&&broadLive<12,'current grain brush render budget '+JSON.stringify({naturalLive,broadLive}));
  const hotPage=median(()=>chk(view.paint(small,[],book,r),'cache page'));
  chk(cold<35&&typicalLive<8&&hotPage<35&&coldPage<900,'measured rendering budget '+JSON.stringify({cold,typicalLive,hotPage,coldPage}));
- await graphics.clear();return {l,p,b,edge,svgDiff,pdfDiff,darkSvg,cold,typicalLive,coldPage,hotPage};
+ await graphics.clear();return {l,p,b,edge,svgDiff,pdfDiff,darkSvg,cold,typicalLive,coldPage,hotPage,naturalLive,broadLive,naturalDiff,finePdfDiff,newDensities};
 };
 run().then(result=>fetch('/result',{method:'POST',body:JSON.stringify({ok:true,result})}),error=>fetch('/result',{method:'POST',body:error.stack||String(error)}));`;
 const {outputFiles:[bundle]}=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',plugins:[pdfWorkerSourcePlugin,await pdfAssetsPlugin()]});

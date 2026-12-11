@@ -1,9 +1,11 @@
-## Penbook 0.3.50
+## Penbook 0.3.51
 
-- Resize selections with the opposite corner or edge held in place. Corner and edge cursors show the drag direction, and small selections use compact handles.
-- Resizing a shape changes the saved stroke width rather than stretching the painted outline. New fitted curves remain smooth at thick widths. Page zoom is unchanged.
+- The idle brush tip follows the pointer, not the scrolling paper. Its size and shape match the actual pen and page zoom. The live preview uses the same ink as the completed stroke.
+- New graphite uses finer, naturally scattered grain instead of parallel bands. Ruler-guided pencil stays fixed along the edge, even when retracing. Auto Shape preserves graphite and translucent highlighter.
+- The rectangular highlighter tip turns across the stroke, and highlighter colors are separate from other pens. In scans the translucent highlight stays visually behind the letters.
 
 ## 简体中文
 
-- 拖角时固定对角，拖边时只调整这一侧。不同拖柄显示对应方向的光标，短边改用圆点，小选框使用更小的角点。
-- 缩放图形会更新实际保存的线宽，不拉伸描边，粗描边的拟合曲线仍然平滑。整页缩放不变。
+- 两指滚动时笔头跟指针、不跟纸走。预览使用实际笔尖、线宽和缩放，画线时和松手后的笔迹一致。
+- 新铅笔改用细颗粒，不再出现平行条纹；沿尺折返不会移动已画笔迹。自动图形保留石墨或半透明荧光效果。
+- 新荧光笔使用长方形笔头，长边随行笔方向保持垂直；快捷色独立于普通笔。即使是没有文字层的扫描件，半透明荧光也不会遮住字。

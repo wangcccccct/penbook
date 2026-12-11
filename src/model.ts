@@ -15,11 +15,14 @@ export interface Item {
   color: string; opacity: number; locked?: boolean; group?: string;
   connector?:Connector;
   points?: Point[]; pen?: Pen; width?: number; shape?: Shape; ellipseAxes?:true; smoothContour?:true;
+  rectHighlighter?:true;
   fittedPath?:{smooth:number[]};
   eraseMasks?: [number,number][][][];
   frozenInk?: [number,number][][];
-  /** New pencil composition; absent on old marks and the separate ruler geometry. */
+  /** Append-stable graphite composition; absent on older strokes. */
   pencilDeposit?:true;
+  /** Fine non-banded grain for new strokes and fitted shapes. */
+  pencilTexture?:'grain';
   text?: string; shapeLabel?:string; font?: string; fontSize?: number; bold?: boolean; italic?: boolean;
   align?: CanvasTextAlign; resource?: string; target?: string; rows?: number; columns?: number;
   cells?: string[][];

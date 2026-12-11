@@ -1,7 +1,9 @@
+import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import {t as translate} from './i18n';
 import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
+import {isGraphiteShape} from './graphite-shape';
 import {GRAPHITE_ALPHA,isGraphite} from './graphite';
-import {shapeGeometry,shapeCommands,shapeGeometryBounds} from './shape-path';
+import {flatShapeCap,shapeGeometry,shapeCommands,shapeGeometryBounds} from './shape-path';
 import {shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA} from './shape-style';
 import { specializedNibWidth } from './ink-nibs';
 import { PDFDocument, PDFPage, PDFName, PDFHexString, PDFString, PDFRef, PDFObject } from 'pdf-lib';
@@ -43,7 +45,7 @@ function graphiteClip(o:Item){
 }
 function vectorAppearance(o:Item,renderer:Renderer,geometry?:ReturnType<typeof shapeGeometry>):string|undefined{
   const w=o.bw,h=o.bh,width=specializedSolidNib(o)?specializedNibWidth(o.width):o.width??2,color=rgb(o.color).join(' '),style=o.strokeStyle??o.ink?.style??'solid';
-  let ops=`${color} rg ${color} RG ${width} w 1 J 1 j\n`;
+  let ops=`${color} rg ${color} RG ${width} w ${flatShapeCap(o)?0:1} J 1 j\n`;
   if(usesMultiply(o))ops+='/Multiply gs\n';
   if(style!=='solid')ops+=`[${style==='dashed'?`${width*4} ${width*2}`:`0.1 ${width*2}`}] 0 d\n`;
   if(o.kind==='stroke'){
@@ -55,14 +57,15 @@ function vectorAppearance(o:Item,renderer:Renderer,geometry?:ReturnType<typeof s
     if(o.eraseMasks?.length||o.frozenInk&&style!=='solid')ops+=clipCommands(erasureClipPath(o))+'W* n\n';
     // New nib outlines use the same nonzero winding as the live Canvas/SVG.
     // Legacy and frozen outlines retain their historical evenodd appearance.
-    return ops+(style==='solid'?(o.frozenInk??[renderer.strokeOutline(o)]).map(r=>path(r,true)).join('\n')+(o.frozenInk||!specializedSolidNib(o)?'\nf*':'\nf'):path(o.points??[])+'\nS');
+    return ops+(style==='solid'?(o.frozenInk??(usesRectHighlighter(o)?rectangularHighlighterRings(o):[renderer.strokeOutline(o)])).map(r=>path(r,true)).join('\n')+(o.frozenInk||!specializedSolidNib(o)&&!usesRectHighlighter(o)?'\nf*':'\nf'):path(o.points??[])+'\nS');
   }
   if(o.kind==='tape')return ops+(o.points?path(getStroke(o.points,{size:o.width??24,thinning:0,simulatePressure:false}),true):`0 0 ${w} ${h} re`)+'\nf';
   if(!geometry)return;
   const d=geometry.kind==='rectangle'?`0 0 ${number(geometry.w)} ${number(geometry.h)} re`:
     shapeCommands(geometry).map(([op,...coords])=>[...coords.map(number),op==='Z'?'h':op.toLowerCase()].join(' ')).join(' ');
   const fill=shapeFill(o),paint=fill!==undefined&&fill!==o.color?`${rgb(fill).join(' ')} rg `:'';
-  return ops+(fill!==undefined?`q /Fill gs ${paint}${d} f Q\n`:'')+d+'\nS';
+  const outline=isGraphiteShape(o)?renderer.graphiteShape(o).texture.paths.map((grain,i)=>grain?`/G${i} gs\n`+clipCommands(grain)+'\nf\n':'').join(''):usesRectHighlighter(o)?rectangularHighlighterRings(o).map(r=>path(r,true)).join('\n')+'\nf':d+'\nS';
+  return ops+(fill!==undefined?`q /Fill gs ${paint}${d} f Q\n`:'')+outline;
 }
 export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Page,o:Item,book:Notebook,renderer:Renderer):Promise<AnnotationArchive['pages'][number]['annotations'][number]>{
   const map=(x:number,y:number)=>unitToPdf(x/page.width,y/page.height,target.getCropBox(),target.getRotation().angle);
@@ -75,7 +78,7 @@ export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Pa
   const rect=[Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1])),Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))];
   const origin=mapPaint(0,0),a=mapPaint(1,0),b=mapPaint(0,1),matrix=[a[0]-origin[0],a[1]-origin[1],b[0]-origin[0],b[1]-origin[1],...origin];
   const opacity=o.opacity*(o.kind==='tape'&&o.revealed?0.16:1),vector=vectorAppearance(o,renderer,geometry);let stream='',resources:PdfDictionary={ExtGState:{Opacity:{Type:'ExtGState',ca:opacity,CA:opacity},Fill:{Type:'ExtGState',ca:opacity*SHAPE_FILL_ALPHA,CA:opacity},Multiply:{Type:'ExtGState',BM:'Multiply'}}};
-  if(isGraphite(o))Object.assign(resources.ExtGState as PdfDictionary,Object.fromEntries(GRAPHITE_ALPHA.map((a,i)=>['G'+i,{Type:'ExtGState',ca:opacity*a,CA:opacity*a}])));
+  if(isGraphite(o)||isGraphiteShape(o))Object.assign(resources.ExtGState as PdfDictionary,Object.fromEntries(GRAPHITE_ALPHA.map((a,i)=>['G'+i,{Type:'ExtGState',ca:opacity*a,CA:opacity*a}])));
   if(vector!==undefined)stream=`q /Opacity gs ${matrix.map(number).join(' ')} cm\n${vector}\nQ`;
   else{
     const screen=[world(o,-pad,-pad),world(o,o.bw+pad,-pad),world(o,o.bw+pad,o.bh+pad),world(o,-pad,o.bh+pad)],sx=Math.min(...screen.map(p=>p[0])),sy=Math.min(...screen.map(p=>p[1])),sw=Math.max(...screen.map(p=>p[0]))-sx,sh=Math.max(...screen.map(p=>p[1]))-sy,scale=Math.min(1.5,Math.sqrt(1_000_000/(sw*sh)));

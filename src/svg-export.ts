@@ -1,7 +1,9 @@
+import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import {shapeLabelFrame,shapeLabelText,shapeLabelTextLayout} from './shape-label';
 import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
+import {isGraphiteShape} from './graphite-shape';
 import {GRAPHITE_ALPHA,isGraphite} from './graphite';
-import {shapeGeometry,shapeCommands} from './shape-path';
+import {flatShapeCap,shapeGeometry,shapeCommands} from './shape-path';
 import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
 import { getStroke } from 'perfect-freehand';
 import { Item, Notebook, resourceUrl, nativeTextStyle } from './model';
@@ -19,8 +21,8 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
   const nativeImage=!!(displayImage&&o.pdfNative?.baselineStyle&&o.pdfNative.baselineStyle===nativeTextStyle(o));
   const stretch=`scale(${o.w/w} ${o.h/h})`;
   const transform=`translate(${o.x+o.w/2} ${o.y+o.h/2}) rotate(${o.rotation}) translate(${-o.w/2} ${-o.h/2}) ${mirror}${o.kind!=='shape'||nativeImage?stretch:''}`.trimEnd();
-  const dash=o.strokeStyle??o.ink?.style??'solid',stroke=`stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${dash==='solid'?'':` stroke-dasharray="${dash==='dashed'?`${width*4} ${width*2}`:`0.1 ${width*2}`}"`}`;
-  const graphite=isGraphite(o)&&!!o.points?.length;
+  const dash=o.strokeStyle??o.ink?.style??'solid',stroke=`stroke="${color}" stroke-width="${width}" stroke-linecap="${flatShapeCap(o)?'butt':'round'}" stroke-linejoin="round"${dash==='solid'?'':` stroke-dasharray="${dash==='dashed'?`${width*4} ${width*2}`:`0.1 ${width*2}`}"`}`;
+  const graphite=isGraphite(o)&&!!o.points?.length,graphiteShape=isGraphiteShape(o),rectangular=usesRectHighlighter(o);
   let content='',defs='';
   const clipped=(body:string,x=0,y=0,cw=w,ch=h,key=id)=>{
     defs+=`<clipPath id="clip-${key}"><rect x="${x}" y="${y}" width="${cw}" height="${ch}"/></clipPath>`;
@@ -45,7 +47,7 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
     }
   }else if(o.kind==='stroke'){
     let path:string;
-    if(dash==='solid')path=ringPath(o.frozenInk??[renderer.strokeOutline(o)]);
+    if(dash==='solid')path=ringPath(o.frozenInk??(rectangular?rectangularHighlighterRings(o):[renderer.strokeOutline(o)]));
     else path=(o.points??[]).map((p,i)=>`${i?'L':'M'}${p[0]},${p[1]}`).join(' ');
     content=`<path d="${path}" ${dash==='solid'?`fill="${color}" fill-rule="${o.frozenInk?'evenodd':'nonzero'}"`:`fill="none" ${stroke}`}/>`;
     if(o.eraseMasks?.length||o.frozenInk&&dash!=='solid'){
@@ -57,20 +59,22 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
     const c=o.crop??{x:0,y:0,w:1,h:1};
     content=`<svg width="${w}" height="${h}" viewBox="${c.x} ${c.y} ${c.w} ${c.h}" preserveAspectRatio="none" overflow="hidden"><image width="1" height="1" preserveAspectRatio="none" href="${escapeXml(displayImage??resourceUrl(resource))}"/></svg>`;
   }else if(o.kind==='shape'){
-    const fill=shapeFill(o),paint=`fill="${fill===undefined?'none':escapeXml(fill)}"${fill===undefined?'':` fill-opacity="${SHAPE_FILL_ALPHA}"`} ${stroke}`,g=shapeGeometry(o);
+    const pencil=graphiteShape,fill=shapeFill(o),paint=`fill="${fill===undefined?'none':escapeXml(fill)}"${fill===undefined?'':` fill-opacity="${SHAPE_FILL_ALPHA*(pencil?o.opacity:1)}"`} ${pencil||rectangular?'':stroke}`,g=shapeGeometry(o);
     if(g.kind==='rectangle'||g.kind==='rounded')content=`<rect width="${g.w}" height="${g.h}"${g.kind==='rounded'?` rx="${g.rx}" ry="${g.ry}"`:''} ${paint}/>`;
     else if(g.kind==='ellipse')content=`<ellipse cx="${g.rx}" cy="${g.ry}" rx="${g.rx}" ry="${g.ry}" ${paint}/>`;
     else{
       const d=shapeCommands(g).map(([op,...coords])=>op+coords.map(number).join(',')).join(' ').replace(/ Z/g,'Z');
       content=`<path d="${d}" ${paint}/>`;
     }
+    if(rectangular)content+=`<path d="${ringPath(rectangularHighlighterRings(o))}" fill="${color}" fill-rule="nonzero"/>`;
+    if(pencil)content+=renderer.graphiteShape(o).texture.paths.map((d,i)=>d?'<path d="'+d+'" fill="'+color+'" fill-opacity="'+GRAPHITE_ALPHA[i]*o.opacity+'"/>':'').join('');
     if(shapeLabelText(o)){
       const label=shapeLabelFrame(o),layout=label&&shapeLabelTextLayout(ctx,o,label);
       if(label&&layout){
         const cy=label.y+label.h/2-(layout.lines.length-1)*layout.lh/2,cx=label.x+label.w/2;
         const reflection=mx<0||my<0?`transform="translate(${mx<0?2*label.x+label.w:0} ${my<0?2*label.y+label.h:0}) scale(${mx} ${my})"`:'';
         const glyphs=`<text x="${cx}" y="${cy}" dominant-baseline="central" text-anchor="middle" fill="${color}" font-family="${layout.font}" font-size="${layout.size}">${layout.lines.map((line,i)=>`<tspan x="${cx}" dy="${i?layout.lh:0}">${escapeXml(line)}</tspan>`).join('')}</text>`;
-        content+=`<g transform="${stretch}"><g ${reflection}>${clipped(glyphs,label.x,label.y,label.w,label.h,id+'-text')}</g></g>`;
+        content+=`<g transform="${stretch}"${pencil?` opacity="${o.opacity}"`: ''}><g ${reflection}>${clipped(glyphs,label.x,label.y,label.w,label.h,id+'-text')}</g></g>`;
       }
     }
   }else if(o.kind==='tape'){
@@ -94,5 +98,5 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
     else content+=label;
     if(o.kind==='link')content+=`<path d="M8,${size+10} L${w-8},${size+10}" fill="none" ${stroke}/>`;
   }
-  return `<g transform="${transform}" opacity="${graphite?1:o.opacity*(o.kind==='tape'&&o.revealed?0.16:1)}"${usesMultiply(o)?' style="mix-blend-mode:multiply"':''}>${defs?`<defs>${defs}</defs>`:''}${content}</g>`;
+  return `<g transform="${transform}" opacity="${graphite||graphiteShape?1:o.opacity*(o.kind==='tape'&&o.revealed?0.16:1)}"${usesMultiply(o)?' style="mix-blend-mode:multiply"':''}>${defs?`<defs>${defs}</defs>`:''}${content}</g>`;
 }
