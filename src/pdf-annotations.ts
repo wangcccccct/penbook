@@ -1,3 +1,4 @@
+import {GRAPHITE_ALPHA,isGraphite} from './graphite';
 import {closedCubics,hasSmoothContour} from './shape-contour';
 import {shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA} from './shape-style';
 import { specializedNibWidth } from './ink-nibs';
@@ -27,12 +28,27 @@ const rgb=(color:string)=>/^#[0-9a-f]{6}$/i.test(color)?[1,3,5].map(i=>parseInt(
 const number=(value:number)=>Math.abs(value)<.000001?'0':value.toFixed(6).replace(/\.?0+$/,'');
 const path=(points:number[][],close=false)=>points.map((p,i)=>`${number(p[0])} ${number(p[1])} ${i?'l':'m'}`).join('\n')+(close?'\nh':'');
 const clipCommands=(d:string)=>d.replace(/[ML]\s*(-?[\d.]+(?:e[+-]?\d+)?)[, ]+(-?[\d.]+(?:e[+-]?\d+)?)/gi,(command,x,y)=>`${number(Number(x))} ${number(Number(y))} ${command[0].toUpperCase()==='M'?'m':'l'}\n`).replace(/Z/gi,'h\n');
+function graphiteClip(o:Item){
+  const clip=erasureClipPath(o);
+  // Erase's outer rectangular ring uses absolute SVG H/V. Convert just
+  // this known ring to a PDF rectangle; remaining rings are M/L/Z.
+  const outer=/^M([^,]+),([^H]+)H([^V]+)V([^H]+)H([^Z]+)Z\s*/u.exec(clip);
+  if(!outer)return clipCommands(clip);
+  const [x,y,right,bottom]=outer.slice(1,5).map(Number);
+  return `${number(x)} ${number(y)} ${number(right-x)} ${number(bottom-y)} re
+`+clipCommands(clip.slice(outer[0].length));
+}
 function vectorAppearance(o:Item,renderer:Renderer):string|undefined{
   const w=o.bw,h=o.bh,width=specializedSolidNib(o)?specializedNibWidth(o.width):o.width??2,color=rgb(o.color).join(' '),style=o.strokeStyle??o.ink?.style??'solid';
   let ops=`${color} rg ${color} RG ${width} w 1 J 1 j\n`;
   if(usesMultiply(o))ops+='/Multiply gs\n';
   if(style!=='solid')ops+=`[${style==='dashed'?`${width*4} ${width*2}`:`0.1 ${width*2}`}] 0 d\n`;
   if(o.kind==='stroke'){
+    if(isGraphite(o)&&o.points?.length){
+      const mask=o.eraseMasks?.length||o.frozenInk?graphiteClip(o)+'W* n\n':'';
+      const edge=!o.frozenInk&&style==='solid'?path(renderer.strokeOutline(o),true)+'\nW n\n':'';
+      return ops+mask+edge+renderer.graphite(o).texture.paths.map((d,i)=>d?`/G${i} gs\n`+clipCommands(d)+'\nf\n':'').join('');
+    }
     if(o.eraseMasks?.length||o.frozenInk&&style!=='solid')ops+=clipCommands(erasureClipPath(o))+'W* n\n';
     // New nib outlines use the same nonzero winding as the live Canvas/SVG.
     // Legacy and frozen outlines retain their historical evenodd appearance.
@@ -61,6 +77,7 @@ export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Pa
   const width=specializedSolidNib(o)?specializedNibWidth(o.width):o.width??2,pad=Math.max(2,width),corners=[local(-pad,-pad),local(o.bw+pad,-pad),local(o.bw+pad,o.bh+pad),local(-pad,o.bh+pad)],rect=[Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1])),Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))];
   const origin=local(0,0),a=local(1,0),b=local(0,1),matrix=[a[0]-origin[0],a[1]-origin[1],b[0]-origin[0],b[1]-origin[1],...origin];
   const opacity=o.opacity*(o.kind==='tape'&&o.revealed?0.16:1),vector=vectorAppearance(o,renderer);let stream='',resources:PdfDictionary={ExtGState:{Opacity:{Type:'ExtGState',ca:opacity,CA:opacity},Fill:{Type:'ExtGState',ca:opacity*SHAPE_FILL_ALPHA,CA:opacity},Multiply:{Type:'ExtGState',BM:'Multiply'}}};
+  if(isGraphite(o))Object.assign(resources.ExtGState as PdfDictionary,Object.fromEntries(GRAPHITE_ALPHA.map((a,i)=>['G'+i,{Type:'ExtGState',ca:opacity*a,CA:opacity*a}])));
   if(vector!==undefined)stream=`q /Opacity gs ${matrix.map(number).join(' ')} cm\n${vector}\nQ`;
   else{
     const screen=[world(o,-pad,-pad),world(o,o.bw+pad,-pad),world(o,o.bw+pad,o.bh+pad),world(o,-pad,o.bh+pad)],sx=Math.min(...screen.map(p=>p[0])),sy=Math.min(...screen.map(p=>p[1])),sw=Math.max(...screen.map(p=>p[0]))-sx,sh=Math.max(...screen.map(p=>p[1]))-sy,scale=Math.min(1.5,Math.sqrt(1_000_000/(sw*sh)));

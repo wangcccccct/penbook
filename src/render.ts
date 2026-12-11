@@ -1,3 +1,4 @@
+import {GRAPHITE_ALPHA,graphiteTexture,isGraphite,type GraphiteTexture} from './graphite';
 import {closedCubics,hasSmoothContour} from './shape-contour';
 import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
 import { specializedOutline, normalizedNib } from './ink-nibs';
@@ -15,6 +16,14 @@ export const specializedSolidNib=(item:Item)=>{
 export const usesMultiply=(item:Item)=>item.pen==='highlighter'||item.pdfMarkup?.subtype==='Highlight';
 
 export class Renderer {
+  private pencil=new BudgetCache<Item,{points:Item['points'];key:string;texture:GraphiteTexture;paint?:Path2D[];edge?:Path2D}>(20*1024*1024);
+  graphite(o:Item){
+    const key=this.outlineKey(o),record=this.pencil.get(o);
+    if(record?.points===o.points&&record?.key===key)return record;
+    const texture=graphiteTexture(o.points??[],o.width??3,o.strokeStyle??o.ink?.style);
+    const next={key,points:o.points,texture,paint:undefined as Path2D[]|undefined,edge:undefined as Path2D|undefined};
+    this.pencil.set(o,next,texture.weight);return next;
+  }
   private outlines=new BudgetCache<Item,{points:Item['points'];key:string;outline:number[][]}>(24*1024*1024);
   private outlineKey(o:Item){return `${o.width}:${o.pen}:${o.strokeStyle}:${JSON.stringify(o.ink)}`;}
   cacheOutline(o:Item,outline:number[][]){this.outlines.set(o,{points:o.points,key:this.outlineKey(o),outline},outline.length*48);}
@@ -38,7 +47,7 @@ export class Renderer {
   private paperTiles=new BudgetCache<string,HTMLCanvasElement>(1024*1024,canvas=>{canvas.width=canvas.height=1;});
   private textLayouts=new BudgetCache<Item,{key:string;lines:string[]}>(4*1024*1024);
   private textLines(ctx:CanvasRenderingContext2D,o:Item){const text=o.text??'',key=`${ctx.font}:${o.bw}:${text}`,cached=this.textLayouts.get(o);if(cached?.key===key)return cached.lines;const lines=wrapText(text,o.bw-16,value=>ctx.measureText(value).width);this.textLayouts.set(o,{key,lines},512+key.length*2+lines.reduce((sum,line)=>sum+line.length*2,0));return lines;}
-  clear() { this.generation++;this.images.clear();this.loadedImages.clear();this.outlines.clear();this.clips.clear();this.paperTiles.clear();this.textLayouts.clear(); }
+  clear() { this.generation++;this.images.clear();this.loadedImages.clear();this.outlines.clear();this.pencil.clear();this.clips.clear();this.paperTiles.clear();this.textLayouts.clear(); }
   cachedImage(key:string){return this.loadedImages.get(key);}
   image(key: string, book: Notebook): Promise<HTMLImageElement> {
     const loaded=this.loadedImages.get(key);if(loaded)return Promise.resolve(loaded);
@@ -96,6 +105,17 @@ export class Renderer {
     if(o.pdfNative?.baselineStyle&&img&&o.pdfNative.baselineStyle===nativeTextStyle(o)){ctx.drawImage(img,0,0,w,h);ctx.restore();return;}
     if (o.kind==='stroke') {
       const profile=o.ink,style=o.strokeStyle??profile?.style??'solid';
+      if(isGraphite(o)&&o.points?.length){
+        if(o.eraseMasks?.length||o.frozenInk){const cached=this.clip(o);if(cached.inkPath)ctx.clip(cached.inkPath,'evenodd');if(o.eraseMasks?.length)ctx.clip(cached.path,'evenodd');}
+        const record=this.graphite(o);record.paint??=record.texture.paths.map(d=>new Path2D(d));
+        if(!o.frozenInk&&style==='solid'){
+          if(!record.edge){const edge=new Path2D(),[first,...rest]=this.strokeOutline(o);
+            if(first){edge.moveTo(first[0],first[1]);for(const p of rest)edge.lineTo(p[0],p[1]);edge.closePath();}record.edge=edge;
+          }ctx.clip(record.edge);
+        }
+        for(const [i,geometry] of record.paint.entries()){ctx.globalAlpha=o.opacity*GRAPHITE_ALPHA[i];ctx.fill(geometry);}
+        ctx.restore();return;
+      }
       if(o.eraseMasks?.length||o.frozenInk&&style!=='solid'){const cached=this.clip(o);if(cached.inkPath)ctx.clip(cached.inkPath,'evenodd');ctx.clip(cached.path,'evenodd');}
       if(style!=='solid'){ctx.setLineDash(style==='dashed'?[ctx.lineWidth*4,ctx.lineWidth*2]:[.1,ctx.lineWidth*2]);const points=o.points??[];if(points.length){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(const p of points.slice(1))ctx.lineTo(p[0],p[1]);ctx.stroke();}ctx.restore();return;}
       if(o.frozenInk){const cached=this.clip(o);ctx.fill(cached.inkPath??cached.path,'evenodd');ctx.restore();return;}

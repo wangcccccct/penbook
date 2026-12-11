@@ -1,3 +1,4 @@
+import {GRAPHITE_ALPHA,isGraphite} from './graphite';
 import {closedCubics,hasSmoothContour} from './shape-contour';
 import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
 import { getStroke } from 'perfect-freehand';
@@ -15,6 +16,7 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
   const mirror=mx<0||my<0?`translate(${mx<0?o.w:0} ${my<0?o.h:0}) scale(${mx} ${my}) `:'';
   const transform=`translate(${o.x+o.w/2} ${o.y+o.h/2}) rotate(${o.rotation}) translate(${-o.w/2} ${-o.h/2}) ${mirror}scale(${o.w/w} ${o.h/h})`;
   const dash=o.strokeStyle??o.ink?.style??'solid',stroke=`stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${dash==='solid'?'':` stroke-dasharray="${dash==='dashed'?`${width*4} ${width*2}`:`0.1 ${width*2}`}"`}`;
+  const graphite=isGraphite(o)&&!!o.points?.length;
   let content='',defs='';
   const clipped=(body:string,x=0,y=0,cw=w,ch=h,key=id)=>{
     defs+=`<clipPath id="clip-${key}"><rect x="${x}" y="${y}" width="${cw}" height="${ch}"/></clipPath>`;
@@ -27,6 +29,16 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
   };
   if(displayImage&&o.pdfNative?.baselineStyle&&o.pdfNative.baselineStyle===nativeTextStyle(o)){
     content=`<image width="${w}" height="${h}" preserveAspectRatio="none" href="${escapeXml(displayImage)}"/>`;
+  }else if(graphite){
+    content=renderer.graphite(o).texture.paths.map((d,i)=>d?'<path d="'+d+'" fill="'+color+'" fill-opacity="'+GRAPHITE_ALPHA[i]*o.opacity+'"/>':'').join('');
+    if(!o.frozenInk&&dash==='solid'){
+      defs+=`<clipPath id="edge-${id}"><path d="${ringPath([renderer.strokeOutline(o)])}"/></clipPath>`;
+      content=`<g clip-path="url(#edge-${id})">${content}</g>`;
+    }
+    if(o.eraseMasks?.length||o.frozenInk){
+      defs+=`<clipPath id="erase-${id}"><path d="${erasureClipPath(o)}" clip-rule="evenodd"/></clipPath>`;
+      content=`<g clip-path="url(#erase-${id})">${content}</g>`;
+    }
   }else if(o.kind==='stroke'){
     let path:string;
     if(dash==='solid')path=ringPath(o.frozenInk??[renderer.strokeOutline(o)]);
@@ -66,5 +78,5 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
     content+=clipped(text(o.text??'',x,8,w-16,size,align));
     if(o.kind==='link')content+=`<path d="M8,${size+10} L${w-8},${size+10}" fill="none" ${stroke}/>`;
   }
-  return `<g transform="${transform}" opacity="${o.opacity*(o.kind==='tape'&&o.revealed?0.16:1)}"${usesMultiply(o)?' style="mix-blend-mode:multiply"':''}>${defs?`<defs>${defs}</defs>`:''}${content}</g>`;
+  return `<g transform="${transform}" opacity="${graphite?1:o.opacity*(o.kind==='tape'&&o.revealed?0.16:1)}"${usesMultiply(o)?' style="mix-blend-mode:multiply"':''}>${defs?`<defs>${defs}</defs>`:''}${content}</g>`;
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.26
+
+- Render Pencil as pressure-sensitive graphite grain rather than a translucent smooth line. The same texture is used for live ink, reopened notes, and export.
+
 ## 0.3.25
 
 - Use four corner and four side handles to resize around the shape’s center. Only an ellipse can stretch along one of its own axes; rotate separately.

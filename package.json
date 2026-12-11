@@ -1,6 +1,6 @@
 {
   "name": "obsidian-penbook",
-  "version": "0.3.25",
+  "version": "0.3.26",
   "license": "MIT",
   "description": "A Goodnotes-inspired handwriting experience for Obsidian, independently implemented from scratch.",
   "author": "Penbook contributors",
@@ -34,6 +34,7 @@
     "test:lasso-filters": "node tests/lasso-filters.mjs",
     "test:storage": "node tests/storage-v2.mjs",
     "test:ink-presets": "node tests/ink-presets.mjs",
+    "test:graphite": "node tests/graphite-view-browser.mjs && node tests/graphite-browser.mjs",
     "test:ink-nibs-browser": "node tests/ink-nibs-browser.mjs",
     "test:scratch": "node tests/scratch-gesture.mjs && node tests/scratch-target.mjs && node tests/scratch-browser.mjs",
     "test:auto-shape": "node tests/auto-shape-basic.mjs && node tests/held-shape.mjs",
