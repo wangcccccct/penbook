@@ -364,3 +364,17 @@
 .pb-workspace>.pb-ink-hover{position:absolute;inset:0 auto auto 0;z-index:7;width:var(--pb-hover-side);height:var(--pb-hover-side);transform:translate(var(--pb-hover-x),var(--pb-hover-y));clip-path:var(--pb-hover-clip);pointer-events:none;opacity:.8}
 .pb-ink-hover[hidden]{display:none}
 @media print{.pb-workspace>.pb-ink-hover{display:none}}
+
+/* Keep brush disclosures inside the current popover and nib choices content-sized. */
+.pb-inline-section>summary{list-style:none;cursor:pointer}
+.pb-inline-section>summary::-webkit-details-marker{display:none}
+.pb-inline-section>summary .pb-inline-chevron{rotate:-90deg;flex-shrink:0}
+.pb-inline-section[open]>summary .pb-inline-chevron{rotate:0deg}
+.pb-inline-options{padding-inline-start:11px;border-inline-start:2px solid var(--background-modifier-border);margin:0 0 8px 2px}
+.pb-popover .pb-choice-cards.pb-nib-cards{display:flex;flex-wrap:wrap;justify-content:center}
+.pb-popover .pb-nib-cards button{min-height:34px;min-width:0;width:auto;padding:6px 13px;border-radius:10px;white-space:nowrap}
+.pb-mm-setting .pb-slider-heading{align-items:center}
+.pb-mm-entry{display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto;color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.pb-mm-entry>input[type=number]{width:5.2em;text-align:end;font:inherit}
+.pb-mm-setting-compact{width:clamp(110px,20vw,150px);padding:0;border-bottom:0}
+.pb-mm-setting-compact .pb-slider-heading{margin-bottom:5px}

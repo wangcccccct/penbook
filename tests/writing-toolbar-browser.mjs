@@ -67,7 +67,12 @@ const source=`
   el.dispatchEvent(e);
  };
  const run=async()=>{
-   const app={scope:{},workspace:{on:()=>{}},vault:{on:()=>{}},loadLocalStorage:()=>null},content=el('div');
+   const fixtureFiles=new Map();
+   const app={scope:{},workspace:{on:()=>{}},vault:{on:()=>{},process:async(file,update)=>{
+     const bytes=fixtureFiles.get(file.path);check(bytes!==undefined,'only local synthetic fixture can be saved');
+     const next=update(bytes);fixtureFiles.set(file.path,next);return next;
+   }},loadLocalStorage:()=>null},content=el('div');
+   const giveFile=(view,path)=>{view.file={path,basename:path,state:{}};view.raw=JSON.stringify(view.book);fixtureFiles.set(path,view.raw);};
    content.style.cssText='width:680px;height:480px';document.body.append(content);
    const storage={value:{toolbarBottom:true,leftHanded:true,writingToolbar:{order:['lasso','future-feature','pen','eraser','text'],hidden:['future-feature','lasso']}},writes:0};
    const plugin=new PenbookPlugin(app,storage);await plugin.onload();
@@ -75,7 +80,7 @@ const source=`
    view.drawSidebar=()=>{};
    view.valid=true;
    const page=view.book.pages[0];Object.assign(page,{width:880,height:1640,paper:'blank'});
-   const before=JSON.stringify(view.book);
+   const before=JSON.stringify(view.book);giveFile(view,'toolbar.penbook');
    view.render();
    check(view.root.hasClass('pb-left')&&view.root.hasClass('pb-bottom'),'preserve existing layout preferences');
    const center=()=>Array.from(view.toolbar.querySelectorAll('button')).map(b=>b.dataset.pbWritingTool);
@@ -194,7 +199,7 @@ const source=`
    const initial=new PenbookPlugin(app,state);await initial.onload();
    let current=new PenbookView({app,contentEl:pane},initial);app.workspace.getActiveViewOfType=()=>current;
    const {stroke}=await import('./src/model');
-   const open=()=>{current.drawSidebar=()=>{};current.valid=true;current.book.pages[0].paper='blank';current.render();};
+   const open=()=>{current.drawSidebar=()=>{};current.valid=true;current.book.pages[0].paper='blank';giveFile(current,'palette.penbook');current.render();};
    current.book.pages[0].items.push(stroke([[24,35,.5],[109,35,.5]],oldColor,7,'highlighter'));
    open();
    const button=(label,root=current.contextEl)=>root.querySelector('[aria-label="'+label+'"]');

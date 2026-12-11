@@ -65,13 +65,14 @@ const source=`
  const run=async()=>{
    const clickNative=async name=>{const r=await fetch('/click?name='+name);check(r.ok,'native ruler input '+await r.text());};
    const host=el('div');host.style.cssText='width:800px;height:710px';document.body.append(host);
-   const app={scope:{},workspace:{on:()=>{},getActiveViewOfType:()=>v},vault:{on:()=>{}},loadLocalStorage:()=>null};
+   let raw;
+   const app={scope:{},workspace:{on:()=>{},getActiveViewOfType:()=>v},vault:{on:()=>{},process:async(file,update)=>{check(file.path==='ruler.penbook','fixture-only write');raw=update(raw);return raw;}},loadLocalStorage:()=>null};
    const plugin=new PenbookPlugin(app,{value:{},writes:0});await plugin.onload();
    const v=new PenbookView({app,contentEl:host},plugin);v.drawSidebar=()=>{};v.valid=true;v.layout='single';
    const first=v.book.pages[0],second=newPage('blank');
    for(const page of [first,second])Object.assign(page,{width:550,height:570,paper:'blank'});
    const shape={...item('shape',35,60,70,60,'#cc3502'),shape:'rectangle',fill:true,width:3};first.items.push(shape);
-   v.book.pages.push(second);v.render();await wait(()=>v.surfaces[0]?.visible,'first real page visible');
+   v.book.pages.push(second);v.file={path:'ruler.penbook',basename:'ruler'};v.raw=raw=JSON.stringify(v.book);v.render();await wait(()=>v.surfaces[0]?.visible,'first real page visible');
    const getButton=(name)=>v.root.querySelector('[aria-label="'+name+'"]');
    const toggle=()=>getButton('显示或隐藏标尺');
    const remove=()=>getButton('移除当前标尺');

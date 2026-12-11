@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';import {mkdtemp,rm} from 'node:fs/promis
 const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip nib browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
 const pdf=await PDFDocument.create(),page=pdf.addPage([225,180]),f=await pdf.embedFont(StandardFonts.Helvetica);page.drawRectangle({x:0,y:0,width:225,height:180,color:rgb(.92,.85,.74)});page.drawText('Crop fixture',{x:38,y:124,font:f,size:13});
 const scans=createCanvas(180,126),sc=scans.getContext('2d');sc.fillStyle='#ac9262';sc.fillRect(0,0,180,126);sc.fillStyle='#807061';sc.fillRect(0,63,180,63);
-const source=String.raw`import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {importPdfPages} from './src/pdf-import';import {eraseStroke} from './src/erase';import {rectangularSweep,usesRectHighlighter} from './src/rectangle-highlighter';
+const source=String.raw`import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {importPdfPages} from './src/pdf-import';import {eraseStroke} from './src/erase';import {ballpointTap} from './src/ballpoint-tap';import {rectangularSweep,usesRectHighlighter} from './src/rectangle-highlighter';
 window.createEl=tag=>document.createElement(tag);window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
 const profile=(nib)=>({...DEFAULT_INK,nib});
@@ -50,6 +50,33 @@ const run=async()=>{
    const cut={...corner};
    eraseStroke(cut,[100,62,.5],12,false,false,r.strokeOutline(cut));
    check(cut.frozenInk?.length,'eraser freezes only the real rectangular sweep and accepts more than one ring');
+   await graphics.clear();
+ }
+ {
+   const b=newBook('Ballpoint taps'),p=b.pages[0];Object.assign(p,{width:w,height:h,paper:'blank',color:'#ffffff'});
+   const mark=(points,width,style='solid')=>({...stroke(points,'#202020',width,'ballpoint'),strokeStyle:style});
+   const a=mark([[30,30,.12]],10),jitter=mark([[55,30,.9],[55.13,30.08,.2],[54.86,30.13,.9]],10);
+   const dash=mark([[80,30,.4],[80.1,30.2,.5]],10,'dashed');
+   const short=mark([[107,30,.5],[110,30,.5]],10);
+   const frozen=mark([[131,30,.5],[131.1,30.2,.5]],10,'dotted');
+   check(ballpointTap(a).r===5&&ballpointTap(jitter).r===5&&ballpointTap(dash).r===5&&!ballpointTap(short)&&!ballpointTap({...a,ink:{...DEFAULT_INK,nib:'gel'}}),'solid and pattern taps are circles; real short strokes and gel excluded');
+   check(r.strokeOutline(a).every(([x,y])=>Math.abs(Math.hypot(x-10,y-10)-5)<1e-6),'safe eraser approximation has the actual circular boundary');
+   eraseStroke(frozen,[133,30,.5],2.4,true,false,r.strokeOutline(frozen));
+   check(frozen.frozenInk?.length,'circular dab supports partial erasing');
+   p.items=[a,jitter,dash,short,frozen];
+   const raster=await graphics.canvas(p,b,r,1),bg=await graphics.canvas(p,b,r,1,'background');
+   const svg=await renderSvg(p,bg,b,r),png=await decode(raster.toDataURL('image/png'),w,h);
+   const bytes=await graphics.export(b,[p],r,'all');b.resources.tapProof={data:encode(bytes),name:'taps.pdf',type:'pdf',mime:'application/pdf'};
+   const pdf=await graphics.canvas({...p,items:[],background:{resource:'tapProof',page:0}},b,r,1);
+   for(const [name,image] of [['Canvas',raster],['SVG',svg],['PNG',png],['PDF',pdf]]){
+     const ctx=image.getContext('2d'),px=(x,y)=>ctx.getImageData(x,y,1,1).data[0];
+     for(const cx of [30,55,80])check(px(cx,30)<45&&px(cx-4,30)<150&&px(cx+4,30)<150&&px(cx,26)<150&&px(cx,34)<150&&px(cx-6,30)>247&&px(cx+5,30)>247&&px(cx,24)>247&&px(cx,35)>247&&px(cx+4,34)>240,name+' exact diameter and no square/cap edges around '+cx);
+     check(px(127,30)<65&&px(133,30)>244,name+' erased area does not regenerate as an analytic circle');
+   }
+   const restored=parseBook(JSON.stringify(b)).pages[0].items;
+   check(JSON.stringify(restored.slice(0,3).map(ballpointTap))===JSON.stringify([a,jitter,dash].map(ballpointTap)),'V1 preserves exact classified centers and diameters');
+   const archive=await graphics.withDocument('tapProof',b,d=>importPdfPages(d,'tapProof','taps.pdf',b));
+   check(archive[0].items.length===5&&ballpointTap(archive[0].items[0]).r===5&&archive[0].items[4].frozenInk?.length,'PDF round-trip preserves circle input and erased region');
    await graphics.clear();
  }
  const legacy=stroke([[28,35,.25],[115,35,.75]],'#20c040',18,'highlighter'),same=make([[28,35,.25],[115,35,.75]],'highlighter','round','#20c040',18);

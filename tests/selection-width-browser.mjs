@@ -18,7 +18,7 @@ const stub={name:'obsidian-test',setup:b=>{
     export const getLanguage=()=>globalThis.__penbookTestLocale??'zh-CN';
     export class FileView {constructor(leaf){this.app=leaf.app;this.contentEl=leaf.contentEl;}}
     export class Scope {register(){}}
-    export class Notice {constructor(s){throw Error(s)}}
+    export class Notice {constructor(s){window.notices=(window.notices??[]).concat(s);}}
     export class Plugin {
       constructor(app,storage){this.app=app;this.storage=storage;}
       async loadData(){return structuredClone(this.storage.value);}
@@ -41,6 +41,7 @@ const stub={name:'obsidian-test',setup:b=>{
 const source=`
  import {PenbookView} from './src/view'; import {item,stroke} from './src/model';
  import PenbookPlugin from './src/main';
+ import {widthInMm,mmToDocumentWidth} from './src/pen-width';
  const check=(ok,msg)=>{if(!ok)throw Error(msg);};
  const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
  const wait=async(condition,msg)=>{const end=performance.now()+7000;while(!condition()&&performance.now()<end)await new Promise(ok=>setTimeout(ok,10));check(condition(),msg);};
@@ -110,7 +111,7 @@ const source=`
    await pseudo('width','width-start');await pseudo('width','width-move');
    const changedWidth=Number(width.value);
    await wait(()=>Number(shapePath()?.getAttribute('stroke-width'))===changedWidth&&inkPath()!==pathBefore,'actual mixed SVG geometry changes during native drag');
-   check(changedWidth>2&&width.getAttribute('aria-valuetext')===width.value&&get('width-shape').width===2&&get('width-ink').width===3&&w.undoStack.length===undoBase,'live preview shows change before release without editing model or undo '+JSON.stringify({changedWidth,aria:width.getAttribute('aria-valuetext'),display:width.value,shape:get('width-shape').width,ink:get('width-ink').width,stack:w.undoStack.length,undoBase}));
+   check(changedWidth>2&&width.getAttribute('aria-valuetext')===widthInMm(changedWidth)&&get('width-shape').width===2&&get('width-ink').width===3&&w.undoStack.length===undoBase,'live preview shows change before release without editing model or undo '+JSON.stringify({changedWidth,aria:width.getAttribute('aria-valuetext'),display:width.value,shape:get('width-shape').width,ink:get('width-ink').width,stack:w.undoStack.length,undoBase}));
    await pseudo('width','width-end');await wait(()=>get('width-shape').width===changedWidth,'release applies without confirmation');
    check(get('width-ink').width===changedWidth&&get('locked-shape').width===4&&get('width-shape').strokeStyle==='dotted'&&w.undoStack.length===undoBase+1,'one undo, batch eligibility, line pattern remains');
    await w.undo();
@@ -135,7 +136,24 @@ const source=`
    await w.savePendingEdits();check(!panel()&&get('width-shape').width===9&&w.undoStack.length===undoBase+3,'view save/close finalizes exactly once');
    check(JSON.parse(raw).pages[0].items.find(o=>o.id==='width-shape').width===9,'committed change persisted to file fixture');
    await w.onLoadFile(wf);check(w.valid&&get('width-ink').width===9&&get('width-shape').width===9&&get('width-shape').strokeStyle==='dotted','actual reopen retains new widths and old line pattern');
-   await w.onClose();
+   pick('width-ink');let beforeTyped=w.undoStack.length;const typed=widthPanel();
+   const numeric=byLabel(panel(),'线宽 (mm)');check(numeric?.value==='2.38'&&typed.getAttribute('aria-valuetext')==='2.38 mm','reopen width in mm, no rounding persisted');
+   numeric.value='2.38';numeric.dispatchEvent(new Event('change'));check(get('width-ink').width===9&&w.undoStack.length===beforeTyped,'unchanged display does not round existing stroke');
+   numeric.value='1.75';numeric.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await tick();
+   check(Math.abs(get('width-ink').width-mmToDocumentWidth(1.75))<.00001&&w.undoStack.length===beforeTyped+1&&typed.getAttribute('aria-valuetext')==='1.75 mm','native mm input converts and commits once');
+   await w.undo();
+   check(get('width-ink').width===9,'typed width undone once');
+   const process=wApp.vault.process,startingHash=raw;
+   let started,release;const inDisk=new Promise(ok=>started=ok),complete=new Promise(ok=>release=ok);
+   wApp.vault.process=async()=>{started();await complete;throw Error('injected V1 write failure');};
+   w.page.items.find(o=>o.id==='width-ink').width=10;w.dirty=true;
+   const auto=w.flush();await inDisk;
+   w.page.items.find(o=>o.id==='width-ink').width=11;w.dirty=true;
+   const failed=w.onClose().then(()=>false,()=>true);release();
+   check(await failed,'in-flight V1 failure interrupts close');await auto.catch(()=>{});
+   check(raw===startingHash&&w.raw===startingHash&&w.dirty&&w.valid&&!w.closed,'failed V1 flush keeps previous durable baseline and current edits');
+   wApp.vault.process=process;await w.onClose();
+   check(JSON.parse(raw).pages[0].items.find(o=>o.id==='width-ink').width===11,'retry writes latest V1 edits and closes');
 
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));

@@ -1,3 +1,4 @@
+import {ballpointTap} from './ballpoint-tap';
 import {issues} from './diagnostics';
 import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import { difference, intersection, union, unionPolygons, MultiPolygon, Pair } from './ink-geometry';
@@ -57,7 +58,7 @@ export function eraseStroke(o:Item,point:Point,radius:number,standard:boolean,wh
   if(!intersection(visible,[[disk]]).length)return false;
   if(whole)return true;
   let masks:MultiPolygon=[[disk]];
-  if(standard&&!usesRectHighlighter(o)){
+  if(standard&&!usesRectHighlighter(o)&&!ballpointTap(o)){
     const center=localPoint(o,point[0],point[1]),r=radius*Math.max(o.bw/o.w,o.bh/o.h),half=(o.width??3)*2+2;
     // Segment selection cannot remove ink outside the cursor footprint.
     const chunks=standardMask(o,center,r,half);if(chunks.length)masks=intersection(chunks,[[disk]]);

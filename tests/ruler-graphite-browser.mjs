@@ -154,7 +154,7 @@ const source=`
    pointer(surface().ui,'pointerdown',81,x,y,.25);pointer(surface().ui,'pointermove',81,x+27,y-14,.78);pointer(surface().ui,'pointerup',81,x+33,y-21,0);await tick();
    const free=v.page.items.at(-1);
    check(v.page.items.length===old+1&&free.pencilDeposit&&new Set(free.points.map(p=>p[2])).size>1,'ordinary free pencil still keeps original pressure behavior');
-   query('荧光笔').click();await wait(()=>v.pen==='highlighter','real highlighter selected');query('笔宽 18').click();
+   query('荧光笔').click();await wait(()=>v.pen==='highlighter','real highlighter selected');query('笔宽 4.76 mm').click();
    await wait(()=>v.width===18,'wide highlighter preset selected');
    if(!v.rulerShown)query('显示或隐藏标尺').click();
    const markerRuler=rulerGeometry(v.rulerPage.guide),mid=markerRuler.length*.45;

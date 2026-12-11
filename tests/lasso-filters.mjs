@@ -32,9 +32,14 @@ const {PenbookView,item,lassoFiltersOf,lassoModeOf,getPalette}=await import('dat
 assert.equal(lassoModeOf('old missing or corrupt value'),'free');
 assert.equal(lassoFiltersOf({shape:false,text:'invalid'}).text,true);
 assert.equal(lassoFiltersOf({shape:false}).shape,false);
+assert.equal(lassoFiltersOf({ink:false}).highlighter,false,'older combined off stays off');
+assert.equal(lassoFiltersOf({ink:false,highlighter:true}).highlighter,true,'new toggles persisted independently');
 const make=(id,kind,x,y,w,h,props={})=>({...item(kind,x,y,w,h,'#343434'),id,...props});
 const items=[
   make('ink','stroke',100,100,20,20),
+  make('legacy highlight','stroke',132,100,24,20,{pen:'highlighter'}),
+  make('PDF highlight','stroke',164,101,20,20,{pdfMarkup:{subtype:'Highlight'}}),
+  make('held highlight','shape',192,101,20,20,{pen:'highlighter'}),
   make('text','text',100,145,20,20),
   make('sticky','sticky',130,145,20,20),
   make('link','link',160,145,20,20),
@@ -98,11 +103,11 @@ const selectRect=(left,top,right,bottom)=>{
   view.selection.clear();view.pointerDown(pos(left,top),surface);view.pointerUp(pos(right,bottom));
 };
 selectRect(88,93,215,281);
-assert.deepEqual(ids(),['ink','link','photo','rotate','sticky','table','tape','text']);
+assert.deepEqual(ids(),['PDF highlight','held highlight','ink','legacy highlight','link','photo','rotate','sticky','table','tape','text']);
 assert.equal(counts.push,0,'select-only drags do not allocate a notebook history snapshot');
 const filter=top('套索对象筛选');filter.action();
 const palette=getPalette();
-assert.equal(palette.toggles.size,5);
+assert.equal(palette.toggles.size,6);
 assert.ok([...palette.toggles.values()].every(v=>v.value));
 const set=(name,value)=>palette.toggles.get(name).onChange(value);
 for(const key of palette.toggles.keys())set(key,false);
@@ -110,13 +115,25 @@ selectRect(88,93,215,281);assert.deepEqual(ids(),[],'explicitly all off is respe
 assert.equal(Object.values(saved.at(-1).lassoFilters).some(Boolean),false);
 settings.lassoFilters=lassoFiltersOf(JSON.parse(JSON.stringify(saved.at(-1))).lassoFilters);
 selectRect(88,93,215,281);assert.deepEqual(ids(),[],'all-off remains valid after reloading saved preferences');
-set('笔迹（含荧光）',true);
+set('笔迹',true);
 selectRect(88,93,215,281);assert.deepEqual(ids(),['ink']);
-set('笔迹（含荧光）',false);set('形状',true);
+set('荧光笔',true);
+selectRect(89,92,221,132);assert.deepEqual(ids(),['PDF highlight','held highlight','ink','legacy highlight'],'both ink categories enabled');
+set('笔迹',false);
+const highlightIds=['PDF highlight','held highlight','legacy highlight'];
+selectRect(89,92,221,132);assert.deepEqual(ids(),highlightIds,'rectangle with only highlighter');
+await choose('手绘套索');view.selection.clear();view.pointerDown(pos(89,92),surface);
+view.pointerMove(pos(221,92),surface);view.pointerMove(pos(221,132),surface);view.pointerMove(pos(89,132),surface);
+view.pointerUp(pos(89,92));assert.deepEqual(ids(),highlightIds,'freehand with only highlighter');
+await choose('多边形套索');view.selection.clear();
+click(89,92);click(221,92);click(221,132);click(89,132);click(89,92);
+assert.deepEqual(ids(),highlightIds,'polygon with only highlighter');
+view.setTool=tool=>{view.tool=tool;};await view.executeShortcut('select-all',false,null);assert.deepEqual(ids(),highlightIds,'Select All with only highlighter');
+await choose('矩形框选');set('荧光笔',false);set('形状',true);
 selectRect(88,93,215,281);assert.deepEqual(ids(),['rotate']);
 set('形状',false);
 set('文字、便签、链接和表格',true);
-assert.equal(filter.title,'套索对象筛选（1/5）');
+assert.equal(filter.title,'套索对象筛选（1/6）');
 selectRect(88,93,215,281);assert.deepEqual(ids(),['link','sticky','table','text']);
 view.selection.clear();click(102,200);assert.deepEqual(ids(),[],'click cannot select an excluded underlying picture');
 view.selection.clear();click(294,86);assert.deepEqual(ids(),[],'partially eligible group must not select through its text member');

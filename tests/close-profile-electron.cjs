@@ -156,7 +156,7 @@ const report=async()=>{
           const pdfs=pending.v.pdfs,key=pending.v.page.background.resource;
           const closing=pdfs.clear(), newWorker=pdfs.withDocument(key,pending.v.book,p=>p.numPages);
           checks.equal(await pending.load,false);await closing;
-          checks.equal(await newWorker,2,'late old-worker disposal did not kill replacement');
+          checks.equal(await newWorker,large?2000:2,'late old-worker disposal did not kill replacement');
           await pending.v.onUnloadFile(pending.file);
           const r=await ready(0,undefined,[]),ink=add(r,'after-retry',1),save=r.v.store.save.bind(r.v.store);
           r.v.store.save=async()=>{throw Error('simulated V2 disk error');};

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.54
+
+- Edit or read stroke widths in mm in app settings, the toolbar, favorites, and selection. Existing widths and the look of saved ink are unchanged.
+- Expand Draw and align inside the pen settings. Flat and round marker tips are compact label-only choices. Lasso filters separate regular ink from highlights.
+- A tape preview starts at the pointer’s top-left, stays there on scroll, and matches the new mark. A default tap places tape half the old preview size.
+- Ordinary ballpoint taps are round in preview, on the page, and in exports. The selected ballpoint has its own toolbar icon.
+- Preserve the last durable V1 save baseline if another edit arrives during a failed write, so closing can safely be retried.
+
 ## 0.3.53
 
 - Closing an already saved Penbook no longer queues an extra Obsidian quit-save task. Closing waits for pending edits across every modified page of each affected notebook and surfaces write failures.

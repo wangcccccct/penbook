@@ -483,6 +483,7 @@ export default {
   "配置 Android 伴侣": "Set up Android Companion",
   "配置 iink 服务": "Set up iink service",
   "批注备注": "Annotation comment",
+  "平头": "Flat tip",
   "平头荧光笔": "Flat-tip highlighter",
   "平头荧光笔与啫喱笔只用实线。切回圆头或普通画笔可继续使用之前的虚线、点线。": "Flat highlighters and gel pens draw solid lines only. Switch back to a round tip or regular pen to use your saved dashed and dotted settings.",
   "平移": "Pan",

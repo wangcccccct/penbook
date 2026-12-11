@@ -17,6 +17,7 @@ import { newBook, Notebook, Paper, Pen, InkProfile } from './model';
 import { localizedPaperNames, notebookWizard, PAPER_NAMES } from './templates';
 import { PRESET_COLORS, normalizeHighlighterPalette, type HighlighterPalette } from './palette';
 import { pickFile } from './dialogs';
+import {widthSlider} from './panels';
 import { PenbookView, VIEW_TYPE } from './view';
 import { icon, registerIcons } from './icons';
 import { SHORTCUTS, shortcutHint } from './shortcuts';
@@ -310,7 +311,7 @@ class PenbookSettings extends PluginSettingTab {
         {name:t('新笔记本文件夹'),render:row=>void row.addText(t=>t.setValue(prefs.folder).onChange(v=>save('folder',normalizePath(v||'手写笔记'))))},
         {name:t('默认纸张'),render:row=>void row.addDropdown(d=>d.addOptions(localizedPaperNames()).setValue(prefs.paper).onChange(v=>{if(Object.hasOwn(PAPERS,v))save('paper',v as Paper)}))},
         {name:t('默认墨水颜色'),render:row=>void row.addColorPicker(c=>c.setValue(prefs.penColor).onChange(v=>save('penColor',v)))},
-        {name:t('默认笔宽'),render:row=>void row.addSlider(c=>c.setLimits(1,20,1).setValue(prefs.penWidth).onChange(v=>save('penWidth',v)))},
+        {name:t('默认笔宽'),render:row=>{widthSlider(row.controlEl,t('默认笔宽'),prefs.penWidth,1,20,1,v=>save('penWidth',v),{compact:true});}},
         {name:t('压感响应'),desc:t('小于 1 时轻触更粗，大于 1 时需要更大压力。'),render:row=>void row.addSlider(c=>c.setLimits(.3,2,.1).setValue(prefs.pressure).onChange(v=>save('pressure',v)))},
         {name:t('涂划擦除'),desc:t('用触控笔快速来回涂划，抬笔时仅擦除盖住的旧笔迹；不确定时仍保留为笔迹。'),render:row=>void row.addToggle(t=>t.setValue(prefs.scratchErase).onChange(v=>save('scratchErase',v)))},
         {name:t('涂划删除文本'),desc:t('仅用触控笔删除普通文本框内实际涂到的字；保留空格和文本框。与旧笔迹重叠或无法判断时不删除。'),render:row=>void row.addToggle(t=>t.setValue(prefs.scratchText).onChange(v=>save('scratchText',v)))},

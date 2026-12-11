@@ -1,3 +1,4 @@
+import {ballpointTap} from './ballpoint-tap';
 import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
 import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
@@ -56,6 +57,13 @@ export class Renderer {
   strokeOutline(o:Item){
     if(o.frozenInk)return o.frozenInk[0];
     const cached=this.outlines.get(o),key=this.outlineKey(o);if(cached&&cached.points===o.points&&cached.key===key)return cached.outline;
+    const tap=ballpointTap(o);
+    if(tap){
+      // Boolean erasure works on local polygon geometry; normal painting
+      // uses the analytic circle below and never shows approximation edges.
+      const ring=Array.from({length:96},(_,i)=>[tap.x+tap.r*Math.cos(i*Math.PI/48),tap.y+tap.r*Math.sin(i*Math.PI/48)]);
+      this.cacheOutline(o,ring);return ring;
+    }
     const profile=o.ink;
     if(isGraphite(o)&&o.pencilDeposit&&o.points?.length){
       // Conservative hit/erase geometry only, not a clip that can repaint
@@ -146,6 +154,12 @@ export class Renderer {
         ctx.restore();return;
       }
       if(o.eraseMasks?.length||o.frozenInk&&style!=='solid'){const cached=this.clip(o);if(cached.inkPath)ctx.clip(cached.inkPath,'evenodd');ctx.clip(cached.path,'evenodd');}
+      const tap=ballpointTap(o);
+      if(tap){
+        if(o.frozenInk){const cached=this.clip(o);ctx.fill(cached.inkPath??cached.path,'evenodd');}
+        else{ctx.beginPath();ctx.arc(tap.x,tap.y,tap.r,0,Math.PI*2);ctx.fill();}
+        ctx.restore();return;
+      }
       if(style!=='solid'){ctx.setLineDash(style==='dashed'?[ctx.lineWidth*4,ctx.lineWidth*2]:[.1,ctx.lineWidth*2]);const points=o.points??[];if(points.length){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(const p of points.slice(1))ctx.lineTo(p[0],p[1]);ctx.stroke();}ctx.restore();return;}
       if(o.frozenInk){const cached=this.clip(o);ctx.fill(cached.inkPath??cached.path,'evenodd');ctx.restore();return;}
       if(usesRectHighlighter(o)){this.rectangularHighlight(ctx,o);ctx.restore();return;}

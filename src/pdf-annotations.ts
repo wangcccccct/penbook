@@ -1,3 +1,4 @@
+import {ballpointTap} from './ballpoint-tap';
 import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import {t as translate} from './i18n';
 import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
@@ -53,6 +54,14 @@ function vectorAppearance(o:Item,renderer:Renderer,geometry?:ReturnType<typeof s
       const mask=o.eraseMasks?.length||o.frozenInk?graphiteClip(o)+'W* n\n':'';
       const edge=!o.frozenInk&&!o.pencilDeposit&&style==='solid'?path(renderer.strokeOutline(o),true)+'\nW n\n':'';
       return ops+mask+edge+renderer.graphite(o).texture.paths.map((d,i)=>d?`/G${i} gs\n`+clipCommands(d)+'\nf\n':'').join('');
+    }
+    const tap=ballpointTap(o);
+    if(tap){
+      if(o.eraseMasks?.length)ops+=graphiteClip(o)+'W* n\n';
+      if(o.frozenInk)return ops+o.frozenInk.map(r=>path(r,true)).join('\n')+'\nf*';
+      const d=2*tap.r,x=tap.x-tap.r,y=tap.y-tap.r;
+      const circle=shapeCommands({kind:'ellipse',w:d,h:d,rx:tap.r,ry:tap.r});
+      return ops+circle.map(([op,...coords])=>[...coords.map((v,i)=>number(v+(i%2?y:x))),op==='Z'?'h':op.toLowerCase()].join(' ')).join(' ')+'\nf';
     }
     if(o.eraseMasks?.length||o.frozenInk&&style!=='solid')ops+=clipCommands(erasureClipPath(o))+'W* n\n';
     // New nib outlines use the same nonzero winding as the live Canvas/SVG.

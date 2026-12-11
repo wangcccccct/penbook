@@ -1,3 +1,4 @@
+import {ballpointTap} from './ballpoint-tap';
 import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import {shapeLabelFrame,shapeLabelText,shapeLabelTextLayout} from './shape-label';
 import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
@@ -46,11 +47,14 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
       content=`<g clip-path="url(#erase-${id})">${content}</g>`;
     }
   }else if(o.kind==='stroke'){
-    let path:string;
-    if(dash==='solid')path=ringPath(o.frozenInk??(rectangular?rectangularHighlighterRings(o):[renderer.strokeOutline(o)]));
-    else path=(o.points??[]).map((p,i)=>`${i?'L':'M'}${p[0]},${p[1]}`).join(' ');
-    content=`<path d="${path}" ${dash==='solid'?`fill="${color}" fill-rule="${o.frozenInk?'evenodd':'nonzero'}"`:`fill="none" ${stroke}`}/>`;
-    if(o.eraseMasks?.length||o.frozenInk&&dash!=='solid'){
+    const tap=ballpointTap(o),solid=dash==='solid'||Boolean(tap);
+    if(tap&&!o.frozenInk)content=`<ellipse cx="${number(tap.x)}" cy="${number(tap.y)}" rx="${number(tap.r)}" ry="${number(tap.r)}" fill="${color}"/>`;
+    else{
+      const path=solid?ringPath(o.frozenInk??(rectangular?rectangularHighlighterRings(o):[renderer.strokeOutline(o)])):
+        (o.points??[]).map((p,i)=>`${i?'L':'M'}${p[0]},${p[1]}`).join(' ');
+      content=`<path d="${path}" ${solid?`fill="${color}" fill-rule="${o.frozenInk?'evenodd':'nonzero'}"`:`fill="none" ${stroke}`}/>`;
+    }
+    if(o.eraseMasks?.length||o.frozenInk&&!solid){
       defs+=`<clipPath id="erase-${id}"><path d="${erasureClipPath(o)}" clip-rule="evenodd"/></clipPath>`;
       content=`<g clip-path="url(#erase-${id})">${content}</g>`;
     }

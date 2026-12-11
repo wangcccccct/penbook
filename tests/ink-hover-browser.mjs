@@ -15,6 +15,7 @@ const stub={name:'obsidian-test',setup:b=>{
   b.onLoad({filter:/.*/,namespace:'obsidian-test-worker'},()=>({loader:'js',contents:'export default "";'}));
   b.onResolve({filter:/^obsidian$/},()=>({path:'test',namespace:'obsidian-test'}));
   b.onLoad({filter:/.*/,namespace:'obsidian-test'},()=>({loader:'js',contents:`
+    export const getLanguage=()=>globalThis.penbookInkTestLocale??'zh-CN';
     export class FileView {constructor(leaf){this.app=leaf.app;this.contentEl=leaf.contentEl;}register(){}registerEvent(){}registerDomEvent(el,t,fn){el.addEventListener(t,fn);}}
     export class Scope {register(){}}
     export class Notice {constructor(s){throw Error(s)}}
@@ -23,12 +24,12 @@ const stub={name:'obsidian-test',setup:b=>{
       async loadData(){return structuredClone(this.storage.value);}
       async saveData(value){this.storage.value=structuredClone(value);this.storage.writes++;}
       registerView(){} registerExtensions(){} addRibbonIcon(){} addCommand(){} registerEvent(){}
-      registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(){}
+      registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(tab){this.testTab=tab;}
     }
     export class Modal{constructor(app){this.app=app;this.titleEl=document.createElement('h2');this.contentEl=document.createElement('div');this.contentEl.className='modal';this.modalEl=this.contentEl;}
       open(){document.body.append(this.titleEl,this.contentEl);this.onOpen();}close(){this.onClose();this.titleEl.remove();this.contentEl.remove();}} export class PluginSettingTab{}
     export class Setting{
-      constructor(host){this.row=host.createDiv();}
+      constructor(host){this.row=host.createDiv();this.controlEl=this.row.createDiv();}
       setName(name){this.name=name;this.row.createSpan({text:name});return this;}
       addButton(fn){const input=this.row.createEl('button');const f={setButtonText(v){input.textContent=v;return f;},setCta(){return f;},onClick(v){input.onclick=v;return f;}};fn(f);return this;}
       addText(fn){const inputEl=this.row.createEl('input',{attr:{'aria-label':this.name}});const f={inputEl,setValue(v){inputEl.value=v;return f;},onChange(cb){inputEl.oninput=()=>cb(inputEl.value);return f;}};fn(f);return this;}
@@ -42,7 +43,9 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
- import {PenbookView} from './src/view'; import {newPage} from './src/model';
+ import {PEN_ICONS} from './src/icons';
+ import {PenbookView} from './src/view'; import {item,newPage} from './src/model';
+ import {widthInMm,mmToDocumentWidth} from './src/pen-width';
  import PenbookPlugin from './src/main';
  const close=(a,b,tol=.01)=>Math.abs(a-b)<=tol,check=(ok,msg)=>{if(!ok)throw Error(msg);};
  const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
@@ -199,12 +202,12 @@ const source=`
    }
    view.pen='fountain';view.penNib=undefined;view.drawContext();view.width=11.2;
    const strokePresetButtons=()=>[...view.contextEl.querySelectorAll('.pb-width-sample')];
-   const presetNumbers=()=>strokePresetButtons().map(b=>Number(b.getAttribute('aria-label').split(' ').at(-1)));
-   check(JSON.stringify(presetNumbers())===JSON.stringify([1.5,3,6]),'ordinary built-in presets unchanged');
+   const presetLabels=()=>strokePresetButtons().map(b=>b.getAttribute('aria-label'));
+   check(JSON.stringify(presetLabels())===JSON.stringify([1.5,3,6].map(w=>'笔宽 '+widthInMm(w))),'ordinary built-in presets unchanged');
    const highlight=view.contextEl.querySelector('[aria-label="荧光笔"]');check(highlight,'real marker toolbar button');highlight.click();await tick();
    check(view.pen==='highlighter'&&view.currentNib==='flat','new marker selection defaults to rectangular flat nib');
    check(view.width===11.2&&view.book.pages[0].items[0].width===3,'custom active width and existing strokes did not migrate or scale');
-   check(JSON.stringify(presetNumbers())===JSON.stringify([4.5,9,18]),'actual highlighter toolbar labels show all tripled presets');
+   check(JSON.stringify(presetLabels())===JSON.stringify([4.5,9,18].map(w=>'笔宽 '+widthInMm(w))),'actual highlighter toolbar labels show all tripled presets');
    const measured=[];
    for(const [i,w] of [4.5,9,18].entries()){
      const b=strokePresetButtons()[i];
@@ -231,7 +234,105 @@ const source=`
    pointer(s.ui,'pointerup',795,...motion.at(-1),0,'pen');await tick();
    const mark=s.page.items.at(-1),prepared=paintObject(mark,size);
    check(s.page.items.length===beforeRect+1&&compare(ink,prepared)>.997&&compare(prepared,await svgObject(mark,size))>.97,'one sweep geometry for rectangular live preview, saved stroke and SVG after release');
-   window.summary={sizes,liveScores,measured,scrollSteps:stages.length,scrolledPages:new Set(previousPages).size};
+   const widthButton=()=>view.contextEl.querySelector('[aria-label="笔宽与笔画类型"]');
+   const pane=()=>document.querySelector('.pb-popover');
+   check(widthButton(),'actual width control in pen toolbar');
+   widthButton().click();const width=pane().querySelector('input[type=number]');
+   check(width.value==='4.76'&&pane().querySelector('input[type=range]').getAttribute('aria-valuetext')==='4.76 mm','numeric width from exact 18 legacy units');
+   check(view.width===18,'reading the rounded mm label does not mutate selected width');
+   width.value='2.25';width.dispatchEvent(new Event('change',{bubbles:true}));
+   check(close(view.width,mmToDocumentWidth(2.25),1e-6)&&pane().textContent.includes('mm'),'manual mm input uses the same document width rendered by preview');
+   pane().querySelector('[aria-label="关闭"]').click();
+   const settingsRoot=content.createDiv();
+   const defaultRow=plugin.testTab.getSettingDefinitions()[0].items.find(o=>o.name==='默认笔宽');defaultRow.render({controlEl:settingsRoot});
+   const defaultWidth=settingsRoot.querySelector('input[type=number]');
+   check(defaultWidth.value===widthInMm(plugin.settings.penWidth).split(' ')[0],'default width in app settings also uses mm');
+   defaultWidth.value='1.25';defaultWidth.dispatchEvent(new Event('change'));await tick();
+   check(close(plugin.storage.value.penWidth,mmToDocumentWidth(1.25),1e-6),'default mm input persists document unit without changing file format');
+   settingsRoot.remove();
+   const nib=()=>view.contextEl.querySelector('[aria-label="'+(globalThis.penbookInkTestLocale==='en'?'Highlighter':'荧光笔')+'"]');
+   for(const locale of ['zh-CN','en']){
+     globalThis.penbookInkTestLocale=locale;view.drawContext();nib().click();await tick();
+     const p=pane(),details=p.querySelector('details.pb-inline-section'),summary=details.querySelector('summary');
+     const options=details.querySelector('.pb-inline-options');
+     const caption=locale==='en'?'Draw and align':'绘制并对齐';
+     const counts=[p.querySelectorAll('.pb-settings-group input[type=checkbox]').length,details.querySelectorAll('input[type=checkbox]').length];
+     check(summary.textContent===caption&&!details.open&&counts.join()==='4,2','default disclosure closed; no duplicate switches '+JSON.stringify(counts));
+     for(let loop=0;loop<3;loop++){
+       summary.click();await tick();check(details.open&&pane()===p&&options.getBoundingClientRect().height>0,'open real content in place');
+       check(p.querySelectorAll('details').length===1&&p.querySelectorAll('.pb-settings-group input[type=checkbox]').length===4,'one instance per option');
+       summary.click();await tick();check(!details.open&&details.getBoundingClientRect().height<=summary.getBoundingClientRect().height+2,'repeated click collapses single group');
+     }
+     const tipButtons=[...p.querySelectorAll('.pb-nib-cards button')];
+     const labels=locale==='en'?['Round tip','Flat tip']:['圆头','平头'];
+     check(tipButtons.map(b=>b.textContent).join()===labels.join()&&!p.querySelector('.pb-panel-note'),'nib buttons show names only');
+     for(const button of tipButtons){
+       const size=button.getBoundingClientRect(),textSize=button.firstElementChild.getBoundingClientRect();
+       check(size.width-textSize.width<36&&size.height<47,'button sized to label '+JSON.stringify({size,textSize}));
+     }
+     tipButtons[0].click();await wait(()=>view.currentNib==='round','round choice still functional');
+     pane().querySelector('.pb-nib-cards button:last-child').click();await wait(()=>view.currentNib==='flat','flat choice still functional');
+     pane().querySelector('.pb-panel-icon').click();
+   }
+   globalThis.penbookInkTestLocale='zh-CN';
+   {
+   view.pen='fountain';view.penNib=undefined;view.drawContext();
+   const top=()=>view.toolbar.querySelector('[data-pb-writing-tool="pen"]');
+   const bottom=()=>view.contextEl.querySelector('[data-pb-ordinary-pen]');
+   const iconOf=b=>b?.querySelector('svg path')?.getAttribute('d');
+   check(iconOf(top())===PEN_ICONS.fountain&&iconOf(bottom())===PEN_ICONS.fountain,'fountain icon remains in both writing slots');
+   top().click();await tick();
+   const entry=label=>document.querySelector('.pb-popover .pb-choice-cards button[aria-label="'+label+'"]');
+   check(iconOf(entry('圆珠笔'))===PEN_ICONS.ballpoint&&PEN_ICONS.ballpoint!==PEN_ICONS.fountain,'menu ballpoint icon is distinct');
+   entry('圆珠笔').click();await wait(()=>view.pen==='ballpoint','real menu selects ballpoint');
+   check(iconOf(top())===PEN_ICONS.ballpoint&&iconOf(bottom())===PEN_ICONS.ballpoint&&top().getAttribute('aria-label')==='圆珠笔','ballpoint icons and top accessible name update without replacing the popover anchor');
+   document.querySelector('.pb-popover [aria-label="关闭"]').click();await tick();
+   view.width=12;view.ink.straight=false;view.ink.style='solid';
+   const [px,py]=activeAt(340,205);await native('mouseMoved',{x:px,y:py});
+   const tip=tooltip(),hover=frameMask(tip),tipScale=tip.getBoundingClientRect().width/tip.width;
+   check(Math.abs(hover.w-hover.h)<=1&&Math.abs(hover.w*tipScale-view.zoom*12)<1.7,'hover has equal axes at actual pen width');
+   pointer(s.ui,'pointerdown',1994,px,py,.8,'pen');await tick();
+   const down=frameMask(s.ui);
+   pointer(s.ui,'pointermove',1994,px+.18,py-.11,.32,'pen');await tick();
+   check(compare(down,frameMask(s.ui))>.999,'subpixel jitter does not turn the live dot into a cap');
+   pointer(s.ui,'pointerup',1994,px+.16,py-.05,0,'pen');await tick();
+   const dab=s.page.items.at(-1),dabSVG=inkNode();
+   function inkNode(){return s.vectorInk.el.querySelectorAll('ellipse').item(s.vectorInk.el.querySelectorAll('ellipse').length-1);}
+   check(dab.pen==='ballpoint'&&dab.width===12&&dabSVG?.getAttribute('rx')==='6'&&dabSVG?.getAttribute('ry')==='6'&&compare(down,paintObject(dab,s.ui))>.998,'unchanged solid circle at release and exact SVG radius');
+   await view.choosePenNib('fountain');view.drawToolbar();await tick();
+   check(iconOf(top())===PEN_ICONS.fountain&&iconOf(bottom())===PEN_ICONS.fountain,'returning to fountain and full toolbar rebuild use the original icon');
+   }
+   view.drawContext();
+   const tape=view.contextEl.querySelector('[aria-label="胶带"]');check(tape?.querySelector('path')?.getAttribute('d').startsWith('M100 40'),'original roll icon in actual toolbar');
+   const priorTape=item('tape',71,314,80,24,'#c08039');s.page.items.push(priorTape);const priorObject=JSON.stringify(priorTape);
+   tape.click();await tick();check(view.tool==='tape','tape remains selectable');
+   const [tx,ty]=activeAt(206,425),paperScale=s.ui.width/s.page.width;
+   await native('mouseMoved',{x:tx,y:ty});
+   const tip=tooltip(),overlay=frameMask(tip),tipBox=tip.getBoundingClientRect(),point=view.hover.point;
+   check(!tip.hidden&&close(tipBox.left,tx,1)&&close(tipBox.top,ty,1),'visible upper-left corner at actual pointer');
+   check(close(overlay.w*tipBox.width/tip.width/view.zoom,40,1)&&close(overlay.h*tipBox.height/tip.height/view.zoom,12,1),'default tape half width and height in preview');
+   const scroll=view.stage.scrollTop;
+   await native('mouseWheel',{x:tx,y:ty,deltaX:0,deltaY:17});await wait(()=>view.stage.scrollTop!==scroll,'ordinary scroll updates shown page');await tick();
+   check(!tip.hidden&&close(tip.getBoundingClientRect().left,tx,1)&&close(tip.getBoundingClientRect().top,ty,1),'stationary cursor keeps preview under it during scrolling');
+   view.stage.scrollTop=scroll;await tick();await native('mouseMoved',{x:tx,y:ty});
+   const startCount=s.page.items.length;
+   pointer(s.ui,'pointerdown',531,tx,ty,.5,'mouse');
+   const over=frameMask(s.ui);
+   check(tip.hidden&&close(over.w/paperScale,40,1)&&close(over.h/paperScale,12,1),'hover and press use same dimensions');
+   check(close((over.x-over.w/2+.5)/paperScale,point[0],1)&&close((over.y-over.h/2+.5)/paperScale,point[1],1),'press preview matches the hover placement');
+   pointer(s.ui,'pointerup',531,tx,ty,0,'mouse');await tick();
+   const placed=s.page.items.at(-1),dimensions={width:s.ui.width,height:s.ui.height};
+   check(s.page.items.length===startCount+1&&placed.kind==='tape'&&placed.x===point[0]&&placed.y===point[1]&&placed.w===40&&placed.h===12,'click pastes exactly what was shown');
+   check(compare(over,await svgObject(placed,dimensions))>.985,'committed SVG matches hover');
+   for(const straight of [true,false]){
+     view.tapeStraight=straight;
+     pointer(s.ui,'pointerdown',532,tx,ty+60,.5,'mouse');pointer(s.ui,'pointermove',532,tx+67,ty+42,.5,'mouse');await tick();
+     const draft=view.gesture.tapePreview,visible=frameMask(s.ui);
+     pointer(s.ui,'pointerup',532,tx+68,ty+43,0,'mouse');await tick();
+     check(s.page.items.at(-1)===draft&&compare(visible,await svgObject(draft,dimensions))>.98,'preview matches drag placement '+straight);
+   }
+   check(JSON.stringify(priorTape)===priorObject,'existing tape untouched');
+   window.summary={sizes,liveScores,measured,tape:[placed.w,placed.h],scrollSteps:stages.length,scrolledPages:new Set(previousPages).size};
  };
  run().then(()=>fetch('/result',{method:'POST',body:JSON.stringify(window.summary)}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
 `;

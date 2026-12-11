@@ -411,7 +411,7 @@ const source=`
    check(favStorage.value.penFavorites[4].name==='新的铅笔','rename explicitly persisted');
    // Modify the selected favorite draft with the existing pen width toolbar.
    panel().querySelector('[data-pb-favorite-use="'+savedFav.id+'"]').click();await tick();
-   f.contextEl.querySelector('[aria-label="笔宽 6"]').click();await tick();
+   f.contextEl.querySelector('[aria-label="笔宽 1.59 mm"]').click();await tick();
    check(f.width===6&&favStorage.value.penFavorites[4].width===2,'adjusting draft does not overwrite favorite');
    openFavorites();panel().querySelector('[aria-label="用当前画笔覆盖：新的铅笔"]').click();
    buttonByText(panel(),'取消').click();await tick();
@@ -469,18 +469,18 @@ const source=`
    buttonByLabel(f.contextEl,'荧光笔').click();await tick();
    check(f.pen==='highlighter'&&f.currentNib==='flat'&&f.ink.style==='solid','new default highlighter uses the solid rectangular nib');
    buttonByLabel(f.contextEl,'荧光笔').click();await tick();
-   check(buttonByLabel(penTool(),'平头荧光笔').getAttribute('aria-pressed')==='true','rectangular geometry is selected on entering the tool');
-   await nibClicks('平头荧光笔');
-   check(f.currentNib==='flat'&&f.ink.style==='solid'&&penTool().textContent.includes('只用实线'),'flat is explicit and solid-only');
+   check(buttonByLabel(penTool(),'平头').getAttribute('aria-pressed')==='true','rectangular geometry is selected on entering the tool');
+   await nibClicks('平头');
+   check(f.currentNib==='flat'&&f.ink.style==='solid'&&!penTool().querySelector('.pb-panel-note'),'flat is solid-only without extra option description');
    const flatPreview=penTool().querySelector('.pb-pen-preview');
    check(flatPreview.getContext('2d').getImageData(0,0,560,180).data.some((v,i)=>i%4===3&&v>0),'real flat palette canvas rendered');
    // Real profile slider: flat stability must persist separately.
    const stability=penTool().querySelector('input[aria-label="画笔稳定性"]');
    check(stability,'flat stability slider');stability.value='57';stability.dispatchEvent(new Event('input',{bubbles:true}));await tick();
    check(favStorage.value.inkNibProfiles.flat.stability===57&&JSON.stringify(favStorage.value.inkProfiles)===legacyTips,'flat storage independent and no profile overwrite');
-   await nibClicks('圆头荧光笔');
+   await nibClicks('圆头');
    check(f.currentNib==='round'&&f.ink.style==='dashed'&&f.ink.stability===37,'round dashed preferences restored');
-   await nibClicks('平头荧光笔');check(f.ink.stability===57,'flat profile remembered independently');
+   await nibClicks('平头');check(f.ink.stability===57,'flat profile remembered independently');
    buttonByText(penTool(),'笔收藏').click();await saveCurrent('平头收藏');
    const flat=favStorage.value.penFavorites.find(o=>o.name==='平头收藏');
    check(flat.pen==='highlighter'&&flat.ink.nib==='flat'&&flat.ink.style==='solid','flat favorite explicitly persisted');

@@ -76,7 +76,6 @@ import alignCenterSvg from '@phosphor-icons/core/assets/regular/text-align-cente
 import alignRightSvg from '@phosphor-icons/core/assets/regular/text-align-right.svg';
 import lineHeightSvg from '@phosphor-icons/core/assets/regular/arrows-vertical.svg';
 import pinSvg from '@phosphor-icons/core/assets/regular/push-pin-simple.svg';
-import tapeSvg from '@phosphor-icons/core/assets/regular/selection-background.svg';
 import dotSvg from '@phosphor-icons/core/assets/regular/dot.svg';
 import diamondSvg from '@phosphor-icons/core/assets/regular/diamond.svg';
 
@@ -153,7 +152,8 @@ const alignCenter=outline(alignCenterSvg);
 const alignRight=outline(alignRightSvg);
 const lineHeight=outline(lineHeightSvg);
 const pin=outline(pinSvg);
-const tape=outline(tapeSvg);
+// Tape roll with a circular core and a short lifted tail, in the 256-unit icon grid.
+const tape='M100 40a76 76 0 0 1 76 76c0 13.1-3.3 25.2-9.1 36h49.1a12 12 0 0 1 12 12v16a12 12 0 0 1-12 12H100a76 76 0 1 1 0-152Zm0 16a60 60 0 1 0 0 120h112v-8h-61.2a8 8 0 0 1-6.1-13.2A60 60 0 0 0 100 56Zm0 24a36 36 0 1 1 0 72 36 36 0 0 1 0-72Zm0 16a20 20 0 1 0 0 40 20 20 0 0 0 0-40Z';
 const dot=outline(dotSvg);
 const diamond=outline(diamondSvg);
 

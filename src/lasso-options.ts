@@ -2,16 +2,18 @@ import {contains,type Item,type Point} from './model';
 import {lassoBounds,polygonHits} from './selection-layout';
 
 export type LassoMode='free'|'rectangle'|'polygon';
-export const lassoKinds=[['ink','笔迹（含荧光）'],['text','文字、便签、链接和表格'],['photo','照片与图像'],['shape','形状'],['tape','胶带']] as const;
+export const lassoKinds=[['ink','笔迹'],['highlighter','荧光笔'],['text','文字、便签、链接和表格'],['photo','照片与图像'],['shape','形状'],['tape','胶带']] as const;
 type LassoKind=typeof lassoKinds[number][0];
 export type LassoFilters=Record<LassoKind,boolean>;
-export const defaultLassoFilters:LassoFilters={ink:true,text:true,photo:true,shape:true,tape:true};
+export const defaultLassoFilters:LassoFilters={ink:true,highlighter:true,text:true,photo:true,shape:true,tape:true};
 
 export function lassoModeOf(mode:unknown):LassoMode{return mode==='rectangle'||mode==='polygon'?mode:'free';}
 export function lassoFiltersOf(value:unknown):LassoFilters {
   const saved=value&&typeof value==='object'?value as Partial<LassoFilters>:{};
   const result={...defaultLassoFilters};
   for(const [kind] of lassoKinds)if(typeof saved[kind]==='boolean')result[kind]=saved[kind];
+  // The former combined Ink switch continues to mean the same thing.
+  if(typeof saved.highlighter!=='boolean'&&typeof saved.ink==='boolean')result.highlighter=saved.ink;
   return result;
 }
 
@@ -22,6 +24,7 @@ export function rectangularPath(a:Point,b:Point,closed=false):Point[]{
 }
 
 function lassoKind(o:Item):LassoKind {
+  if(o.kind==='stroke'&&(o.pen==='highlighter'||o.pdfMarkup?.subtype==='Highlight')||o.kind==='shape'&&o.pen==='highlighter')return 'highlighter';
   switch(o.kind){
     case 'stroke':return 'ink';
     case 'text':case 'sticky':case 'link':case 'table':return 'text';
