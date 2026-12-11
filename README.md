@@ -41,6 +41,7 @@ The toolbar has two rows: primary tools above and a rounded settings bar for the
 - Double-click text, sticky notes, links, or tables to edit them. The table editor supports cell contents and row/column counts. In reading or hand mode, click a native PDF link to follow it.
 - Choose a PDF from the vault, import one from the device, or drop it onto the canvas. Penbook creates a background for each page and stores the original PDF in the notebook.
 - Reorder pages by dragging them in the page list. Open page options with the context menu or, on touch devices, the menu in the upper-right corner.
+- Lasso objects and choose **导出 PNG** for a cropped image. The default is transparent; include paper or PDF content only if wanted, then save or copy the preview.
 - In **Export PDF…**, check pages or type a range like `1,3-5`. In the page menu, save a paper-only template to keep the layout without the original background or notes.
 - Exports are saved in `手写笔记/导出/`; a Markdown index is saved beside the notebook.
 - Use **Copy page link** to link to a page from Markdown. You can also embed a page with a `penbook` code block containing `手写笔记/Notebook.penbook#PAGE_UUID`. Export a preview first to display images.

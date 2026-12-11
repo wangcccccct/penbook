@@ -201,7 +201,8 @@ export class PDFs {
       if(bytes<=this.backgrounds.budget){const copy=createEl('canvas');copy.width=canvas.width;copy.height=canvas.height;copy.getContext('2d')!.drawImage(canvas,0,0);this.backgrounds.set(key,copy,bytes);}
     },signal);
   }
-  private async renderBackground(canvas: HTMLCanvasElement, page: Page, book: Notebook, renderer: Renderer, scale: number,signal?:AbortSignal) {
+  async renderBackground(canvas: HTMLCanvasElement, page: Page, book: Notebook, renderer: Renderer, scale: number,signal?:AbortSignal,cropOffset?:{left:number;top:number}) {
+    const offset=cropOffset??{left:0,top:0};
     const ctx=canvas.getContext('2d')!; ctx.clearRect(0,0,canvas.width,canvas.height);
     const bg=page.background;
     if(bg && book.resources[bg.resource]?.type==='pdf') {
@@ -210,12 +211,14 @@ export class PDFs {
       const vp=p.getViewport({scale:1,rotation:(p.rotate+(page.backgroundRotation??0))%360});
       const crop=page.backgroundCrop??{x:0,y:0,w:1,h:1},sx=scale*page.width/(vp.width*crop.w),sy=scale*page.height/(vp.height*crop.h);
       const excluded=new Set<number>();if(page.pdfAnnotationIds?.length){const ids=new Set(page.pdfAnnotationIds),list=await p.getOperatorList();let hide=false;for(let i=0;i<list.fnArray.length;i++){if(list.fnArray[i]===pdfjs.OPS.beginAnnotation){const id=opArgument(list.argsArray[i]);hide=typeof id==='string'&&ids.has(id);}if(hide)excluded.add(i);if(list.fnArray[i]===pdfjs.OPS.endAnnotation)hide=false;}}
-      const task=p.render({canvasContext:ctx,canvas,viewport:vp,transform:[sx,0,0,sy,-crop.x*vp.width*sx,-crop.y*vp.height*sy],operationsFilter:excluded.size?i=>!excluded.has(i):undefined});this.renders.add(task);
+      signal?.throwIfAborted();
+      const task=p.render({canvasContext:ctx,canvas,viewport:vp,transform:[sx,0,0,sy,-crop.x*vp.width*sx-offset.left*scale,-crop.y*vp.height*sy-offset.top*scale],operationsFilter:excluded.size?i=>!excluded.has(i):undefined});this.renders.add(task);
       const cancel=()=>task.cancel();signal?.addEventListener('abort',cancel,{once:true});
       try{await task.promise;}finally{signal?.removeEventListener('abort',cancel);this.renders.delete(task);p.cleanup();}
       });
     } else {
-      ctx.save();ctx.scale(scale,scale);renderer.paper(ctx,page);
+      if(cropOffset&&Math.max(page.width,page.height)>200_000)throw Error('纸张尺寸过大，无法包含背景导出；可改为透明选区。');
+      ctx.save();ctx.setTransform(scale,0,0,scale,-offset.left*scale,-offset.top*scale);renderer.paper(ctx,page);
       if(bg) { const img=await renderer.image(bg.resource,book),rotation=page.backgroundRotation??0;ctx.translate(page.width/2,page.height/2);ctx.rotate(rotation*Math.PI/180);const w=rotation%180?page.height:page.width,h=rotation%180?page.width:page.height;ctx.drawImage(img,-w/2,-h/2,w,h); }ctx.restore();
     }
   }

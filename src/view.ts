@@ -1,3 +1,5 @@
+import { SelectionPngDialog } from './selection-png-dialog';
+import { paintSelectionPng } from './selection-png';
 import { paperOnlyTemplate } from './paper-template-plan';
 import { selectPdfPages } from './page-export-dialog';
 import { exportPageSnapshots,listPageChoices,selectedPages } from './page-export-options';
@@ -140,7 +142,8 @@ export class PenbookView extends FileView {
   private snapshot():Snapshot{return this.snapshots.capture(this.book);}
   private trimHistory(){while(this.undoStack.length>1&&(this.undoStack.length+this.redoStack.length>50||historyWeight([...this.undoStack,...this.redoStack])>64*1024*1024))this.undoStack.shift();while(this.redoStack.length>1&&(this.undoStack.length+this.redoStack.length>50||historyWeight([...this.undoStack,...this.redoStack])>64*1024*1024))this.redoStack.shift();}
   private push(before:Snapshot){this.undoStack.push(before);this.redoStack=[];this.trimHistory();}
-  private changed(before?:Snapshot){if(before)this.push(before);this.updateHistory();this.sidebarPageIndex=undefined;this.book.modified=new Date().toISOString();this.dirty=true;if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.saveTimer=this.contentEl.win.setTimeout(()=>void this.flush(),650);this.updateSelectionBar();}
+  private selectionImageRevision=0;
+  private changed(before?:Snapshot){this.selectionImageRevision++;if(before)this.push(before);this.updateHistory();this.sidebarPageIndex=undefined;this.book.modified=new Date().toISOString();this.dirty=true;if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.saveTimer=this.contentEl.win.setTimeout(()=>void this.flush(),650);this.updateSelectionBar();}
   private async flush(){if(!this.valid||!this.dirty||!this.file){await this.saving;return;}if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.saveTimer=undefined;
     if(this.gesture){this.saveTimer=this.contentEl.win.setTimeout(()=>void this.flush(),650);return;}
     if(this.store){const store=this.store;this.dirty=false;this.saving=this.saving.catch(()=>{}).then(async()=>{await store.save(store.capture())});try{await this.saving}catch(e){this.dirty=true;new Notice('笔记本未保存：'+String(e));throw e}return;}
@@ -1194,8 +1197,19 @@ export class PenbookView extends FileView {
     if(editable.length>1)this.button(this.selectionBar,'组合','组合选区',()=>mutate(()=>{const group=uid();editable.forEach(o=>o.group=group);}));if(editable.some(o=>o.group))this.button(this.selectionBar,'解组','取消组合',()=>mutate(()=>editable.forEach(o=>delete o.group)));
     if(objects.length===1&&editable.length===1){this.button(this.selectionBar,'编辑','编辑内容与样式',()=>this.editItem(objects[0]));if(objects[0].kind==='image'&&!objects[0].pdfNative)this.button(this.selectionBar,'裁剪','裁剪图片',()=>this.cropImage(objects[0]));}
     this.button(this.selectionBar,'移至页面','移动或复制选区到其他页',()=>this.transferObjects());
+    const imageExport=this.button(this.selectionBar,'导出','导出选区 PNG',()=>this.selectionPng());imageExport.setText('导出 PNG');
     if(editable.length&&editable.every(o=>o.kind==='tape')){const reveal=!editable.every(o=>o.revealed);const tape=this.button(this.selectionBar,reveal?'揭开':'盖上',reveal?'揭开所选胶带':'盖上所选胶带',()=>mutate(()=>editable.forEach(o=>o.revealed=reveal)));tape.setText(reveal?'揭开':'盖上');}
     if(editable.length&&editable.every(o=>o.kind==='sticky'))this.button(this.selectionBar,'解决便签','标记或取消已解决',()=>mutate(()=>editable.forEach(o=>o.resolved=!o.resolved)));
+  }
+  private selectionPng(){
+    const page=this.page,book=this.book,revision=this.selectionImageRevision;
+    const items=page.items.filter(o=>this.selection.has(o.id)),index=this.index;
+    if(!items.length)return;
+    const valid=()=>!this.closed&&!this.gesture&&this.book===book&&this.page===page&&this.selectionImageRevision===revision&&this.selection.size===items.length&&items.every(o=>this.selection.has(o.id));
+    const dialog=new SelectionPngDialog(this.app,valid,(scale,background,signal)=>paintSelectionPng(this.contentEl.doc,page,book,items,scale,this.renderer,signal,
+      background?(canvas,crop,current)=>this.pdfs.renderBackground(canvas,page,book,this.renderer,scale,current,crop):undefined),
+      async blob=>{const data=new Uint8Array(await blob.arrayBuffer());if(!valid())throw Error('当前页或选区已变更，未写入图片。');await this.plugin.writeBinary(`${this.safeName()}-第${index+1}页-选区.png`,data);});
+    dialog.open();
   }
   private copySelection(objects=this.page.items.filter(o=>this.selection.has(o.id)),notify=true){if(!objects.length)return;this.clipboard=selectionClipboard(objects,this.book);if(notify)new Notice('选区已复制，可切换到其他 Penbook 笔记本粘贴。');}
   private pasteSelection(){if(!this.clipboard)return;const before=this.snapshot(),copied=pasteItems(this.clipboard,this.book);this.page.items.push(...copied);this.selection=new Set(copied.map(o=>o.id));this.tool='lasso';this.changed(before);this.repaint();this.drawSidebar();this.drawToolbar();}

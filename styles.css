@@ -248,3 +248,6 @@
 .pb-export-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem}
 .pb-export-error{margin:0;color:var(--text-error)}
 .pb-export-error:empty{display:none}
+
+.pb-selection-png-preview:not([hidden]){display:block;max-width:100%;max-height:50vh;object-fit:contain;border:1px solid var(--background-modifier-border)}
+.pb-selection-png-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.75rem}

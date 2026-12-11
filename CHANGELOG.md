@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.16
+
+- Add cropped PNG export for selected objects with preview, optional page/PDF background, and explicit vault save or clipboard copy.
+
 ## 0.3.15
 
 - Choose PDF export pages visually or with a typed range, preserving the original page order and valid links.
