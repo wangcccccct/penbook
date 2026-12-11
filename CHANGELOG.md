@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.45
+
+- During a held AutoShape straight line, the starting endpoint stays at touch-down. Continue dragging the other endpoint to adjust length and direction. Other held shapes and ordinary selection controls are unchanged.
+
 ## 0.3.44
 
 - The selection width slider updates eligible items on the page as it moves; a completed adjustment is one undo step. The separate line-pattern control still applies only to eligible shapes.

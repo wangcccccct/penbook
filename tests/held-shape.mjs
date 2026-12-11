@@ -9,7 +9,7 @@ const {item,startHeldShape,moveHeldShape,objectFrame,resizeHandles,resizeHandleA
 const make=(shape,w,h,rotation=0,points)=>({...item('shape',100,100,w,h,'#613cc0'),id:shape,shape,rotation,points,width:4});
 const eq=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
 const center=(obj,f)=>{eq(obj.x+obj.w/2,f.cx);eq(obj.y+obj.h/2,f.cy);};
-const cases=[make('line',100,1,0,[[0,0,.5],[100,0,.5]]),make('arrow',100,26,61,[[0,0,.5],[100,26,.5]]),make('triangle',100,60,33,[[0,60,.5],[50,0,.5],[100,60,.5]]),make('ellipse',80,80,23),make('rectangle',100,60,78),make('ellipse',110,60,45)];
+const cases=[make('arrow',100,26,61,[[0,0,.5],[100,26,.5]]),make('triangle',100,60,33,[[0,60,.5],[50,0,.5],[100,60,.5]]),make('ellipse',80,80,23),make('rectangle',100,60,78),make('ellipse',110,60,45)];
 for(const shape of cases){
  const f=objectFrame(shape),axes=axisResizable(shape),handles=resizeHandles(f,axes);
  assert.equal(handles.length,8);assert.equal(handles.filter(h=>h.axis!=='uniform').length,axes?4:0);
@@ -47,6 +47,21 @@ for(const shape of cases){
   eq(moveHeldShape(liveAngle,[pos,neg,.5]).shape.rotation,shape.rotation);
  }
 }
+const line=make('line',100,1,0,[[0,0,.5],[100,0,.5]]);
+const anchor=(s)=>[s.x+s.points[0][0],s.y+s.points[0][1]],tip=s=>[s.x+s.points[1][0],s.y+s.points[1][1]];
+const grab=[200.75,100.25,.5],stroke=startHeldShape(line,grab);
+assert.equal(moveHeldShape(stroke,grab).shape,line,'an offset snapped tip does not jump when the hold begins');
+for(const [px,py] of [[150,130],[100.75,100.25],[100.75,40],[65,122],[199,100]]){
+ const move=moveHeldShape(stroke,[px,py,.5]);
+ assert.deepEqual(move.marker,[px,py]);
+ assert.deepEqual(anchor(move.shape),[100,100]);
+ assert.deepEqual(tip(move.shape),[px-.75,py-.25]);
+ assert.ok(move.shape.w>=1&&move.shape.h>=1&&move.shape.width===line.width);
+}
+const opposite=make('line',100,40,0,[[100,40,.5],[0,0,.5]]);
+const reversed=moveHeldShape(startHeldShape(opposite,[100,100,.5]),[300,75,.5]).shape;
+assert.deepEqual(anchor(reversed),[200,140],'drawing right-to-left fixes the actual first point, not smallest coordinate');
+assert.deepEqual(tip(reversed),[300,75]);
 const ellipse=cases.at(-1),f=objectFrame(ellipse),h=resizeHandles(f,true).find(h=>h.axis==='width');
 const circleSize=movedResizeHandle(f,h,[ellipse.h/ellipse.w,1]);
 const sf=resizeFactors(f,h,movedResizeHandle(f,h,[1,1]),circleSize);
@@ -57,14 +72,14 @@ for(const [i,p] of edited.entries()){eq(p[0],original[i][0]+(i===5?17:0));eq(p[1
 const rotateState=startHeldShape(ellipse,[f.cx,f.cy+ellipse.h,.5]);
 const rotated=moveHeldShape(rotateState,[f.cx-ellipse.h,f.cy,.5]).shape;
 center(rotated,f);eq(rotated.rotation,ellipse.rotation+90);
-const book=newBook();book.pages[0].items=[sized,cases[3],smooth,rotated];const [reopened,circle,,rotV1]=parseBook(JSON.stringify(book)).pages[0].items;eq(rotV1.rotation,rotated.rotation);center(rotV1,f);
+const book=newBook();book.pages[0].items=[sized,cases[2],smooth,rotated,reversed];const [reopened,circle,,rotV1,lineV1]=parseBook(JSON.stringify(book)).pages[0].items;assert.deepEqual(anchor(lineV1),anchor(reversed));assert.deepEqual(tip(lineV1),tip(reversed));eq(rotV1.rotation,rotated.rotation);center(rotV1,f);
 assert.ok(axisResizable(reopened)&&!axisResizable(circle),'ellipse at equal size keeps mode after serialization while a true old circle does not');
 const temp=await mkdtemp(join(tmpdir(),'penbook-resize-v2-'));
 try{
  const path=join(temp,'resize.penbook');
  await createDoc(path,book);
  const v2=await openDoc(path);
- try{const [ov,ci,contour,rotV2]=v2.book.pages[0].items;eq(rotV2.rotation,rotated.rotation);center(rotV2,f);assert.ok(axisResizable(ov)&&!axisResizable(ci));center(ov,f);eq(ov.rotation,ellipse.rotation);assert.equal(contour.smoothContour,true);assert.deepEqual(contourWorldNodes(contour),edited);}
+ try{const [ov,ci,contour,rotV2,lineV2]=v2.book.pages[0].items;assert.deepEqual(lineV2,reversed);eq(rotV2.rotation,rotated.rotation);center(rotV2,f);assert.ok(axisResizable(ov)&&!axisResizable(ci));center(ov,f);eq(ov.rotation,ellipse.rotation);assert.equal(contour.smoothContour,true);assert.deepEqual(contourWorldNodes(contour),edited);}
  finally{await v2.close();}
 }finally{await rm(temp,{recursive:true,force:true});}
-console.log('PASS held/selected geometry: fixed center, angle wrap and pivot crossover, ellipse axes, equal scaling, V1/V2 round-trip');
+console.log('PASS held/selected geometry: start-anchored line, fixed center for other shapes, angle wrap and pivot crossover, ellipse axes, equal scaling, V1/V2 round-trip');

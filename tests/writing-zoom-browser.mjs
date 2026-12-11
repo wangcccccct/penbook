@@ -42,7 +42,7 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
- import {PenbookView} from './src/view'; import {DEFAULT_INK,newBook,newPage,stroke,encode} from './src/model';
+ import {PenbookView} from './src/view'; import {DEFAULT_INK,newBook,newPage,stroke,encode,item} from './src/model';
  import {itemSvg} from './src/svg-export';
  import {latchRuler,projectRulerStroke,rulerGeometry,RULER_DEPTH} from './src/ruler';
  import {nextWritingArea,zoomArea,zoomProjection} from './src/writing-zoom'; import {projectPoint} from './src/pen-input';
@@ -476,13 +476,25 @@ const source=`
    f.plugin.settings.scratchErase=true;f.drawPages();await tick();
    const pt=(x,y)=>{const r=f.surfaces[0].sheet.getBoundingClientRect();return [r.left+r.width*x/500,r.top+r.height*y/640];};
    const send=(type,id,x,y)=>pointer(f.surfaces[0].ui,type,id,...pt(x,y),type==='pointerup'?0:.5);
+   const ends=o=>{
+     const a=o.rotation*Math.PI/180;
+     return o.points.map(([px,py])=>{
+       const x=(px/o.bw-.5)*o.w,y=(py/o.bh-.5)*o.h;
+       return [o.x+o.w/2+x*Math.cos(a)-y*Math.sin(a),o.y+o.h/2+x*Math.sin(a)+y*Math.cos(a)];
+     });
+   };
+   const same=(a,b,tol=.05)=>a.every((x,i)=>close(x,b[i],tol));
+   const lineAngle=o=>{const [a,b]=ends(o);return Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;};
+   fp.items.push({...item('shape',49,191,8,8,'#ffeedd'),shape:'rectangle'});
    const history=f.undoStack.length,count=fp.items.length;
    send('pointerdown',76,44,188);send('pointermove',76,90,188);send('pointermove',76,141,188);
    await wait(()=>f.gesture?.holdMarker,'line actually snaps on hold');
    check(fp.items.length===count&&f.undoStack.length===history,'held shape is preview only');
    const beforeDrag=f.gesture.points.length,initial=f.gesture.snapped;
+   check(same(ends(initial)[0],[44,188]),'recognition does not move the true touch-down toward a neighboring shape');
    send('pointermove',76,151,221);await tick();
-   check(f.gesture.snapped.shape==='line'&&f.gesture.points.length===beforeDrag&&f.gesture.snapped.w>initial.w&&close(f.gesture.snapped.w/f.gesture.snapped.h,initial.w/initial.h),'active drag scales a line without sampling ink or scratch');
+   const underway=f.gesture.snapped;
+   check(underway.shape==='line'&&f.gesture.points.length===beforeDrag&&same(ends(underway)[0],[44,188])&&same(ends(underway)[1],[151,221]),'active drag moves only the far endpoint without sampling ink or scratch');
    // Read the preview's alpha coverage normal to the line, away from the marker.
    const previewWidth=(o,s)=>{
      const angle=o.rotation*Math.PI/180,cr=Math.cos(angle),sn=Math.sin(angle),factor=s.ui.width/fp.width;
@@ -500,13 +512,13 @@ const source=`
    };
    check(close(previewWidth(f.gesture.snapped,f.surfaces[0]),f.gesture.snapped.width,.35),'resized and rotated AutoShape stays at the pen width while still held');
    const shown=f.gesture.snapped,stagePosition=[f.stage.scrollLeft,f.stage.scrollTop,f.zoom],captureNode=f.surfaces[0].ui;
-   check(shown.rotation>12&&shown.rotation<50,'tangential pen movement visibly rotates the recognized line before release');
+   check(lineAngle(shown)>12&&lineAngle(shown)<50,'tangential pen movement visibly rotates the recognized line before release');
    check(close(f.gesture.holdMarker[0],151)&&close(f.gesture.holdMarker[1],221),'the on-canvas pointer follows the event rather than jumping to a geometric handle');
    const events=[];captureNode.addEventListener('pointerup',e=>events.push([e.clientX,e.clientY]),{once:true});
    send('pointermove',76,156,231); // This move has not painted yet.
    send('pointerup',76,167,236);await tick();
    const adjusted=fp.items.at(-1);
-   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted===shown&&adjusted.width===initial.width&&!adjusted.fill&&close(adjusted.x+adjusted.w/2,initial.x+initial.w/2)&&close(adjusted.y+adjusted.h/2,initial.y+initial.h/2),'release commits exactly the displayed shape, with one undo');
+   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted===shown&&adjusted.width===initial.width&&!adjusted.fill&&same(ends(adjusted)[0],ends(initial)[0]),'release commits exactly the displayed shape, with one undo');
    check(events.length===1&&close(events[0][0],pt(167,236)[0])&&close(events[0][1],pt(167,236)[1])&&close(f.hover.point[0],167)&&close(f.hover.point[1],236),'release retains the actual cursor event coordinates and fresh canvas cursor');
    check(stagePosition.every((value,i)=>value===[f.stage.scrollLeft,f.stage.scrollTop,f.zoom][i]),'release does not shift the stage or zoom');
    send('pointerdown',77,44,237);send('pointermove',77,147,237);
@@ -549,22 +561,22 @@ const source=`
      f.zoom=z;f.drawPages();await tick();
      sendMouse('pointerdown',850,50,420);sendMouse('pointermove',850,150,420);
      await wait(()=>f.gesture?.holdMarker,'dedicated Auto Shape also captures held mouse preview');
-     const first=f.gesture.snapped,cx=first.x+first.w/2,cy=first.y+first.h/2;
-     const dx=f.gesture.holdMarker[0]-cx,dy=f.gesture.holdMarker[1]-cy;
-     sendMouse('pointermove',850,cx-dy,cy+dx);await tick();
+     const first=f.gesture.snapped,[[ax,ay],b]=ends(first),l=Math.hypot(b[0]-ax,b[1]-ay);
+     sendMouse('pointermove',850,ax,ay+l);await tick();
      const rotated=f.gesture.snapped,track=f.surfaces[0];
-     check(rotated.shape==='line'&&close(rotated.rotation,90,1)&&close(rotated.x+rotated.w/2,cx),'fixed-center dedicated rotation at two page zooms: '+JSON.stringify({z,cx,cy,dx,dy,rotated}));
+     check(rotated.shape==='line'&&close(lineAngle(rotated),90,1)&&same(ends(rotated)[0],[ax,ay])&&same(ends(rotated)[1],[ax,ay+l]),'fixed-end dedicated line rotation at two page zooms: '+JSON.stringify({z,ax,ay,l,rotated}));
      const pixels=(ctx,x,y)=>ctx.getImageData(Math.round(x),Math.round(y),1,1).data[3];
      const r=track.ui.width/fp.width;
      // The visual frame must show ink on the rotated shaft well away from the cursor.
-     check(pixels(track.ui.getContext('2d'),cx*r,(cy-25)*r)>0,'actual preview canvas shows the rotated shaft pixels');
+     check(pixels(track.ui.getContext('2d'),ax*r,(ay+25)*r)>0,'actual preview canvas shows the rotated shaft pixels');
      sendMouse('pointerup',850,105,467);
-     check(pixels(track.ui.getContext('2d'),cx*r,(cy-25)*r)>0,'release retains shaft pixels until the persisted vector is painted');
+     check(pixels(track.ui.getContext('2d'),ax*r,(ay+25)*r)>0,'release retains shaft pixels until the persisted vector is painted');
      await tick();
      check(fp.items.at(-1)===rotated&&close(f.hover.point[0],105)&&close(f.hover.point[1],467)&&f.zoom===z,'mouse release preserves visible preview, cursor and page scale');
      const node=track.vectorInk.el.lastElementChild;
-     const svgAngle=Number(node?.getAttribute('transform')?.match(/rotate[(]([-0-9.]+)/)?.[1]);
-     check(close(svgAngle,rotated.rotation,.001)&&!!node?.querySelector('path')&&track.vectorInk.el.getAttribute('viewBox')==='0 0 500 640','retained vector angle matches painted preview in the same page projection');
+     const path=node?.querySelector('path');
+          const startDraw=path?.getPointAtLength(0),endDraw=path?.getPointAtLength(path.getTotalLength());
+     check(!!startDraw&&!!endDraw&&close(endDraw.x,startDraw.x,.15)&&close(endDraw.y-startDraw.y,l,.15)&&track.vectorInk.el.getAttribute('viewBox')==='0 0 500 640','retained vector shaft matches painted preview in the same page projection');
    }
    f.zoom=1;f.drawPages();await tick();
    f.contextEl.querySelector('[aria-label="图形设置"]').click();await tick();
@@ -596,9 +608,9 @@ const source=`
    check(!!nextWritingArea(area,fp.width,fp.height,lines,area.x+(rx-viewport.left)*area.w/viewport.width,area.y+(ry-viewport.top)*area.h/viewport.height,f.writingZoom.lineY),'fixture really is in the auto-follow zone for ordinary ink');
    pointer(holdLens,'pointermove',83,rx,ry);await tick();
    const lensShown=f.gesture.snapped;
-   check(lensShown.rotation>0&&lensShown.w>lensInitial.w,'the lens previews rotation and scaling before release');
+   check(lineAngle(lensShown)>0&&lensShown.w>lensInitial.w&&same(ends(lensShown)[0],ends(lensInitial)[0]),'the lens previews rotation and scaling before release');
    pointer(holdLens,'pointerup',83,rx,ry,0);await tick();
-   check(fp.items.at(-1)===lensShown&&close(fp.items.at(-1).x+fp.items.at(-1).w/2,lensInitial.x+lensInitial.w/2)&&guideMarker.classList.contains('pb-zoom-hidden'),'lens commits the displayed frame once and clears handle');
+   check(fp.items.at(-1)===lensShown&&same(ends(fp.items.at(-1))[0],ends(lensInitial)[0])&&guideMarker.classList.contains('pb-zoom-hidden'),'lens commits the displayed frame once and clears handle');
    check(holdVector.getAttribute('viewBox')===lensBox,'held shape ending in the follow zone does not pan or reset the lens');
    const lensCount=fp.items.length,undoCount=f.undoStack.length;
    pointer(holdLens,'pointerdown',87,lx,ly);pointer(holdLens,'pointermove',87,lx+120,ly);
@@ -631,7 +643,7 @@ const source=`
    catch(error){throw Error(String(error)+' '+JSON.stringify({realEvents,x,y,active:f.gesture&&{tool:f.gesture.tool,points:f.gesture.points},auto:f.automaticShape,tool:f.tool,quick:f.quickMode,connector:f.connectorMode,tracked:f.page.id,native:nativeSurface.page.id}));}
    check(nativeSurface.ui.hasPointerCapture(f.gesture.pointer),'browser actually captured mouse during hold');
    await mouse('mouseDragged',x+135,y+56);await tick();
-   const nativeHeld=f.gesture.heldShown;check(nativeHeld?.rotation>26,'trusted mouse rotates captured draw-and-hold preview');
+   const nativeHeld=f.gesture.heldShown;check(nativeHeld&&lineAngle(nativeHeld)>21&&same(ends(nativeHeld)[0],f.gesture.start.slice(0,2)),'trusted mouse turns the captured line around the fixed start');
    await mouse('mouseReleased',x+135,y+56);await tick();
    check(nativePage.items.length===nativeCount+1&&nativePage.items.at(-1)===nativeHeld,'trusted mouse keeps the exact preview');
    check(realEvents.some(e=>e[0]==='pointerup'&&e[1]&&e[2]===x+135&&e[3]===y+56)&&realEvents.some(e=>e[0]==='lostpointercapture'&&e[1])&&!document.pointerLockElement,'native pointer release is unchanged and capture ends without pointer lock');

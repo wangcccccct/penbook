@@ -2213,7 +2213,7 @@ export class PenbookView extends FileView {
       this.applyScratchAction(page,action,ink);this.changed();this.drawSidebar();this.repaint();this.updateSelectionBar();
     });
   }
-  private autoShape(g:Gesture){const o=recognizeShape(g.points,this.color,this.width,g.tool==='pen'?{allowed:BASIC_PEN_SHAPES,minDiagonal:20/(g.zoomInput?.zoom??this.zoom)}:undefined);if(!o)return null;setShapeFill(o,g.tool==='shape'?this.shapeDraftFill():{mode:'none'});o.strokeStyle=this.ink.style;o.opacity=this.pen==='highlighter'?.3:1;if(this.pen==='highlighter')o.pen='highlighter';if(this.ink.alignShapes){for(const existing of g.surface.page.items.filter(o=>o.kind==='shape')){for(const x of[existing.x,existing.x+existing.w])if(Math.abs(o.x-x)<6/this.zoom)o.x=x;for(const y of[existing.y,existing.y+existing.h])if(Math.abs(o.y-y)<6/this.zoom)o.y=y;}}return o;}
+  private autoShape(g:Gesture,holding=false){const o=recognizeShape(g.points,this.color,this.width,g.tool==='pen'?{allowed:BASIC_PEN_SHAPES,minDiagonal:20/(g.zoomInput?.zoom??this.zoom)}:undefined);if(!o)return null;setShapeFill(o,g.tool==='shape'?this.shapeDraftFill():{mode:'none'});o.strokeStyle=this.ink.style;o.opacity=this.pen==='highlighter'?.3:1;if(this.pen==='highlighter')o.pen='highlighter';if(this.ink.alignShapes&&!(holding&&o.shape==='line')){for(const existing of g.surface.page.items.filter(o=>o.kind==='shape')){for(const x of[existing.x,existing.x+existing.w])if(Math.abs(o.x-x)<6/this.zoom)o.x=x;for(const y of[existing.y,existing.y+existing.h])if(Math.abs(o.y-y)<6/this.zoom)o.y=y;}}return o;}
   private adjustHeldShape(g:Gesture,pt:Point){
     if(!g.holdShape)return;
     const result=moveHeldShape(g.holdShape,pt);if(!result)return;
@@ -2232,7 +2232,7 @@ export class PenbookView extends FileView {
           if(tentative&&this.scratchAction(g,tentative,this.inkStroke(g.points)))return;
         }else if(detectScratch(g.points,g.scratch.zoom,eventTime-g.scratch.started))return;
       }
-      const candidate=this.autoShape(g);if(!candidate)return;
+      const candidate=this.autoShape(g,true);if(!candidate)return;
       g.holdShape=startHeldShape(candidate,g.last,g.zoomInput?.zoom??this.zoom);
       if(!g.holdShape)return;
       this.adjustHeldShape(g,g.last);
