@@ -1,3 +1,5 @@
+import { detectScratch } from './scratch-gesture';
+import { scratchBaseline, scratchTargetIds } from './scratch-target';
 import {normalizedNib,type Nib} from './ink-nibs';
 import {draftFromInkPreset,editInkPresets,quickInkPresets,INK_PRESET_LIMIT,type InkDraft,type InkPreset,type InkPresetEdit} from './ink-presets';
 import {defaultLassoFilters,editableSelection,lassoKinds,lassoModeOf,lassoSelectAll,lassoSelection,rectangularPath,type LassoMode} from './lasso-options';
@@ -40,7 +42,7 @@ const AUTO_SHAPE_MOVE_THRESHOLD=8;
 type Tool='pen'|'eraser'|'lasso'|'shape'|'text'|'sticky'|'link'|'table'|'hand'|'laser'|'tape';
 interface Surface {page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;vectorInk:VectorInk;highlightPreview?:HTMLCanvasElement;blendBackdrop?:Promise<HTMLCanvasElement>;blendPixels?:HTMLCanvasElement;usesInkBackdrop?:boolean;w:number;h:number;ui:HTMLCanvasElement;text:HTMLElement;epoch:number;visible?:boolean;backgroundReady?:boolean;controller?:AbortController;paintVersion?:number;images?:Map<string,HTMLImageElement>;}
 interface SelectionFrame {cx:number;cy:number;w:number;h:number;angle:number;}
-interface Gesture { lassoPath?:'free'|'rectangle';lassoMoved?:boolean;ruler?:RulerLatch; snap?:{source:ReturnType<typeof movingEdges>;targets:ReturnType<typeof targetEdges>;grid:number};zoomInput?:ZoomInput;pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
+interface Gesture { scratch?:{book:Notebook;started:number;released?:number;zoom:number;before:ReadonlyMap<string,Item>}; lassoPath?:'free'|'rectangle';lassoMoved?:boolean;ruler?:RulerLatch; snap?:{source:ReturnType<typeof movingEdges>;targets:ReturnType<typeof targetEdges>;grid:number};zoomInput?:ZoomInput;pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
 
 export class PenbookView extends FileView {
   private writingZoom?:WritingZoom;
@@ -984,8 +986,12 @@ export class PenbookView extends FileView {
     const ruler=guide?latchRuler(pt,guide,input?.zoom??this.zoom,radius):undefined;
     if(ruler)pt=projectRulerStroke(pt,ruler);
     const before=['hand','laser','sticky'].includes(tool)||tool==='lasso'&&!selectionHit?undefined:this.snapshot();
+    const scratch=this.plugin.settings.scratchErase===true&&e.pointerType==='pen'&&tool==='pen'&&!ruler
+      &&this.pen!=='highlighter'&&this.ink.nib!=='flat'&&!this.ink.straight&&(this.ink.style??'solid')==='solid'
+      ?{book:this.book,started:e.timeStamp,zoom:input?.zoom??this.zoom,before:scratchBaseline(s.page.items)}
+      :undefined;
     const lassoPath=tool==='lasso'&&!selectionHit?(this.lassoMode==='rectangle'?'rectangle':'free'):undefined;
-    this.gesture={lassoPath,ruler,zoomInput:input,pointer:e.pointerId,surface:s,tool,points:[pt],start:pt,last:pt,lastMoved:performance.now(),before,eraseSession:tool==='eraser'?uid():undefined,erasedStrokes:tool==='eraser'?new Set():undefined,eraseOutlines:tool==='eraser'?new Map():undefined};
+    this.gesture={scratch,lassoPath,ruler,zoomInput:input,pointer:e.pointerId,surface:s,tool,points:[pt],start:pt,last:pt,lastMoved:performance.now(),before,eraseSession:tool==='eraser'?uid():undefined,erasedStrokes:tool==='eraser'?new Set():undefined,eraseOutlines:tool==='eraser'?new Map():undefined};
     if(tool==='lasso'){
       if(frame&&selectionHit){this.gesture.mode=selectionHit;this.gesture.frame=frame;const moving=movableUnits(this.page.items,this.selection).flatMap(u=>u.items);
         this.gesture.original=clone(moving);
@@ -1047,7 +1053,11 @@ export class PenbookView extends FileView {
       if(g.lassoPath){if(Math.hypot(end[0]-g.start[0],end[1]-g.start[1])*this.zoom>=3)g.lassoMoved=true;
         if(g.lassoPath==='rectangle')g.points=rectangularPath(g.start,end,true);
         else if(g.lassoMoved)g.points.push(end);}
-      if(g.tool==='pen')appendRelease(g.points,end,e.pressure);void this.run(()=>this.finishGesture(true));}
+      if(g.tool==='pen'){
+        appendRelease(g.points,end,e.pressure);
+        if(g.scratch&&e.pointerType==='pen')g.scratch.released=e.timeStamp;
+      }
+      void this.run(()=>this.finishGesture(true));}
   }
   private pointerCancel(e:PointerEvent){this.touches.delete(e.pointerId);this.pinch=undefined;if(this.gesture?.pointer===e.pointerId)void this.run(()=>this.finishGesture(false));}
   private finishGesture(commit:boolean):void|Promise<void>{
@@ -1056,9 +1066,22 @@ export class PenbookView extends FileView {
     if(current?.tool==='eraser'&&!commit)this.backgroundEraser.stop();
     if(this.shapeTimer!==undefined)this.contentEl.win.clearTimeout(this.shapeTimer);this.shapeTimer=undefined;const g=this.gesture;if(!g)return;this.gesture=undefined;if(g.zoomInput)this.writingZoom?.preview();
     if(g.tool==='laser'){if(this.laserTrail){if(commit){this.laserTrail.releasedAt=performance.now();this.animateLaser();}else this.laserTrail=undefined;}this.paintUI(g.surface);return;}
-    if(!commit){if(!g.before||g.zoomInput&&g.tool==='pen'){this.paintUI(g.surface);return;}Object.assign(this.book,clone(g.before));this.index=Math.min(this.index,this.book.pages.length-1);this.selection.clear();if(this.valid&&this.root)this.render();return;}
+    if(!commit){if(!g.before||g.tool==='pen'){this.paintUI(g.surface);return;}Object.assign(this.book,clone(g.before));this.index=Math.min(this.index,this.book.pages.length-1);this.selection.clear();if(this.valid&&this.root)this.render();return;}
     let edited=false;
-    if(g.tool==='pen'){if(this.ink.straight&&!g.ruler){const first=g.points[0],last=g.points.at(-1)!;g.points=[first,[last[0],this.pen==='highlighter'?first[1]:last[1],last[2]]];}g.surface.page.items.push(g.snapped??this.inkStroke(g.points));edited=true;}
+    if(g.tool==='pen'){
+      const draft=g.scratch,origin=g.surface.page,release=draft?.released;
+      if(this.ink.straight&&!g.ruler){const first=g.points[0],last=g.points.at(-1)!;g.points=[first,[last[0],this.pen==='highlighter'?first[1]:last[1],last[2]]];}
+      const canDelete=draft&&release!==undefined&&this.plugin.settings.scratchErase===true&&draft.book===this.book&&origin===this.page&&!origin.locked
+        &&!g.ruler&&this.pen!=='highlighter'&&this.ink.nib!=='flat'&&!this.ink.straight&&(this.ink.style??'solid')==='solid';
+      const recognized=canDelete&&detectScratch(g.points,draft.zoom,release-draft.started);
+      // A scratch candidate that doesn't erase is plain ink; never turn a
+      // deliberate scratch into an auto-shape. A previewed shape cannot erase.
+      const ink=recognized?this.inkStroke(g.points):g.snapped??this.inkStroke(g.points);
+      const targets=recognized&&!g.snapped?scratchTargetIds(ink,origin.items,draft.before,o=>this.renderer.strokeOutline(o)):undefined;
+      if(targets?.size){origin.items=origin.items.filter(o=>!targets.has(o.id));for(const id of targets)this.selection.delete(id);}
+      else origin.items.push(ink);
+      edited=true;
+    }
     else if(g.tool==='tape'&&g.points.some(p=>Math.hypot(p[0]-g.start[0],p[1]-g.start[1])>3/this.zoom)){g.surface.page.items.push(this.makeTape(g));edited=true;}
     else if(g.tool==='sticky'){this.hover=undefined;this.paintUI(g.surface);void this.run(()=>this.insertObject('sticky',g.last));return;}
     else if(g.tool==='shape'&&g.points.length>1&&this.automaticShape){g.surface.page.items.push(g.snapped??this.autoShape(g)??this.inkStroke(g.points));edited=true;}

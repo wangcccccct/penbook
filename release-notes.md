@@ -1,7 +1,7 @@
-# Penbook 0.3.11
+# Penbook 0.3.12
 
-- Choose a round or flat highlighter and use the separate gel pen. Their settings are independent, and favorites can store your choice.
-- The flat highlighter and gel pen use solid lines. Switching to them does not replace the round highlighter's or ballpoint's saved dashed and dotted styles.
-- Earlier handwriting stays unchanged. Colors, overlap, pressure behavior and the new solid nib outlines are tested through vector, PNG and editable PDF export.
+- Enable Scratch to erase in Penbook settings. With a solid writing pen selected, quickly scribble back and forth over old ink with a stylus. Penbook erases the solid handwritten strokes the scribble actually overlaps when you lift the pen.
+- It is off by default. A scribble with no eligible ink hit stays as ordinary handwriting; uncertain gestures also stay as ink. Locked or grouped objects, non-ink elements and imported PDF annotations are left alone. One undo restores the erased strokes.
+- Runs entirely offline. There is no new model, permission, notebook conversion, or file format change.
 
 Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.

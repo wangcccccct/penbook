@@ -31,13 +31,22 @@ function standardMask(o:Item,center:Pair,r:number,half:number):MultiPolygon{
 }
 /** Cheap local-space rejection before building outlines or running polygon clipping. */
 export function eraserMayTouch(o:Item,point:Point,radius:number){const[x,y]=localPoint(o,point[0],point[1]),rx=radius*o.bw/Math.max(.001,o.w),ry=radius*o.bh/Math.max(.001,o.h);return x>=-rx&&y>=-ry&&x<=o.bw+rx&&y<=o.bh+ry;}
+function geometryFor(o:Item,outline:number[][]){
+  let cached=geometry.get(o);
+  if(!cached||cached.outline!==outline||cached.frozen!==o.frozenInk){const ink:MultiPolygon=o.frozenInk?frozenGeometry(o.frozenInk):union([outline.map(p=>[p[0],p[1]] as Pair)]);cached={outline,ink,visible:o.eraseMasks?.length?difference(ink,o.eraseMasks):ink,masks:o.eraseMasks,frozen:o.frozenInk};geometry.set(o,cached);}
+  else if(cached.masks!==o.eraseMasks){cached.visible=o.eraseMasks?.length?difference(cached.ink,o.eraseMasks):cached.ink;cached.masks=o.eraseMasks;}
+  return cached;
+}
+export function visibleStrokeGeometry(o:Item,outline:number[][]):MultiPolygon{
+  if(outline.length<3)return [];
+  return geometryFor(o,outline).visible;
+}
+
 /** Freeze the original stroke and remove polygons, never recompute a fragment's tips. */
 export function eraseStroke(o:Item,point:Point,radius:number,standard:boolean,whole:boolean,outline:number[][]):boolean{
   try{
   if(outline.length<3)return false;
-  let cached=geometry.get(o);
-  if(!cached||cached.outline!==outline||cached.frozen!==o.frozenInk){const ink:MultiPolygon=o.frozenInk?frozenGeometry(o.frozenInk):union([outline.map(p=>[p[0],p[1]] as Pair)]);cached={outline,ink,visible:o.eraseMasks?.length?difference(ink,o.eraseMasks):ink,masks:o.eraseMasks,frozen:o.frozenInk};geometry.set(o,cached);}
-  else if(cached.masks!==o.eraseMasks){cached.visible=o.eraseMasks?.length?difference(cached.ink,o.eraseMasks):cached.ink;cached.masks=o.eraseMasks;}
+  const cached=geometryFor(o,outline);
   const {visible}=cached;
   const disk:Pair[]=Array.from({length:48},(_,i)=>localPoint(o,point[0]+radius*Math.cos(i*Math.PI/24),point[1]+radius*Math.sin(i*Math.PI/24)));
   if(!intersection(visible,[[disk]]).length)return false;

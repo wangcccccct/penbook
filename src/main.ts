@@ -22,9 +22,9 @@ export interface Preferences {
   penFavorites:InkPreset[]; inkNibProfiles:Partial<Record<'flat'|'gel',InkProfile>>;
   lassoMode:LassoMode; lassoFilters:LassoFilters;
   writingLines?:WritingLineSettings;
-  penEnabled:boolean; scrollDirection:'vertical'|'horizontal'; showResolved:boolean;
+  penEnabled:boolean;scratchErase:boolean; scrollDirection:'vertical'|'horizontal'; showResolved:boolean;
 }
-export const DEFAULTS:Preferences={folder:'手写笔记',paper:'ruled',penColor:'#000000',penWidth:3,pressure:1,fingerInk:false,leftHanded:false,toolbarBottom:false,language:'zh',exportScale:1.5,eraser:'stroke',customColors:[],presetColors:PRESET_COLORS,colorHistory:[],inkProfiles:{},eraserPrecision:'standard',eraserOnly:'all',eraserAutoPrevious:false,penFavorites:[],inkNibProfiles:{},lassoMode:'free',lassoFilters:defaultLassoFilters,penEnabled:true,scrollDirection:'vertical',showResolved:false};
+export const DEFAULTS:Preferences={folder:'手写笔记',paper:'ruled',penColor:'#000000',penWidth:3,pressure:1,fingerInk:false,leftHanded:false,toolbarBottom:false,language:'zh',exportScale:1.5,eraser:'stroke',customColors:[],presetColors:PRESET_COLORS,colorHistory:[],inkProfiles:{},eraserPrecision:'standard',eraserOnly:'all',eraserAutoPrevious:false,penFavorites:[],inkNibProfiles:{},lassoMode:'free',lassoFilters:defaultLassoFilters,penEnabled:true,scratchErase:false,scrollDirection:'vertical',showResolved:false};
 
 export default class PenbookPlugin extends Plugin {
   settings:Preferences={...DEFAULTS};
@@ -34,6 +34,7 @@ export default class PenbookPlugin extends Plugin {
     registerIcons();
     const saved:unknown=await this.loadData();
     this.settings={...DEFAULTS,...(saved&&typeof saved==='object'?saved as Partial<Preferences>:{})};
+    this.settings.scratchErase=this.settings.scratchErase===true;
     this.settings.presetColors=[...new Set([...this.settings.presetColors,...this.settings.customColors])];this.settings.inkProfiles={...this.settings.inkProfiles};this.settings.colorHistory=[...this.settings.colorHistory];
     this.settings.lassoMode=lassoModeOf(this.settings.lassoMode);this.settings.lassoFilters=lassoFiltersOf(this.settings.lassoFilters);
     this.settings.writingLines=normalizeWritingLines(this.settings.writingLines);
@@ -189,6 +190,7 @@ class PenbookSettings extends PluginSettingTab {
         {name:'默认墨水颜色',render:row=>void row.addColorPicker(c=>c.setValue(prefs.penColor).onChange(v=>save('penColor',v)))},
         {name:'默认笔宽',render:row=>void row.addSlider(c=>c.setLimits(1,20,1).setValue(prefs.penWidth).onChange(v=>save('penWidth',v)))},
         {name:'压感响应',desc:'小于 1 时轻触更粗，大于 1 时需要更大压力。',render:row=>void row.addSlider(c=>c.setLimits(.3,2,.1).setValue(prefs.pressure).onChange(v=>save('pressure',v)))},
+        {name:'涂划擦除',desc:'用触控笔快速来回涂划，抬笔时仅擦除盖住的旧笔迹；不确定时仍保留为笔迹。',render:row=>void row.addToggle(t=>t.setValue(prefs.scratchErase).onChange(v=>save('scratchErase',v)))},
         {name:'允许手指书写',desc:'关闭时手指只负责平移和双指缩放，S Pen 与鼠标负责书写。',render:row=>void row.addToggle(t=>t.setValue(prefs.fingerInk).onChange(v=>save('fingerInk',v)))},
         {name:'左手布局',desc:'将页面导航放在右侧。',render:row=>void row.addToggle(t=>t.setValue(prefs.leftHanded).onChange(v=>save('leftHanded',v)))},
         {name:'工具栏放在底部',desc:'适合平板横屏书写。',render:row=>void row.addToggle(t=>t.setValue(prefs.toolbarBottom).onChange(v=>save('toolbarBottom',v)))},

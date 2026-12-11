@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.12
+
+- Add opt-in scratch-to-erase using a stylus, with exact visible ink hits and one-step undo.
+- Keep normal ink and unrecognized or unpainted gestures unchanged; preserve protected and non-ink objects.
+
 ## 0.3.11
 
 - Add separate round and flat highlighter nibs and a gel pen, with independent brush settings.
