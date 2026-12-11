@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.42
+
+- On macOS, a trackpad pinch now uses Chromium's full gesture scale even when Obsidian is zoomed. It changes the notebook zoom without applying a second zoom to the host.
+- Keep continuous page gaps steady through pinch previews and commit tiny zoom changes without snapping back.
+
 ## 0.3.41
 
 - Opening the ruler centers it in the visible writing area, including the writing zoom panel, without changing the current page or scroll position.

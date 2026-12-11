@@ -1,6 +1,6 @@
 import {clientClip,clipRect,viewportRect,visibleSheet} from './ruler-viewport';
 import {anchorAt,isExplicitReadingOpen,readingEpoch,readingPosition,readingPositionsEnabled,rememberReadingPosition,resolveReadingPage,scrollOffset,type ReadingAnchor,type ReadingPen} from './reading-position';
-import {distance,limitZoom,midpoint,paperPoint,previewOffset,wheelZoom,zoomAnchor,type ClientPoint,type ZoomAnchor} from './viewport-zoom';
+import {desktopPageZoom,distance,limitZoom,midpoint,pageGapCompensation,paperPoint,previewOffset,touchpadZoom,wheelZoom,zoomAnchor,type ClientPoint,type ZoomAnchor} from './viewport-zoom';
 import {errorText,t} from './i18n';
 import {canLabelShape,reflectedLabelFrame,sanitizeShapeLabel,shapeLabelFrame,shapeLabelText,SHAPE_LABEL_LIMIT,type ShapeLabelFrame} from './shape-label';
 import {PhotoPerspectiveDialog} from './photo-perspective-dialog';
@@ -83,7 +83,7 @@ export const VIEW_TYPE='penbook-view';
 const AUTO_SHAPE_MOVE_THRESHOLD=8;
 const ZOOM_ACTIONS=new Set<ShortcutAction>(['zoom-in','zoom-out','zoom-reset','fit']);
 type Tool='pen'|'eraser'|'lasso'|'shape'|'text'|'sticky'|'link'|'table'|'hand'|'laser'|'tape';
-interface PageShell {page:Page;sheet:HTMLElement;attach:()=>Surface;surface?:Surface}
+interface PageShell {page:Page;sheet:HTMLElement;index:number;attach:()=>Surface;surface?:Surface}
 interface Surface {refresh?:()=>void;textZoom?:number;page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;vectorInk:VectorInk;highlightPreview?:HTMLCanvasElement;blendBackdrop?:Promise<HTMLCanvasElement>;blendPixels?:HTMLCanvasElement;usesInkBackdrop?:boolean;w:number;h:number;ui:HTMLCanvasElement;text:HTMLElement;epoch:number;visible?:boolean;backgroundReady?:boolean;controller?:AbortController;paintVersion?:number;images?:Map<string,HTMLImageElement>;}
 interface SelectionFrame {cx:number;cy:number;w:number;h:number;angle:number;axes:boolean;}
 type ScratchRoute={id:string;classify?:ExternalScratchClassifier};
@@ -105,7 +105,7 @@ export class PenbookView extends FileView {
   private pageShells:PageShell[]=[];
   private activeShell?:PageShell;
   private shellMap=new Map<Page,PageShell>();
-  private zoomDrag?:{zoom:number;anchor:ZoomAnchor;source:'wheel'|'pinch';origin:ClientPoint;start:ClientPoint};
+  private zoomDrag?:{zoom:number;anchor:ZoomAnchor;source:'wheel'|'pinch';origin:ClientPoint;start:ClientPoint;hostFactor?:number;gap:number;gapAxis:'x'|'y';gapSheets:{sheet:HTMLElement;offset:number}[]};
   private zoomFrame?:number;
   private zoomSettle?:number;
   renderEpoch=0;thumbEpoch=0;closed=false;sidebarQuery='';penButtons=new Map<Tool,HTMLButtonElement>();resizeObserver?:ResizeObserver;
@@ -861,27 +861,42 @@ export class PenbookView extends FileView {
   private viewportWheel(e:WheelEvent){
     if(!e.ctrlKey&&!e.metaKey)return;
     e.preventDefault();
-    if(this.pageZoomLocked||this.gesture||this.touches.size||!Number.isFinite(e.deltaY)||e.deltaY===0)return;
+    if(!e.cancelable&&!this.zoomDrag||this.pageZoomLocked||this.gesture||this.touches.size||!Number.isFinite(e.deltaY)||e.deltaY===0)return;
     const point={x:e.clientX,y:e.clientY},anchor=this.zoomDrag?.anchor??this.anchorAt(point);
     if(!anchor)return;
-    this.previewViewportZoom(wheelZoom(this.zoomDrag?.zoom??this.zoom,e.deltaY,e.deltaMode,this.stage.clientHeight),anchor,'wheel');
+    const current=this.zoomDrag?.zoom??this.zoom;
+    const precise=Platform.isMacOS&&e.ctrlKey&&!e.metaKey&&e.deltaMode===0;
+    const hostFactor=precise?(this.zoomDrag?.hostFactor??desktopPageZoom(this.contentEl.win)):undefined;
+    this.previewViewportZoom(hostFactor===undefined?wheelZoom(current,e.deltaY,e.deltaMode,this.stage.clientHeight):
+      touchpadZoom(current,e.deltaY,hostFactor),anchor,'wheel',hostFactor);
   }
-  private previewViewportZoom(zoom:number,anchor:ZoomAnchor,source:'wheel'|'pinch'){
+  private previewViewportZoom(zoom:number,anchor:ZoomAnchor,source:'wheel'|'pinch',hostFactor?:number){
     const win=this.contentEl.win;
     if(!this.zoomDrag){
       this.inlineEditor?.finish(true,true);
-      this.zoomDrag={zoom,anchor,source,origin:previewOffset(anchor,this.pagesEl.getBoundingClientRect()),start:{...anchor.target}};
+      const horizontal=this.layout==='spread'||this.layout==='continuous'&&this.plugin.settings.scrollDirection==='horizontal';
+      const style=win.getComputedStyle(this.pagesEl),gap=parseFloat(horizontal?style.columnGap:style.rowGap)||0;
+      const base=this.pageShells.findIndex(shell=>shell.sheet===anchor.sheet);
+      const nearby=base<0?[]:this.pageShells.slice(Math.max(0,base-6),base+7);
+      const candidates=new Set(nearby);
+      for(const surface of this.surfaces){const shell=this.shellMap.get(surface.page);if(surface.visible&&shell)candidates.add(shell);}
+      const gapSheets=base<0||!gap?[]:[...candidates].filter(shell=>shell.index!==base).map(shell=>({sheet:shell.sheet,offset:shell.index-base}));
+      for(const item of gapSheets)item.sheet.addClass('pb-zoom-gap-corrected');
+      this.zoomDrag={zoom,anchor,source,hostFactor,gap,gapAxis:horizontal?'x':'y',gapSheets,origin:previewOffset(anchor,this.pagesEl.getBoundingClientRect()),start:{...anchor.target}};
     }
     this.zoomDrag.zoom=zoom;
     if(this.zoomFrame===undefined)this.zoomFrame=win.requestAnimationFrame(()=>{
       this.zoomFrame=undefined;const drag=this.zoomDrag;
       if(!drag||!this.pagesEl.isConnected)return;
-      const {anchor,origin,start}=drag;
+      const {anchor,origin,start}=drag,ratio=drag.zoom/this.zoom;
       this.pagesEl.addClass('pb-zoom-preview');
+      // Keep the fixed inter-page gap identical in preview and layout. Only
+      // nearby sheets and already mounted surfaces change; no frame-time layout reads.
+      for(const item of drag.gapSheets)item.sheet.setCssProps({['--pb-preview-gap-'+drag.gapAxis]:pageGapCompensation(item.offset,drag.gap,ratio)+'px'});
       // Cached origin geometry; no synchronous layout reads in pointer-move frames.
       this.pagesEl.setCssProps({'--pb-preview-x':(origin.x+anchor.target.x-start.x)+'px',
         '--pb-preview-y':(origin.y+anchor.target.y-start.y)+'px',
-        '--pb-preview-origin-x':anchor.origin.x+'px','--pb-preview-origin-y':anchor.origin.y+'px','--pb-preview-zoom':String(drag.zoom/this.zoom)});
+        '--pb-preview-origin-x':anchor.origin.x+'px','--pb-preview-origin-y':anchor.origin.y+'px','--pb-preview-zoom':String(ratio)});
     });
     if(this.zoomSettle!==undefined)win.clearTimeout(this.zoomSettle);
     if(source==='wheel')this.zoomSettle=win.setTimeout(()=>this.finishViewportZoom(),140);
@@ -892,10 +907,11 @@ export class PenbookView extends FileView {
     if(this.zoomSettle!==undefined)win.clearTimeout(this.zoomSettle);
     this.zoomDrag=undefined;this.zoomFrame=undefined;this.zoomSettle=undefined;
     this.pagesEl?.removeClass('pb-zoom-preview');
+    if(drag)for(const item of drag.gapSheets){item.sheet.removeClass('pb-zoom-gap-corrected');item.sheet.style.removeProperty('--pb-preview-gap-'+drag.gapAxis);}
     if(commit&&drag&&this.pagesEl?.isConnected)this.commitViewportZoom(drag.zoom,drag.anchor);
   }
   private commitViewportZoom(value:number,anchor:ZoomAnchor){
-    if(Math.abs(value-this.zoom)<.001&&!this.pinch)return;
+    if(value===this.zoom&&!this.pinch)return;
     this.inlineEditor?.finish(true,true);
     this.zoom=value;this.pagesEl.setCssProps({'--pb-page-zoom':String(value)});
     const now=paperPoint(anchor);
@@ -927,7 +943,7 @@ export class PenbookView extends FileView {
     for(const p of pages){
       const sheet=this.pagesEl.createDiv('pb-sheet');sheet.toggleClass('is-active',p===activePage);
       sheet.setCssProps({'--pb-page-width':p.width+'px','--pb-page-height':p.height+'px'});
-      const shell:PageShell={page:p,sheet,attach:()=>{
+      const shell:PageShell={page:p,sheet,index:this.pageShells.length,attach:()=>{
         if(shell.surface){shell.surface.refresh?.();return shell.surface;}
         sheet.toggleClass('is-reading',this.reading||this.tool==='hand');
       const bg=sheet.createEl('canvas',{cls:'pb-bg'}),pdfSvg=pageSvg(p.width,p.height,'pb-vector-bg');

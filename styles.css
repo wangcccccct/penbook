@@ -350,3 +350,4 @@
 .pb-text-layer.pb-text-zoom-stale{width:var(--pb-text-size);height:var(--pb-text-size);transform-origin:0 0;transform:scale(var(--pb-text-zoom))}
 .pb-pages:not(.pb-horizontal):not(.pb-spread){width:max-content;min-width:100%}
 .pb-page-card canvas.pb-thumb-lazy{aspect-ratio:var(--pb-thumb-ratio);object-fit:fill;background:var(--background-primary)}
+.pb-pages.pb-zoom-preview>.pb-sheet.pb-zoom-gap-corrected{transform:translate(var(--pb-preview-gap-x,0px),var(--pb-preview-gap-y,0px))}
