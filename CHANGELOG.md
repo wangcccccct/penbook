@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.32
+
+- Rotate and resize a recognized Auto Shape continuously before releasing the mouse or lifting the pen.
+- Keep the last visible shape and the actual pointer position on release, without automatically advancing the writing zoom view.
+
 ## 0.3.31
 
 - Clarify selection and object toolbar icons, including snapping, stroke width, outline nodes and connector bends. The workflow and toolbar layout are unchanged.

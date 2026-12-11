@@ -45,7 +45,7 @@ interface Callbacks {
   fingerWrites:()=>boolean;
   down:(e:PointerEvent,input:ZoomInput)=>void;
   move:(e:PointerEvent)=>void;
-  up:(e:PointerEvent)=>void;
+  up:(e:PointerEvent)=>boolean|void;
   cancel:(e:PointerEvent)=>void;
   close:()=>void;
   lines?:{initial?:Partial<WritingLineSettings>;save:(value:WritingLineSettings)=>void};
@@ -295,7 +295,8 @@ export class WritingZoom{
   private up=(e:PointerEvent)=>{
     e.stopPropagation();this.fingers.delete(e.pointerId);if(this.captured!==e.pointerId)return;
     const a=this.strokeArea,p=this.source?.page,r=this.strokeViewport,lineY=this.lineY;
-    this.captured=undefined;this.strokeArea=undefined;this.strokeViewport=undefined;this.events.up(e);
+    this.captured=undefined;this.strokeArea=undefined;this.strokeViewport=undefined;const heldShape=this.events.up(e);
+    if(heldShape){this.requestRefresh();return;}
     if(!this.inkGesture||!a||!p||!r||lineY===undefined||e.clientX>r.right+1)return;
     const next=nextWritingArea(a,p.width,p.height,this.lines,a.x+(e.clientX-r.left)*a.w/r.width,a.y+(e.clientY-r.top)*a.h/r.height,lineY);
     if(next){this.cx=next.x;this.cy=next.y;this.lineY=next.lineY;this.draw();}

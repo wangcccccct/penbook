@@ -44,7 +44,7 @@ const stub={name:'obsidian-test',setup:b=>{
 const source=`
  import {PenbookView} from './src/view'; import {DEFAULT_INK,newPage,stroke} from './src/model';
  import {latchRuler,projectRulerStroke,rulerGeometry,RULER_DEPTH} from './src/ruler';
- import {zoomArea,zoomProjection} from './src/writing-zoom'; import {projectPoint} from './src/pen-input';
+ import {nextWritingArea,zoomArea,zoomProjection} from './src/writing-zoom'; import {projectPoint} from './src/pen-input';
  import PenbookPlugin from './src/main';
  const close=(a,b,tol=.01)=>Math.abs(a-b)<=tol,check=(ok,msg)=>{if(!ok)throw Error(msg);};
  const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
@@ -62,6 +62,7 @@ const source=`
  });
  // Synthetic pointer events do not establish a trusted pointer in Chromium.
  // Only capture is replaced; all Penbook handlers, mapping and commits are real.
+ const capturePointer=HTMLElement.prototype.setPointerCapture;
  HTMLElement.prototype.setPointerCapture=function(){};
  const pointer=(el,type,id,x,y,pressure=.5,kind='pen')=>{
   const e=new PointerEvent(type,{pointerId:id,clientX:x,clientY:y,button:0,buttons:type==='pointerup'?0:1,pointerType:kind,bubbles:true,cancelable:true,pressure});
@@ -366,9 +367,16 @@ const source=`
    const beforeDrag=f.gesture.points.length,initial=f.gesture.snapped;
    send('pointermove',76,151,221);await tick();
    check(f.gesture.snapped.shape==='line'&&f.gesture.points.length===beforeDrag&&f.gesture.snapped.w>initial.w&&close(f.gesture.snapped.w/f.gesture.snapped.h,initial.w/initial.h),'active drag scales a line without sampling ink or scratch');
+   const shown=f.gesture.snapped,stagePosition=[f.stage.scrollLeft,f.stage.scrollTop,f.zoom],captureNode=f.surfaces[0].ui;
+   check(shown.rotation>12&&shown.rotation<50,'tangential pen movement visibly rotates the recognized line before release');
+   check(close(f.gesture.holdMarker[0],151)&&close(f.gesture.holdMarker[1],221),'the on-canvas pointer follows the event rather than jumping to a geometric handle');
+   const events=[];captureNode.addEventListener('pointerup',e=>events.push([e.clientX,e.clientY]),{once:true});
+   send('pointermove',76,156,231); // This move has not painted yet.
    send('pointerup',76,167,236);await tick();
    const adjusted=fp.items.at(-1);
-   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted.shape==='line'&&!adjusted.fill&&adjusted.w>initial.w&&close(adjusted.x+adjusted.w/2,initial.x+initial.w/2)&&close(adjusted.y+adjusted.h/2,initial.y+initial.h/2),'up-only final displacement, ink outline, one undo');
+   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted===shown&&!adjusted.fill&&close(adjusted.x+adjusted.w/2,initial.x+initial.w/2)&&close(adjusted.y+adjusted.h/2,initial.y+initial.h/2),'release commits exactly the displayed shape, with one undo');
+   check(events.length===1&&close(events[0][0],pt(167,236)[0])&&close(events[0][1],pt(167,236)[1])&&close(f.hover.point[0],167)&&close(f.hover.point[1],236),'release retains the actual cursor event coordinates and fresh canvas cursor');
+   check(stagePosition.every((value,i)=>value===[f.stage.scrollLeft,f.stage.scrollTop,f.zoom][i]),'release does not shift the stage or zoom');
    send('pointerdown',77,44,237);send('pointermove',77,147,237);
    await wait(()=>f.gesture?.holdMarker,'second line ready to cancel');
    send('pointercancel',77,147,237);await tick();
@@ -404,6 +412,29 @@ const source=`
    f.contextEl.querySelector('[aria-label="Auto Shape · 自动识别手绘图形"]').click();
    send('pointerdown',85,44,387);send('pointermove',85,145,387);send('pointerup',85,145,387);await tick();
    check(fp.items.at(-1).shape==='line'&&!fp.items.at(-1).fill,'dedicated Auto Shape still fits open lines immediately without fill');
+   const sendMouse=(type,id,x,y)=>pointer(f.surfaces[0].ui,type,id,...pt(x,y),type==='pointerup'?0:.5,'mouse');
+   for(const z of [.75,1.65]){
+     f.zoom=z;f.drawPages();await tick();
+     sendMouse('pointerdown',850,50,420);sendMouse('pointermove',850,150,420);
+     await wait(()=>f.gesture?.holdMarker,'dedicated Auto Shape also captures held mouse preview');
+     const first=f.gesture.snapped,cx=first.x+first.w/2,cy=first.y+first.h/2;
+     const dx=f.gesture.holdMarker[0]-cx,dy=f.gesture.holdMarker[1]-cy;
+     sendMouse('pointermove',850,cx-dy,cy+dx);await tick();
+     const rotated=f.gesture.snapped,track=f.surfaces[0];
+     check(rotated.shape==='line'&&close(rotated.rotation,90,1)&&close(rotated.x+rotated.w/2,cx),'fixed-center dedicated rotation at two page zooms: '+JSON.stringify({z,cx,cy,dx,dy,rotated}));
+     const pixels=(ctx,x,y)=>ctx.getImageData(Math.round(x),Math.round(y),1,1).data[3];
+     const r=track.ui.width/fp.width;
+     // The visual frame must show ink on the rotated shaft well away from the cursor.
+     check(pixels(track.ui.getContext('2d'),cx*r,(cy-25)*r)>0,'actual preview canvas shows the rotated shaft pixels');
+     sendMouse('pointerup',850,105,467);
+     check(pixels(track.ui.getContext('2d'),cx*r,(cy-25)*r)>0,'release retains shaft pixels until the persisted vector is painted');
+     await tick();
+     check(fp.items.at(-1)===rotated&&close(f.hover.point[0],105)&&close(f.hover.point[1],467)&&f.zoom===z,'mouse release preserves visible preview, cursor and page scale');
+     const node=track.vectorInk.el.lastElementChild;
+     const svgAngle=Number(node?.getAttribute('transform')?.match(/rotate[(]([-0-9.]+)/)?.[1]);
+     check(close(svgAngle,rotated.rotation,.001)&&!!node?.querySelector('path')&&track.vectorInk.el.getAttribute('viewBox')==='0 0 500 640','retained vector angle matches painted preview in the same page projection');
+   }
+   f.zoom=1;f.drawPages();await tick();
    f.contextEl.querySelector('[aria-label="图形设置"]').click();await tick();
    const togglePanel=document.querySelector('.pb-popover');
    const holdToggle=togglePanel.querySelector('[aria-label="书写时停笔识别图形"]');
@@ -427,8 +458,16 @@ const source=`
    const lensInitial=f.gesture.snapped;
    const guideMarker=holdLens.querySelector('.pb-held-shape-marker');
    check(!guideMarker.classList.contains('pb-zoom-hidden')&&Number(guideMarker.getAttribute('r'))>0,'lens shows live handle in its viewport');
-   pointer(holdLens,'pointermove',83,lx+130,ly+34);pointer(holdLens,'pointerup',83,lx+136,ly+37,0);await tick();
-   check(fp.items.at(-1).shape==='line'&&fp.items.at(-1).w>lensInitial.w&&close(fp.items.at(-1).x+fp.items.at(-1).w/2,lensInitial.x+lensInitial.w/2)&&guideMarker.classList.contains('pb-zoom-hidden'),'lens commits same adjusted shape once and clears handle');
+   const lensBox=holdVector.getAttribute('viewBox');
+   const rx=lr.left+.95*lr.width,ry=ly+34;
+   const area=f.writingZoom.strokeArea,viewport=f.writingZoom.strokeViewport,lines=f.writingZoom.lines;
+   check(!!nextWritingArea(area,fp.width,fp.height,lines,area.x+(rx-viewport.left)*area.w/viewport.width,area.y+(ry-viewport.top)*area.h/viewport.height,f.writingZoom.lineY),'fixture really is in the auto-follow zone for ordinary ink');
+   pointer(holdLens,'pointermove',83,rx,ry);await tick();
+   const lensShown=f.gesture.snapped;
+   check(lensShown.rotation>0&&lensShown.w>lensInitial.w,'the lens previews rotation and scaling before release');
+   pointer(holdLens,'pointerup',83,rx,ry,0);await tick();
+   check(fp.items.at(-1)===lensShown&&close(fp.items.at(-1).x+fp.items.at(-1).w/2,lensInitial.x+lensInitial.w/2)&&guideMarker.classList.contains('pb-zoom-hidden'),'lens commits the displayed frame once and clears handle');
+   check(holdVector.getAttribute('viewBox')===lensBox,'held shape ending in the follow zone does not pan or reset the lens');
    const lensCount=fp.items.length,undoCount=f.undoStack.length;
    pointer(holdLens,'pointerdown',87,lx,ly);pointer(holdLens,'pointermove',87,lx+120,ly);
    await wait(()=>f.gesture?.holdMarker,'lens hold before Escape');
@@ -438,6 +477,33 @@ const source=`
    f.render=()=>{};await f.undo();
    check(f.book.pages[0].items.length===lensCount-1&&f.undoStack.length===undoCount-1,'one undo removes the complete adjusted shape');
 
+   f.destroyWritingZoom();f.setTool('shape');f.automaticShape=true;f.drawPages();f.stage.scrollTop=0;
+   await wait(()=>f.surfaces[0]?.visible&&f.surfaces[0].ui.width>1,'surface ready for browser-native mouse');
+   await tick();await tick();
+   HTMLElement.prototype.setPointerCapture=capturePointer;
+   const nativeSurface=f.surfaces[0],box=nativeSurface.ui.getBoundingClientRect();
+   const [x,y]=[Math.round(box.left+65),Math.round(box.top+100)];
+   check(document.elementFromPoint(x,y)===nativeSurface.ui&&document.elementFromPoint(x+125,y)===nativeSurface.ui,'trusted mouse targets the visible canvas');
+   const realEvents=[];const mutations=new MutationObserver(entries=>{for(const entry of entries)if([...entry.removedNodes].some(n=>n===nativeSurface.ui))realEvents.push(['canvas detached']);});
+   mutations.observe(f.stage,{subtree:true,childList:true});
+   for(const name of ['pointerdown','pointermove','pointerup','gotpointercapture','lostpointercapture'])nativeSurface.ui.addEventListener(name,e=>realEvents.push([e.type,e.isTrusted,e.clientX,e.clientY,e.button,e.buttons,e.pointerId]));
+   const mouse=async(type,x,y)=>{
+     const r=await fetch('/mouse',{method:'POST',body:JSON.stringify({type,x,y})});
+     check(r.ok,await r.text());
+   };
+   const nativePage=f.book.pages[0],nativeCount=nativePage.items.length;
+   await mouse('mousePressed',x,y);
+   check(f.gesture?.tool==='shape'&&nativeSurface.ui.hasPointerCapture(f.gesture.pointer),'pointer capture requested on press: '+JSON.stringify(realEvents));
+   await mouse('mouseDragged',x+125,y);
+   try{await wait(()=>f.gesture?.holdMarker,'trusted mouse reaches held pose');}
+   catch(error){throw Error(String(error)+' '+JSON.stringify({realEvents,x,y,active:f.gesture&&{tool:f.gesture.tool,points:f.gesture.points},auto:f.automaticShape,tool:f.tool,quick:f.quickMode,connector:f.connectorMode,tracked:f.page.id,native:nativeSurface.page.id}));}
+   check(nativeSurface.ui.hasPointerCapture(f.gesture.pointer),'browser actually captured mouse during hold');
+   await mouse('mouseDragged',x+135,y+56);await tick();
+   const nativeHeld=f.gesture.heldShown;check(nativeHeld?.rotation>26,'trusted mouse rotates captured draw-and-hold preview');
+   await mouse('mouseReleased',x+135,y+56);await tick();
+   check(nativePage.items.length===nativeCount+1&&nativePage.items.at(-1)===nativeHeld,'trusted mouse keeps the exact preview');
+   check(realEvents.some(e=>e[0]==='pointerup'&&e[1]&&e[2]===x+135&&e[3]===y+56)&&realEvents.some(e=>e[0]==='lostpointercapture'&&e[1])&&!document.pointerLockElement,'native pointer release is unchanged and capture ends without pointer lock');
+   mutations.disconnect();
    f.releaseSurfaces();await f.pdfs.clear();
    }
  };
@@ -446,7 +512,32 @@ const source=`
 const {outputFiles:[bundle]}=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',external:['node:*','fs','path'],loader:{'.svg':'text'},plugins:[stub,pdfWorkerSourcePlugin,await pdfAssetsPlugin()]});
 const styles=await readFile('styles.css','utf8'),dir=await mkdtemp(join(tmpdir(),'penbook-zoom-'));
 let result;const done=new Promise(ok=>result=ok);
+let client,serial=0;
+async function nativeMouse({type,x,y}){
+  assert(['mousePressed','mouseDragged','mouseReleased'].includes(type)&&Number.isFinite(x)&&Number.isFinite(y));
+  const [port]=String(await readFile(join(dir,'profile','DevToolsActivePort'),'utf8')).split('\n');
+  if(!client){
+    const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+    const browserPage=pages.find(p=>p.type==='page'&&p.url==='http://127.0.0.1:'+server.address().port+'/');
+    assert(browserPage,'test page DevTools target');
+    client=new WebSocket(browserPage.webSocketDebuggerUrl);
+    await new Promise((ok,fail)=>{client.addEventListener('open',ok,{once:true});client.addEventListener('error',fail,{once:true});});
+  }
+  const id=++serial,down=type!=='mouseReleased',drag=type==='mouseDragged';
+  await new Promise((ok,fail)=>{
+    const stop=()=>{clearTimeout(timeout);client.removeEventListener('message',reply);};
+    const timeout=setTimeout(()=>{stop();fail(Error('CDP mouse timeout'));},2000);
+    const reply=e=>{const msg=JSON.parse(e.data);if(msg.id!==id)return;stop();if(msg.error)fail(Error(msg.error.message));else ok();};
+    client.addEventListener('message',reply);
+    client.send(JSON.stringify({id,method:'Input.dispatchMouseEvent',params:{type:drag?'mouseMoved':type,x,y,button:'left',buttons:down?1:0,clickCount:drag?0:1}}));
+  });
+}
 const server=createServer(async(req,res)=>{
+  if(req.url==='/mouse'&&req.method==='POST'){
+    try{const chunks=[];for await(const chunk of req)chunks.push(chunk);await nativeMouse(JSON.parse(Buffer.concat(chunks).toString()));res.end('ok');}
+    catch(error){res.writeHead(500).end(String(error));}
+    return;
+  }
   if(req.url==='/result'){const chunks=[];for await(const chunk of req)chunks.push(chunk);result(Buffer.concat(chunks).toString());res.end('ok');return;}
   if(req.url==='/test.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.contents);return;}
   if(req.url==='/style.css'){res.setHeader('Content-Type','text/css');res.end(styles);return;}
@@ -456,11 +547,11 @@ const server=createServer(async(req,res)=>{
 try{
   await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0.0.1',ok);});
   const url='http://127.0.0.1:'+server.address().port+'/';
-  const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
+  const proc=spawn(browser,['--headless','--remote-debugging-port=0','--disable-gpu','--disable-background-networking','--disable-component-update','--disable-sync','--no-proxy-server','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
   let log='';proc.stderr.setEncoding('utf8').on('data',s=>log+=s);
   const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});
   let stop;
-  try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
-  finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, body and angle controls, plus actual named-pen favorite toolbar, IME, palette nib previews, scoped profiles/settings, one-stroke isolation, and actual timed shape hold/drag/cancellation main and lens.');
+  try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),60000))]),'pass');}
+  finally{clearTimeout(stop);client?.close();proc.kill();await closed.catch(()=>{});}
+  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, body and angle controls, plus actual named-pen favorite toolbar, IME, palette nib previews, scoped profiles/settings, one-stroke isolation, and painted AutoShape rotation with real mouse capture and synthetic pen, unchanged release coordinates/projection across zooms, timed hold and cancellation on page and lens.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

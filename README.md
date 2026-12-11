@@ -35,7 +35,7 @@ The toolbar has two rows: primary tools above and a rounded settings bar for the
 - The default notebook folder is `手写笔记/`; you can change it in plugin settings.
 - Write with an S Pen or mouse. Touch pans by default, and two-finger gestures zoom. Finger writing can be enabled in the toolbar menu.
 - If the operating system reports the pen side button or eraser end through Pointer Events, Penbook temporarily switches to the eraser.
-- Draw a line, circle or oval, rectangle, or triangle and hold the pen briefly. Drag the highlighted control point to refine the recognized shape, then lift to keep it. Uncertain shapes stay as ink.
+- Draw a line, circle or oval, rectangle, or triangle and hold the pen briefly. After it snaps, circle the center to rotate or drag inward/outward to resize. Lifting keeps the last displayed pose without moving the writing area. Uncertain shapes stay as ink.
 - Enable **涂划擦除** in Penbook settings to erase with the writing pen. Scratch back and forth over a solid handwritten stroke and lift to erase the touched stroke. By default this is off; it does not erase with mouse or finger input.
 - Use the lasso to select objects. Drag the selection to move it or its lower-right handle to resize it. The selection toolbar includes rotation, opacity, grouping, locking, layer order, and moving objects between pages.
 - Use the text tool to edit existing text or add a text field. The visible system text field supports built-in input methods, and Apple Pencil Scribble if iPadOS and the Obsidian host provide it. Use the object’s edit action to edit it from another tool. The table editor supports cell contents and row/column counts. In reading or hand mode, click a native PDF link to follow it.

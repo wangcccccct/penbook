@@ -1,8 +1,8 @@
-# Penbook 0.3.31
+# Penbook 0.3.32
 
-- Refresh the selection and object toolbar icons to make their actions easier to distinguish in light and dark mode.
-- Selection mode, filters, and snapping stay in the upper toolbar. Editing actions stay in the separate object toolbar. Outline nodes, resizing, connector bends, and rotation have distinct indicators.
+- Rotate or resize Auto Shape before releasing the mouse or lifting the pen, both with the pen and in the dedicated Auto Shape tool.
+- Release keeps the last shown pose and the pointer location. Adjusting a shape no longer advances the writing zoom view.
 
-- [操作说明](https://github.com/wangcccccct/penbook/blob/0.3.31/docs/SELECTION-ICONS.zh-CN.md).
+[操作说明](https://github.com/wangcccccct/penbook/blob/0.3.32/docs/CENTERED-SHAPE-RESIZE.zh-CN.md)
 
 Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.
