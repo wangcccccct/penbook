@@ -23,12 +23,12 @@ export class Renderer {
   graphite(o:Item){
     const key=this.outlineKey(o),record=this.pencil.get(o);
     if(record?.points===o.points&&record?.key===key)return record;
-    const texture=graphiteTexture(o.points??[],o.width??3,o.strokeStyle??o.ink?.style);
+    const texture=graphiteTexture(o.points??[],o.width??3,o.strokeStyle??o.ink?.style,o.pencilDeposit===true);
     const next={key,points:o.points,texture,paint:undefined as Path2D[]|undefined,edge:undefined as Path2D|undefined};
     this.pencil.set(o,next,texture.weight);return next;
   }
   private outlines=new BudgetCache<Item,{points:Item['points'];key:string;outline:number[][]}>(24*1024*1024);
-  private outlineKey(o:Item){return `${o.width}:${o.pen}:${o.strokeStyle}:${JSON.stringify(o.ink)}`;}
+  private outlineKey(o:Item){return `${o.width}:${o.pen}:${o.strokeStyle}:${o.pencilDeposit}:${JSON.stringify(o.ink)}`;}
   cacheOutline(o:Item,outline:number[][]){this.outlines.set(o,{points:o.points,key:this.outlineKey(o),outline},outline.length*48);}
   private clips=new BudgetCache<Item,{masks:Item['eraseMasks'];ink:Item['frozenInk'];path:Path2D;inkPath?:Path2D}>(16*1024*1024);
   cacheClip(o:Item,clip:string){this.clips.set(o,{masks:o.eraseMasks,ink:o.frozenInk,path:new Path2D(clip)},clip.length*4);}
@@ -40,6 +40,12 @@ export class Renderer {
     if(o.frozenInk)return o.frozenInk[0];
     const cached=this.outlines.get(o),key=this.outlineKey(o);if(cached&&cached.points===o.points&&cached.key===key)return cached.outline;
     const profile=o.ink;
+    if(isGraphite(o)&&o.pencilDeposit&&o.points?.length){
+      // Conservative hit/erase geometry only, not a clip that can repaint
+      // already deposited graphite. A zero-lag envelope follows raw samples.
+      const outline=getStroke(o.points,{size:Math.max(.7,(o.width??3)*1.72),thinning:0,smoothing:0,streamline:0,simulatePressure:false,last:true,start:{taper:0,cap:true},end:{taper:0,cap:true}});
+      this.cacheOutline(o,outline);return outline;
+    }
     if(specializedSolidNib(o)){const outline=specializedOutline(o.pen,profile,o.points??[],o.width??3);if(outline){this.cacheOutline(o,outline);return outline;}}
     const squeeze=1-(profile?.flatness??0)/160,points=(o.points??[]).map(p=>[p[0],p[1]/squeeze,p[2]]);
     const outline=getStroke(points,{size:o.width??3,thinning:o.pen==='ballpoint'||o.pen==='highlighter'?0:(profile?.sensitivity??50)/100,smoothing:.45+(profile?.stability??0)/200,streamline:profile?.reduceLatency===false?.4:(profile?.stability??0)/125,simulatePressure:false,last:true,start:{taper:0,cap:true},end:{taper:0,cap:true}}).map(p=>[p[0],p[1]*squeeze]);this.cacheOutline(o,outline);return outline;
@@ -114,7 +120,7 @@ export class Renderer {
       if(isGraphite(o)&&o.points?.length){
         if(o.eraseMasks?.length||o.frozenInk){const cached=this.clip(o);if(cached.inkPath)ctx.clip(cached.inkPath,'evenodd');if(o.eraseMasks?.length)ctx.clip(cached.path,'evenodd');}
         const record=this.graphite(o);record.paint??=record.texture.paths.map(d=>new Path2D(d));
-        if(!o.frozenInk&&style==='solid'){
+        if(!o.frozenInk&&!o.pencilDeposit&&style==='solid'){
           if(!record.edge){const edge=new Path2D(),[first,...rest]=this.strokeOutline(o);
             if(first){edge.moveTo(first[0],first[1]);for(const p of rest)edge.lineTo(p[0],p[1]);edge.closePath();}record.edge=edge;
           }ctx.clip(record.edge);

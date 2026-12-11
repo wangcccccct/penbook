@@ -1,3 +1,7 @@
+import rulerSvg from '@phosphor-icons/core/assets/regular/ruler.svg';
+import favoritesSvg from '@phosphor-icons/core/assets/regular/star.svg';
+import recentToolsSvg from '@phosphor-icons/core/assets/regular/clock-counter-clockwise.svg';
+import scribbleSvg from '@phosphor-icons/core/assets/regular/scribble-loop.svg';
 import filterIconSvg from '@phosphor-icons/core/assets/regular/funnel.svg';
 import snapIconSvg from '@phosphor-icons/core/assets/regular/magnet-straight.svg';
 import fillIconSvg from '@phosphor-icons/core/assets/regular/paint-bucket.svg';
@@ -158,6 +162,13 @@ export const ERASER_ICONS={stroke:eraser,pixel:eraser};
 export const SELECT_ALL_ICON=selectAll;
 export const LASER_ICON=laser;
 export const UI_ICONS={check,close,tune,eyedropper,bold,italic,alignLeft,alignCenter,alignRight,lineHeight,pin,tape,dot};
+export const TOOLBAR_ICONS={
+  ruler:outline(rulerSvg),favorites:outline(favoritesSvg),recent:outline(recentToolsSvg),scribble:outline(scribbleSvg),
+  // Compact outlines matching Penbook's straight, rounded and lower-right fold silhouettes.
+  sticky:{square:'M4 4h16v16H4Zm1.5 1.5v13h13v-13Z',
+    round:'M8 4h8a4 4 0 0 1 4 4v8a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4Zm0 1.5A2.5 2.5 0 0 0 5.5 8v8A2.5 2.5 0 0 0 8 18.5h8a2.5 2.5 0 0 0 2.5-2.5V8A2.5 2.5 0 0 0 16 5.5Z',
+    fold:'M4 4h16v11l-5 5H4Zm1.5 1.5v13H14V14h4.5V5.5Zm10 10v2.4l2.4-2.4Z'},
+};
 export const PEN_ICONS={fountain:penNib,ballpoint:pen,brush,pencil,highlighter:marker};
 export const SHAPE_ICONS={auto:shapes,rectangle,ellipse:circle,triangle,line:minus,arrow,diamond,rounded};
 /** Selection functions use recognizable system-shaped actions, not generic sliders/shapes. */

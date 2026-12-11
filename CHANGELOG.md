@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.43
+
+- Freehand graphite starts under the pencil and keeps deposited texture in place as a stroke grows or turns back. Existing notes and ruler-guided drawing retain their appearance.
+- The toolbar shows the active lasso mode. Choices and direct actions no longer have submenu arrows; favorites and other fixed toolbar actions use icons with accessible labels.
+
 ## 0.3.42
 
 - On macOS, a trackpad pinch now uses Chromium's full gesture scale even when Obsidian is zoomed. It changes the notebook zoom without applying a second zoom to the host.

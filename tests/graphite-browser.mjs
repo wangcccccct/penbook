@@ -35,6 +35,18 @@ async function svg(p,book,r,scale){
 const run=async()=>{
  const graphics=new PDFs(),r=new Renderer(),book=newBook('graphite fixture'),page=book.pages[0];Object.assign(page,{width:w,height:h,paper:'blank',color:'#ffffff'});
  const light=make(24,.13),heavy=make(48,.92),ball=make(74,.92,'ballpoint'),tap=stroke([[22,126,.72]],'#221916',6,'pencil');
+ // Independently compare every shade-prefix under reverse direction and
+ // subpixel bounds rebasing. Device input tests exercise the actual canvas.
+ const long=Array.from({length:1501},(_,i)=>[90+i*.17,100+Math.sin(i*.027),.47+(i%13)/24]);
+ const pathAt=(pts,width)=>graphiteTexture(pts,width,'solid',true).paths;
+ const tapPaths=pathAt(long.slice(0,1),6),shortPaths=pathAt(long.slice(0,20),6),longPaths=pathAt(long,6);
+ chk(tapPaths.every((e,i)=>shortPaths[i].startsWith(e))&&shortPaths.every((e,i)=>longPaths[i].startsWith(e)),'same physical graphite marks append in all shade layers');
+ const reverse=[[10200,126,.8],[9200,126,.9],[20,126,.5],[20,190,.5]];
+ const early=pathAt(reverse.slice(0,2),6),end=pathAt(reverse,6);
+ chk(early.every((e,i)=>end[i].startsWith(e))&&end[0].includes('20,'),'extreme long path neither reassigns old particles nor loses its far endpoint');
+ const legacyMark={...heavy,pencilDeposit:undefined};
+ chk(graphiteTexture(legacyMark.points,6,'solid').marks<=GRAPHITE_MAX_MARKS&&rendererLegacy(legacyMark),'pre-fix pencil representation still supported');
+ function rendererLegacy(o){return itemSvg(o,book,r,canvas().getContext('2d'),'legacy-graphite').includes('clip-path="url(#edge-legacy-graphite)');}
  const zoom=4,lightHeavy=render([light,heavy,ball,tap],r,zoom);
  const l=stats(region(lightHeavy,37,145,22,26,zoom)),p=stats(region(lightHeavy,37,145,46,50,zoom)),b=stats(region(lightHeavy,37,145,72,76,zoom)),edge=stats(region(lightHeavy,37,145,50,51,zoom));
  chk(p.d>l.d*2&&p.marked>l.marked*1.45,'pressure should change density, not global opacity '+JSON.stringify({l,p}));
@@ -53,7 +65,7 @@ const run=async()=>{
  page.items=[light,heavy,ball,erased,rotated,dashed,tap];
  const canvasRef=render(page.items,r,zoom),repeat=render(page.items,new Renderer(),zoom);
  chk(compare(canvasRef,repeat).mad===0,'fresh render deterministic');
- const legacy=parseBook(JSON.stringify(book));chk(compare(canvasRef,render(legacy.pages[0].items,new Renderer(),zoom)).mad===0,'legacy pencil source, no new fields, round trip');
+ const legacy=parseBook(JSON.stringify(book));chk(compare(canvasRef,render(legacy.pages[0].items,new Renderer(),zoom)).mad===0,'ordinary notebook JSON preserves the pencil recipe and exact pixels');
  const live=new VectorInk(createSvg('svg'));document.body.append(live.el);
  chk(live.paint(page.items,[],book,r)&&live.el.querySelectorAll('path').length>8&&!live.el.querySelector('image'),'actual committed vector layer accepts graphite');
  const native={...light,pdfMarkup:{subtype:'Ink'}};

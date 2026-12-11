@@ -227,7 +227,6 @@
 .pb-ink-favorites-strip,.pb-ink-favorite-actions{display:flex;align-items:center;gap:4px}
 .pb-ink-favorites-strip{flex:none}
 .pb-ink-favorites-strip .pb-button{min-width:28px;min-height:28px}
-.pb-ink-favorite-label{min-width:0;max-width:9ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pb-ink-favorite-swatch{width:11px;height:11px;flex:none;border:1px solid var(--text-muted);border-radius:50%;background:var(--pb-favorite-color)}
 .pb-ink-favorites-body{display:flex;flex-direction:column;gap:7px;min-width:0}
 .pb-ink-favorites-body button{min-height:28px}

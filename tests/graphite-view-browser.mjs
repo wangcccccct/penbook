@@ -65,7 +65,7 @@ const source=`
   el.dispatchEvent(e);
  };
  const run=async()=>{
-   const app={scope:{},workspace:{on:()=>{}},vault:{on:()=>{}},loadLocalStorage:()=>null},content=el('div');
+   const app={scope:{},workspace:{on:()=>{},getActiveViewOfType:()=>undefined},vault:{on:()=>{}},loadLocalStorage:()=>null},content=el('div');
    content.style.cssText='width:690px;height:500px';document.body.append(content);
    const plugin=new PenbookPlugin(app,{value:{},writes:0});await plugin.onload();
    const view=new PenbookView({app,contentEl:content},plugin);view.drawSidebar=()=>{};view.valid=true;
@@ -73,7 +73,7 @@ const source=`
    const fixed=label=>view.root.querySelector('[aria-label="'+label+'"]'),pencil=fixed('标准型铅笔');
    check(pencil,'real toolbar pencil exists');pencil.click();await wait(()=>view.pen==='pencil','toolbar actually activates pencil');
    const s=view.surfaces[0];await wait(()=>s.visible&&s.ui.width>1,'editable surface available');view.width=6;
-   const spot=(x,y)=>{const b=s.ui.getBoundingClientRect();return [b.left+x*b.width/p.width,b.top+y*b.height/p.height];};
+   const spot=(x,y)=>{const b=s.sheet.getBoundingClientRect();return [b.left+x*b.width/p.width,b.top+y*b.height/p.height];};
    const sample=y=>{const sx=s.ui.width/p.width,sy=s.ui.height/p.height;const data=s.ui.getContext('2d').getImageData(Math.floor(65*sx),Math.floor((y-4)*sy),Math.ceil(121*sx),Math.ceil(8*sy)).data;
      return data.filter((v,i)=>i%4===3&&v>10);};
    const measure=async(y,force,id,expected)=>{
@@ -92,7 +92,51 @@ const source=`
    check(sample(130).length===0,'preview cleared after commit');
    const before=JSON.stringify(p.items);view.repaint();await tick();
    check(JSON.stringify(p.items)===before,'repaint does not mutate stored graphite');
-   await view.undo();check(view.page.items.length===1,'normal undo removes just last completed pencil stroke');
+   // Compare old pixels as the pen draws away from an already laid footprint,
+   // including rebasing the item's bounding box on a reverse turn.
+   const capture=(x,y,w,h)=>{
+     const sx=s.ui.width/p.width,sy=s.ui.height/p.height,
+       c=s.ui.getContext('2d').getImageData(Math.floor(x*sx),Math.floor(y*sy),Math.ceil(w*sx),Math.ceil(h*sy)).data;
+     return c.filter((v,i)=>i%4===3);
+   };
+   const stats=(a,b)=>({different:a.filter((v,i)=>Math.abs(v-b[i])>3).length,ink:a.filter(v=>v>10).length,
+     delta:a.reduce((sum,v,i)=>sum+Math.abs(v-b[i]),0)});
+   const trace=[[190,215,.66],[196,215,.67],[212,215,.7],[241,215,.7],[267,215,.8],[302,215,.9],
+     [325,215,.35],[325,230,.9],[325,266,.2],[325,312,.55],[299,312,.7],[241,312,.65],[170,312,.79],[143,312,.75],[143,280,.79],[143,240,.6]];
+   const id=77,frames=[],sampleDown=()=>capture(185,209,9,12),sampleFirst=()=>capture(192,209,74,12);
+   pointer(s.ui,'pointerdown',id,...spot(...trace[0]),trace[0][2]);await tick();
+   const down=sampleDown();
+   let first;
+   for(const [idx,[x,y,force]] of trace.entries()){
+     if(!idx)continue;
+     pointer(s.ui,'pointermove',id,...spot(x,y),force);await tick();
+     const inkNow=sampleFirst();
+     if(idx===5)first=inkNow;
+     const pointOrder=view.gesture.points;
+     check(pointOrder.length===idx+1&&pointOrder.every(([px,py],i)=>close(px,trace[i][0],.8)&&close(py,trace[i][1],.8)),'raw samples preserve down-to-current order at frame '+idx+' '+JSON.stringify({pointOrder,trace,ui:s.ui.getBoundingClientRect().toJSON(),sheet:s.sheet.getBoundingClientRect().toJSON()}));
+     if(first)frames.push({idx,...stats(first,inkNow)});
+   }
+   const beforeRelease=sampleFirst();
+   pointer(s.ui,'pointerup',id,...spot(...trace.at(-1)),0);await tick();
+   const drawn=p.items.at(-1);
+   check(drawn.pen==='pencil'&&drawn.pencilDeposit===true&&drawn.points.length===trace.length&&drawn.points.every(([px,py],i)=>close(px+drawn.x,trace[i][0],.8)&&close(py+drawn.y,trace[i][1],.8)),'full pencil point order committed');
+   const scene=async()=>{
+     const svg=view.root.querySelector('.pb-vector-ink'), blob=new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml'});
+     const url=URL.createObjectURL(blob);
+     try{const im=new Image();im.src=url;await im.decode();
+       const c=el('canvas');c.width=Math.round(p.width*2);c.height=Math.round(p.height*2);const ctx=c.getContext('2d');ctx.drawImage(im,0,0,c.width,c.height);
+       return ctx.getImageData(0,0,c.width,c.height).data;
+     }finally{URL.revokeObjectURL(url);}
+   };
+   await wait(()=>s.vectorInk.el.querySelectorAll('path[fill-opacity]').length>=7,'completed graphite present as editable SVG');
+   const persisted=JSON.stringify(view.book),onPaper=await scene();
+   check(onPaper.some((v,i)=>i%4===3&&v>15),'committed SVG paints');
+   view.book=JSON.parse(persisted);view.render();await wait(()=>view.root.querySelectorAll('.pb-vector-ink path[fill-opacity]').length>=7,'reopened SVG available');
+   const afterReload=await scene();
+   check(onPaper.length===afterReload.length&&onPaper.every((v,i)=>v===afterReload[i]),'committed shape/texture do not jump after reopen');
+   const observed={down:down.filter(v=>v>10).length,frames, release:stats(first,beforeRelease)};
+   check(observed.down>0&&frames.every(frame=>frame.different<=2),'land at down; early pixels must stay still: '+JSON.stringify(observed));
+   await view.undo();check(view.page.items.length===2,'normal undo removes just last completed pencil stroke');
    await view.onClose();
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
@@ -110,11 +154,11 @@ const server=createServer(async(req,res)=>{
 try{
   await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0.0.1',ok);});
   const url='http://127.0.0.1:'+server.address().port+'/';
-  const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
+  const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--disable-features=HeliumNoise','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
   let log='';proc.stderr.setEncoding('utf8').on('data',s=>log+=s);
   const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS actual Penbook pencil toolbar, live pressure canvas, SVG commit, clearing, stable redraw and undo.');
+  console.log('PASS actual Penbook pencil toolbar, live pressure canvas, 16 anchored reverse-turn preview frames, committed SVG, reopened pixels and undo.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

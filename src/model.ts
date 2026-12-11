@@ -17,6 +17,8 @@ export interface Item {
   points?: Point[]; pen?: Pen; width?: number; shape?: Shape; ellipseAxes?:true; smoothContour?:true;
   eraseMasks?: [number,number][][][];
   frozenInk?: [number,number][][];
+  /** New pencil composition; absent on old marks and the separate ruler geometry. */
+  pencilDeposit?:true;
   text?: string; shapeLabel?:string; font?: string; fontSize?: number; bold?: boolean; italic?: boolean;
   align?: CanvasTextAlign; resource?: string; target?: string; rows?: number; columns?: number;
   cells?: string[][];
@@ -84,12 +86,12 @@ export function parseBook(text: string): Notebook {
 export function item(kind: Item['kind'], x: number, y: number, w: number, h: number, color: string): Item {
   return { id: uid(), kind, x, y, w, h, bw: Math.max(w, 1), bh: Math.max(h, 1), rotation: 0, color, opacity: 1 };
 }
-export function stroke(points: Point[], color: string, width: number, pen: Pen): Item {
+export function stroke(points: Point[], color: string, width: number, pen: Pen, pencilDeposit=pen==='pencil'): Item {
   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
   for(const [x,y] of points){minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);}
   const x = minX - width, y = minY - width;
-  const w = maxX - x + width, h = maxY - y + width;
-  return { ...item('stroke', x, y, w, h, color), points: points.map(p => [p[0] - x, p[1] - y, p[2]]), width, pen, opacity: pen === 'highlighter' ? 0.3 : pen === 'pencil' ? 0.72 : 1 };
+  const w = Math.max(pencilDeposit?1:0,maxX-x+width), h = Math.max(pencilDeposit?1:0,maxY-y+width);
+  return { ...(pencilDeposit?{pencilDeposit:true as const}:{}), ...item('stroke', x, y, w, h, color), points: points.map(p => [p[0] - x, p[1] - y, p[2]]), width, pen, opacity: pen === 'highlighter' ? 0.3 : pen === 'pencil' ? 0.72 : 1 };
 }
 export function localPoint(o: Item, x: number, y: number): [number, number] {
   const dx = x - o.x - o.w / 2, dy = y - o.y - o.h / 2;

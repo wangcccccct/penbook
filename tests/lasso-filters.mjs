@@ -23,7 +23,7 @@ const ICONS={lasso:'lasso'},SELECTION_ICONS={box:'rect',polygon:'poly',filter:'f
 let palette=null;
 const popover=(_anchor,draw)=>{palette={createEl(){},toggles:new Map(),rows:new Map()};draw(palette,()=>{});};
 const toggle=(panel,label,value,onChange)=>panel.toggles.set(label,{value,onChange});
-const row=(panel,label,action,mark)=>{const option={action,mark,prepend(){}};panel.rows.set(label,option);return option;};
+const row=(panel,label,action,mark)=>{const option={action,mark,prepend(){},setAttribute(){}};panel.rows.set(label,option);return option;};
 export const getPalette=()=>palette;
   `+viewCode,resolveDir:process.cwd(),loader:'ts'},
   bundle:true,write:false,format:'esm',platform:'node',

@@ -35,7 +35,7 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
     content=`<image width="${w}" height="${h}" preserveAspectRatio="none" href="${escapeXml(displayImage)}"/>`;
   }else if(graphite){
     content=renderer.graphite(o).texture.paths.map((d,i)=>d?'<path d="'+d+'" fill="'+color+'" fill-opacity="'+GRAPHITE_ALPHA[i]*o.opacity+'"/>':'').join('');
-    if(!o.frozenInk&&dash==='solid'){
+    if(!o.frozenInk&&!o.pencilDeposit&&dash==='solid'){
       defs+=`<clipPath id="edge-${id}"><path d="${ringPath([renderer.strokeOutline(o)])}"/></clipPath>`;
       content=`<g clip-path="url(#edge-${id})">${content}</g>`;
     }

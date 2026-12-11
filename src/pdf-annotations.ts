@@ -49,7 +49,7 @@ function vectorAppearance(o:Item,renderer:Renderer,geometry?:ReturnType<typeof s
   if(o.kind==='stroke'){
     if(isGraphite(o)&&o.points?.length){
       const mask=o.eraseMasks?.length||o.frozenInk?graphiteClip(o)+'W* n\n':'';
-      const edge=!o.frozenInk&&style==='solid'?path(renderer.strokeOutline(o),true)+'\nW n\n':'';
+      const edge=!o.frozenInk&&!o.pencilDeposit&&style==='solid'?path(renderer.strokeOutline(o),true)+'\nW n\n':'';
       return ops+mask+edge+renderer.graphite(o).texture.paths.map((d,i)=>d?`/G${i} gs\n`+clipCommands(d)+'\nf\n':'').join('');
     }
     if(o.eraseMasks?.length||o.frozenInk&&style!=='solid')ops+=clipCommands(erasureClipPath(o))+'W* n\n';

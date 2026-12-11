@@ -12,7 +12,7 @@ export function projectPoint(e:Sample,r:SheetRect,width:number,height:number,pre
 
 // A pointermove either summarizes recorded samples or is the sample itself.
 // Never mix in the aggregate, predicted positions or a parallel rawupdate stream.
-export function appendInkPacket(event:PointerPacket,points:Point[],r:SheetRect,width:number,height:number,exponent:number,mapPoint?:(p:Point)=>Point){
+export function appendInkPacket(event:PointerPacket,points:Point[],r:SheetRect,width:number,height:number,exponent:number,mapPoint?:(p:Point)=>Point,keepPreviousPressure=false){
   const batch=event.getCoalescedEvents?.(),n=batch?.length??0,count=n||1;
   let latest=points[points.length-1],latestTime=event.timeStamp??0;
   for(let i=0;i<count;i++){
@@ -21,7 +21,7 @@ export function appendInkPacket(event:PointerPacket,points:Point[],r:SheetRect,w
     // Keep pressure changes at nearly the same place. At exact rest update the
     // tip sample rather than extending a phantom segment or erasing its peak.
     const dx=p[0]-prev[0],dy=p[1]-prev[1];
-    if(dx===0&&dy===0){if(p[2]!==prev[2])points[points.length-1]=p;}
+    if(dx===0&&dy===0){if(p[2]!==prev[2]){if(keepPreviousPressure)points.push(p);else points[points.length-1]=p;}}
     else if(Math.hypot(dx,dy)>.2||Math.abs(p[2]-prev[2])>=1/255)points.push(p);
     latest=p;latestTime=sample.timeStamp??latestTime;
   }

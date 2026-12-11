@@ -11,7 +11,15 @@ export function panelHeader(parent:HTMLElement,title:string,close?:()=>void,back
 export function panelIcon(parent:HTMLElement,name:IconName,title:string,click:()=>void){const b=parent.createEl('button',{cls:'pb-panel-icon',attr:{title,'aria-label':title}});icon(b,name);b.onclick=click;return b;}
 export function section(parent:HTMLElement,title?:string){if(title)parent.createEl('h4',{cls:'pb-section-title',text:title});return parent.createDiv('pb-settings-group');}
 export function row(parent:HTMLElement,label:string,click:()=>void,value='',name?:IconName,danger=false){
-  const b=parent.createEl('button',{cls:'pb-settings-row'+(danger?' pb-danger':'' )});if(name)icon(b,name);b.createSpan({text:label});if(value==='✓')pathIcon(b,UI_ICONS.check,18);else if(value)b.createSpan({cls:'pb-row-value',text:value});icon(b,'next',18);b.onclick=click;return b;
+  const b=parent.createEl('button',{cls:'pb-settings-row'+(danger?' pb-danger':'' ),attr:{type:'button'}});
+  if(name)icon(b,name);b.createSpan({text:label});
+  if(value==='✓')pathIcon(b,UI_ICONS.check,18);else if(value)b.createSpan({cls:'pb-row-value',text:value});
+  b.onclick=click;return b;
+}
+export function submenuRow(parent:HTMLElement,label:string,click:()=>void,value='',name?:IconName){
+  const b=row(parent,label,click,value,name);
+  icon(b,'next',18).classList.add('pb-submenu-chevron');
+  return b;
 }
 export function toggle(parent:HTMLElement,label:string,value:boolean,change:(value:boolean)=>void){return new Setting(parent).setName(label).addToggle(t=>t.setValue(value).onChange(change));}
 export function slider(parent:HTMLElement,label:string,value:number,min:number,max:number,step:number,change:(value:number)=>void,format=(n:number)=>`${Math.round(n)}%`){

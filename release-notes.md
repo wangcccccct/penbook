@@ -1,9 +1,9 @@
-## Penbook 0.3.42
+## Penbook 0.3.43
 
-- Notebook zoom now follows the full macOS trackpad pinch, even if Obsidian itself is zoomed. It does not zoom Obsidian a second time.
-- Nearby sheets keep a steady gap during the gesture and do not snap back on release.
+- Freehand pencil deposits graphite from the actual touch-down; extending or turning the pencil does not shift the existing trace. Pressure, undo, editable SVG ink and PDF appearances remain intact.
+- The lasso icon follows freehand, rectangle or polygon mode. Submenu arrows appear only where there is a submenu. Favorites and other fixed toolbar controls use icons rather than inline words.
 
 ## 简体中文
 
-- Mac 触控板捏合现在按实际手势幅度缩放笔记，即使 Obsidian 本身调过显示比例，也不会叠加整窗缩放。
-- 捏合前后页间距保持一致，轻微缩放也不再松手回弹。
+- 自由铅笔从落笔位置出墨，继续画或回折不再挪动之前的笔迹。保留石墨质感、压感、撤销和矢量导出。
+- 套索图标随手绘、矩形、多边形切换；只有真正的子菜单显示右箭头。收藏等工具栏按钮改用图标，提示和无障碍名称保留。

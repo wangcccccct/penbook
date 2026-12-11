@@ -16,11 +16,12 @@ const previous=process.env.PENBOOK_PREVIOUS_DOC?await import(pathToFileURL(proce
 const seed={format:'penbook',version:1,title:'编辑相容',pages:[{id:'a',items:[{id:'ink',kind:'stroke',points:[[1e-40,2.123456789123456,.3],[2,3,.99]]}]}],resources:{}};
 const oldGen=join(dir,'old-gen.penbook'),newGen=join(dir,'new-gen.penbook');
 await previous.createDoc(oldGen,seed);await createDoc(newGen,seed);
+const graph={id:'pencil',kind:'stroke',pen:'pencil',pencilDeposit:true,points:[[1,4,.3],[25,40,.6],[25,40,.84],[10,70,.55]]};
 const label={id:'note',kind:'text',text:'中文 📄 مرحبا',value:[0,-0,1e-100,NaN,Infinity,undefined,null]};
 const append=async(api,file,updateDuringPlan)=>{
  const edit=await api.openDoc(file);
  try{
-   const a=edit.book.pages[0];a.items.push(structuredClone(label));const plan=edit.capture();
+   const a=edit.book.pages[0];a.items.push(structuredClone(label),structuredClone(graph));const plan=edit.capture();
    if(updateDuringPlan)a.items[1].text='保存过程中继续修改';
    await edit.save(plan);
    if(updateDuringPlan){
@@ -39,7 +40,7 @@ const entries=[];
 for(const [api,file] of [[previous,oldGen],[backend,newGen]]){
  const read=await api.openDoc(file);try{
    const a=read.book.pages[0];assert.equal(a.items[0].points[0][1],2.123456789123456);
-   assert.deepEqual(a.items[1],JSON.parse(JSON.stringify(label)));
+   assert.deepEqual(a.items[1],JSON.parse(JSON.stringify(label)));assert.deepEqual(a.items[2],graph);
    entries.push(keys.map(key=>{const ref=read.h.descriptor(key);return {crc:ref.crc,method:ref.method,json:read.h.syncData(ref,24*1024*1024)};}));
  }finally{await read.close();}
 }

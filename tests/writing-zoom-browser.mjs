@@ -339,7 +339,9 @@ const source=`
    const buttonByText=(parent,text)=>{const b=Array.from(parent.querySelectorAll('button')).find(e=>e.textContent.trim()===text);check(b,'button '+text);return b;};
    const panel=()=>document.querySelector('.pb-ink-favorites-panel');
    const openFavorites=()=>{f.contextEl.querySelector('[aria-label="管理笔收藏"]').click();check(panel(),'favorite dropdown');};
-   check(f.contextEl.querySelectorAll('button[data-pb-favorite-id]').length===3&&f.contextEl.textContent.includes('收藏 +1'),'three quick controls plus overflow');
+   const quick=[...f.contextEl.querySelectorAll('button[data-pb-favorite-id]')],manage=f.contextEl.querySelector('[aria-label="管理笔收藏"]');
+   check(quick.length===3&&quick.every(b=>!b.textContent&&b.querySelector('path')&&b.querySelector('.pb-ink-favorite-swatch')&&b.getAttribute('aria-label').includes('笔宽')),'three icon-only controls retain names, widths and swatches');
+   check(!manage.textContent&&manage.title.includes('收藏 +1')&&manage.querySelector('path')&&manage.getAttribute('aria-haspopup')==='dialog','icon-only favorite manager retains overflow count in tooltip');
    activeFavoriteView=view;
    f.contextEl.querySelector('button[data-pb-favorite-id="seed-2"]').click();await tick();
    check(f.pen==='fountain'&&favStorage.writes===0,'inactive editor cannot select a favorite');
