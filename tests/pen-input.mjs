@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 const pack=async(file)=>{const {outputFiles:[{text}]}=await build({entryPoints:[file],bundle:true,write:false,format:'esm',platform:'node'});return import('data:text/javascript;base64,'+Buffer.from(text).toString('base64'));};
-const {appendInkPacket,appendRelease,projectPoint}=await pack('src/pen-input.ts');
+const {appendInkPacket,appendRelease,observeInkContact,projectPoint}=await pack('src/pen-input.ts');
 const {InkMetrics}=await pack('src/ink-metrics.ts');
 const rect={left:70,top:40,width:400,height:500},w=800,h=1000;
 const event=(x,y,p,t)=>({clientX:x,clientY:y,pressure:p,timeStamp:t});
@@ -18,6 +18,14 @@ appendInkPacket(event(72,43,.7,14),points,rect,w,h,1);assert.deepEqual(points.at
 appendRelease(points,[6,8,.05],0);assert.deepEqual(points.at(-1),[6,8,.7]);
 appendRelease(points,[6,8,.1],.1);assert.equal(points.length,4);
 assert.deepEqual(projectPoint({clientX:70,clientY:40},rect,w,h,2),[0,0,.25]);
+const contact={x:70,y:40,stationary:true};
+const sequence=[[0,0,.5]];
+appendInkPacket({...event(900,900,0,21),getCoalescedEvents:()=>[event(70.6,40.55,.5,20)]},sequence,rect,w,h,1,undefined,false,contact);
+assert.equal(contact.stationary,true,'true subpixel input is a click independent of document zoom, and aggregate coordinates are not a second sample');
+appendInkPacket({...event(70,40,.5,23),getCoalescedEvents:()=>[event(71,40,.5,22),event(70,40,.5,23)]},sequence,rect,w,h,1,undefined,false,contact);
+assert.equal(contact.stationary,false,'an excursion over the click radius remains a stroke even if it ends at touch-down');
+const releaseOnly={x:70,y:40,stationary:true};observeInkContact(releaseOnly,event(70.6,40.6,0,24));
+assert.equal(releaseOnly.stationary,true);observeInkContact(releaseOnly,event(71,40,0,25));assert.equal(releaseOnly.stationary,false);
 const metrics=new InkMetrics();metrics.packet(7);metrics.submitted(10,12,13);assert.match(metrics.summary(),/1 包 \/ 7 点/);assert.match(metrics.summary(),/3.0\/3.0 ms/);
 for(let i=0;i<240;i++)metrics.submitted(i,i+2,i+6);assert.match(metrics.summary(),/6.0\/6.0 ms/);
 const rounds=2000,groups=60,samples=4;
@@ -28,9 +36,9 @@ frame.sort((a,b)=>a-b);console.log(JSON.stringify({result:'pass',syntheticPacket
 // Replay the registered view's actual pointer handlers (UI chrome only stubbed).
 const {readFile}=await import('node:fs/promises');
 const viewSrc=(await readFile('src/view.ts','utf8')).replace(/^import .*;\n/gm,'');
-const {outputFiles:[bundle]}=await build({stdin:{contents:"import {projectPoint,appendRelease,appendInkPacket} from './src/pen-input'; const t=(key,...args)=>args.reduce((text,value,index)=>text.split('{'+index+'}').join(value??''),key); const FileView=class{},TextFileView=class{};"+viewSrc,loader:'ts',resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node'});
+const {outputFiles:[bundle]}=await build({stdin:{contents:"import {projectPoint,appendRelease,appendInkPacket,observeInkContact} from './src/pen-input'; const t=(key,...args)=>args.reduce((text,value,index)=>text.split('{'+index+'}').join(value??''),key); const FileView=class{},TextFileView=class{};"+viewSrc,loader:'ts',resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node'});
 const {PenbookView}=await import('data:text/javascript;base64,'+Buffer.from(bundle.text).toString('base64'));
-const v=Object.create(PenbookView.prototype);let boundsReads=0,queued,finished=false;
+const v=Object.create(PenbookView.prototype);Object.defineProperty(v,'ink',{value:{straight:false}});let boundsReads=0,queued,finished=false;
 const surface={sheet:{getBoundingClientRect(){boundsReads++;return rect;}},page:{width:w,height:h}};
 Object.assign(v,{touches:new Map(),tool:'pen',plugin:{settings:{pressure:1}},inkMetrics:new InkMetrics(),
 gesture:{surface,pointer:4,tool:'pen',points:[[0,0,.25]],last:[0,0,.25]},scheduleShape(){},queuePreview(fn){queued=fn;},inkStroke(p){return p;},paintUI(){},finishGesture(commit){finished=commit;},run(fn){return fn();}});

@@ -1,4 +1,4 @@
-import {ballpointTap,shortBallpoint} from './ballpoint-tap';
+import {roundPenContact,shortBallpoint} from './ballpoint-tap';
 import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import {t as translate} from './i18n';
 import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
@@ -55,7 +55,7 @@ function vectorAppearance(o:Item,renderer:Renderer,geometry?:ReturnType<typeof s
       const edge=!o.frozenInk&&!o.pencilDeposit&&style==='solid'?path(renderer.strokeOutline(o),true)+'\nW n\n':'';
       return ops+mask+edge+renderer.graphite(o).texture.paths.map((d,i)=>d?`/G${i} gs\n`+clipCommands(d)+'\nf\n':'').join('');
     }
-    const tap=ballpointTap(o);
+    const tap=roundPenContact(o);
     if(tap){
       if(o.eraseMasks?.length)ops+=graphiteClip(o)+'W* n\n';
       if(o.frozenInk)return ops+o.frozenInk.map(r=>path(r,true)).join('\n')+'\nf*';

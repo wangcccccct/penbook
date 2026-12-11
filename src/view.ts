@@ -36,7 +36,8 @@ import {rulerInViewport,rulerEdgeOffset,mountRuler,latchRuler,projectRulerStroke
 import {ruledGraphiteClearance} from './graphite';
 import {corners,layoutSelection,movableUnits,movingEdges,snapOffset,targetEdges} from './selection-layout';
 import { WritingZoom, type ZoomInput } from './writing-zoom';
-import { appendInkPacket, appendRelease, inkPressure, projectPoint } from './pen-input';
+import { appendInkPacket, appendRelease, inkPressure, observeInkContact, projectPoint, type InkContact } from './pen-input';
+import {hasRoundPenContact} from './ballpoint-tap';
 import { InkMetrics } from './ink-metrics';
 import {unloaded} from './storage-v2/hooks';
 import {findHitObject,indexPage,matchPage,normalizeQuery,type PageHit,type PageSearchIndex} from './search';
@@ -96,7 +97,7 @@ interface SelectionFrame {cx:number;cy:number;w:number;h:number;angle:number;}
 type ScratchRoute={id:string;classify?:ExternalScratchClassifier};
 type ScratchAction={marks:Item[];text?:{item:Item;before:string|undefined;after:string}};
 interface PageDrag {book:Notebook;ids:Set<string>;revision:number;moving:Item[];peers:Surface[];transferable:Item[];bounds?:ReturnType<typeof transferableBounds>;preview?:[number,number][];target?:Surface;last?:[number,number];release?:[number,number]}
-interface Gesture {penPreview?:Item;tapePreview?:Item;tapeReleased?:boolean;tableReleased?:boolean; connectorAnchor?:{item:Item;which:'from'|'to';hit?:[number,number]}; refreshWires?:()=>void;connectorDraw?:{end:ConnectorEnd;tap:boolean};connectorBend?:{item:Item;offset:number;index?:number;bends?:[number,number][]}; pageDrag?:PageDrag; scratch?:{book:Notebook;started:number;released?:number;zoom:number;before:ReadonlyMap<string,Item>;text?:ReturnType<typeof scratchTextBaseline>;route?:ScratchRoute}; lassoPath?:'free'|'rectangle';lassoMoved?:boolean;ruler?:RulerLatch;rulerLength?:RulerStrokeLength; snap?:{source:ReturnType<typeof movingEdges>;targets:ReturnType<typeof targetEdges>;grid:number};zoomInput?:ZoomInput;pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;holdShape?:NonNullable<ReturnType<typeof startHeldShape>>;holdMarker?:[number,number];heldShown?:Item;holdReleased?:boolean;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';resizeHandle?:ResizeHandle;contour?:{o:Item;origin:Item;node:number};original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
+interface Gesture {inkContact?:InkContact;penPreview?:Item;tapePreview?:Item;tapeReleased?:boolean;tableReleased?:boolean; connectorAnchor?:{item:Item;which:'from'|'to';hit?:[number,number]}; refreshWires?:()=>void;connectorDraw?:{end:ConnectorEnd;tap:boolean};connectorBend?:{item:Item;offset:number;index?:number;bends?:[number,number][]}; pageDrag?:PageDrag; scratch?:{book:Notebook;started:number;released?:number;zoom:number;before:ReadonlyMap<string,Item>;text?:ReturnType<typeof scratchTextBaseline>;route?:ScratchRoute}; lassoPath?:'free'|'rectangle';lassoMoved?:boolean;ruler?:RulerLatch;rulerLength?:RulerStrokeLength; snap?:{source:ReturnType<typeof movingEdges>;targets:ReturnType<typeof targetEdges>;grid:number};zoomInput?:ZoomInput;pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;holdShape?:NonNullable<ReturnType<typeof startHeldShape>>;holdMarker?:[number,number];heldShown?:Item;holdReleased?:boolean;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';resizeHandle?:ResizeHandle;contour?:{o:Item;origin:Item;node:number};original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
 
 export class PenbookView extends FileView {
   private writingZoom?:WritingZoom;
@@ -799,6 +800,7 @@ export class PenbookView extends FileView {
     return this.snapToRulerEdge({...stroke(samples,this.color,this.width,this.pen,graphite),...(graphite?{pencilTexture:'grain' as const}:{}),ink,strokeStyle:ink.style,...(this.pen==='highlighter'&&ink.nib==='flat'?{rectHighlighter:true as const}:{})},ruler);
   }
   private penSamples(g:Gesture):Point[]{
+    if(g.inkContact?.stationary)return [g.points[0]];
     if(!this.ink.straight||g.ruler)return g.points;
     const first=g.points[0],last=g.points.at(-1)!;
     return [first,[last[0],this.pen==='highlighter'?first[1]:last[1],last[2]]];
@@ -2161,7 +2163,8 @@ export class PenbookView extends FileView {
       ?{book:this.book,started:e.timeStamp,zoom:input?.zoom??this.zoom,before:scratchBaseline(s.page.items),text:this.plugin.settings.scratchText===true?scratchTextBaseline(s.page.items):undefined,route:this.scratchRoute()}
       :undefined;
     const lassoPath=tool==='lasso'&&!selectionHit?(this.lassoMode==='rectangle'?'rectangle':'free'):undefined;
-    this.gesture={scratch,lassoPath,ruler,zoomInput:input,pointer:e.pointerId,surface:s,tool,points:[pt],start:pt,last:pt,lastMoved:performance.now(),before,eraseSession:tool==='eraser'?uid():undefined,erasedStrokes:tool==='eraser'?new Set():undefined,eraseOutlines:tool==='eraser'?new Map():undefined};
+    const inkContact=tool==='pen'&&!ruler&&hasRoundPenContact(this.pen)?{x:e.clientX,y:e.clientY,stationary:true}:undefined;
+    this.gesture={scratch,lassoPath,ruler,inkContact,zoomInput:input,pointer:e.pointerId,surface:s,tool,points:[pt],start:pt,last:pt,lastMoved:performance.now(),before,eraseSession:tool==='eraser'?uid():undefined,erasedStrokes:tool==='eraser'?new Set():undefined,eraseOutlines:tool==='eraser'?new Map():undefined};
     if(tool==='lasso'){
       if(frame&&selectionHit){this.gesture.mode=selectionHit;this.gesture.frame=frame;if(selectionHit==='resize')this.gesture.resizeHandle=resizeHandleAt(frame,[pt[0],pt[1]],false,14/this.zoom);const moving=movableUnits(this.page.items,this.selection).flatMap(u=>u.items).filter(o=>!validConnector(o.connector));
         this.gesture.original=clone(moving);
@@ -2316,7 +2319,7 @@ export class PenbookView extends FileView {
     }
     const ruler=g.ruler;
     const mapPoint=ruler?(p:Point)=>projectRulerStroke(ruler.pencil?[p[0],p[1],.5]:p,ruler):undefined;
-    const packet=g.tool==='pen'?appendInkPacket(e,g.points,r,g.surface.page.width,g.surface.page.height,this.plugin.settings.pressure,mapPoint,this.pen==='pencil'&&!g.ruler):undefined;
+    const packet=g.tool==='pen'?appendInkPacket(e,g.points,r,g.surface.page.width,g.surface.page.height,this.plugin.settings.pressure,mapPoint,this.pen==='pencil'&&!g.ruler,g.inkContact):undefined;
     const raw=packet?.latest??this.point(e,g.surface,r),pt=!packet&&mapPoint?mapPoint(raw):raw,last=g.last;
 
     if(g.connectorDraw){g.last=pt;this.queuePreview(()=>{if(this.gesture===g)this.paintUI(g.surface,undefined,undefined,pt);});return;}
@@ -2399,6 +2402,7 @@ export class PenbookView extends FileView {
         g.snapped=g.heldShown;g.holdReleased=!!g.heldShown;
       }
       else if(g.tool==='pen'||g.tool==='shape'&&this.automaticShape){
+        observeInkContact(g.inkContact,e);
         appendRelease(g.points,end,e.pressure);
         if(g.scratch&&e.pointerType==='pen')g.scratch.released=e.timeStamp;
       }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.56
+
+- Render actual pen taps as round dots from pointer-down through saving and export. Ignore subpixel pointer jitter without rounding away genuine short strokes. Narrow, pressure-sensitive tips no longer paint a diagonal spur where the pen touched.
+
 ## 0.3.55
 
 - In the Hand tool, tap tape to reveal or cover it. Dragging pans the page, even if it starts on tape and returns to the start.

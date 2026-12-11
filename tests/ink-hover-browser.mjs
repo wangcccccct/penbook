@@ -43,7 +43,7 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
- import {shortBallpoint} from './src/ballpoint-tap';
+ import {roundPenContact,shortBallpoint} from './src/ballpoint-tap';
  import {PEN_ICONS} from './src/icons';
  import {PenbookView} from './src/view'; import {item,newPage} from './src/model';
  import {widthInMm,mmToDocumentWidth} from './src/pen-width';
@@ -309,6 +309,45 @@ const source=`
      const o=s.page.items.at(-1),rounded=shortBallpoint(o),commit=paintObject(o,s.ui);
      check(rounded&&Math.abs(Math.hypot(rounded.vertices.at(-1)[0]-rounded.vertices[0][0],rounded.vertices.at(-1)[1]-rounded.vertices[0][1])-length)<.13&&compare(preview,commit)>.98,'fractional native mouse short line keeps the real centers and rounded preview at '+JSON.stringify({zoom:view.zoom,w,length,dx,dy,rounded,preview:preview.total,commit:commit.total,iou:compare(preview,commit)}));
    }
+
+   // Browser-native down/up and fractional contact jitter. In particular a
+   // small pressure-sensitive dab formerly had a directionful diagonal edge.
+   const dots=[];
+   for(const [pen,nib,width,sensitivity,force,straight] of [
+     ['ballpoint',undefined,12,50,0,false],['ballpoint','gel',2,83,.15,false],
+     ['fountain',undefined,2,32,.15,false],['fountain',undefined,12,32,.7,true],
+     ['brush',undefined,8,32,.23,false],
+   ]){
+     check(await view.choosePenNib(pen,nib),'real tip change');
+     view.width=width;Object.assign(view.ink,{sensitivity,flatness:0,style:'solid',straight});
+     for(const [dx,dy,mode] of [[0,0,'exact'],[.6,.54,'packet'],[-.67,.61,'release']]){
+       const [x,y]=activeAt(357,215),before=s.page.items.length;
+       await native('mouseMoved',{x,y});
+       await native('mousePressed',{x,y,button:'left',buttons:1,clickCount:1,force});
+       const preview=view.gesture?.penPreview,start=[...view.gesture.start],visual=frameMask(s.ui);
+       check(visual.total>0&&preview?.points?.length===1&&roundPenContact(preview),'native press immediately stamps a round dot');
+       if(mode==='packet'){await native('mouseMoved',{x:x+dx,y:y+dy,buttons:1,force});check(compare(visual,frameMask(s.ui))>.998,'subpixel live jitter does not make a tiny stroke');}
+       await native('mouseReleased',{x:x+dx,y:y+dy,button:'left',buttons:0,clickCount:1});
+       const final=s.page.items.at(-1),contact=roundPenContact(final);
+       check(s.page.items.length===before+1&&final.points.length===1&&contact&&close(final.x+contact.x,start[0],1e-7)&&close(final.y+contact.y,start[1],1e-7),'a true click retains a single point centered on down coordinates');
+       const after=paintObject(final,s.ui);check(compare(visual,after)>.997,'native point is identical before and after pointerup');
+       const svg=s.vectorInk.el.children[before]?.querySelector('ellipse'),expected=contact.r;
+       check(svg&&svg.getAttribute('rx')===svg.getAttribute('ry')&&close(+svg.getAttribute('rx'),expected,.001),'committed vector contains an equal-radius analytic circle');
+       dots.push([pen,nib??'round',mode,contact.r]);
+     }
+   }
+   check(await view.choosePenNib('ballpoint'),'ordinary pen');
+   view.width=2;Object.assign(view.ink,{straight:false,style:'solid'});
+   {
+     const [x,y]=activeAt(360,253);
+     await native('mouseMoved',{x,y});await native('mousePressed',{x,y,button:'left',buttons:1,clickCount:1});
+     await native('mouseMoved',{x:x+2,y:y+2,buttons:1});
+     await native('mouseMoved',{x:x+.15,y:y+.12,buttons:1});
+     await native('mouseReleased',{x:x+.15,y:y+.12,button:'left',buttons:0,clickCount:1});
+     const line=s.page.items.at(-1);
+     check(line.points.length>=3&&!roundPenContact(line),'a real tiny out-and-back stroke is not mistakenly collapsed to a point');
+   }
+   window.penbookNativeDots=dots;
    await view.choosePenNib('fountain');view.drawToolbar();await tick();
    check(iconOf(top())===PEN_ICONS.fountain&&iconOf(bottom())===PEN_ICONS.fountain,'returning to fountain and full toolbar rebuild use the original icon');
    }
@@ -349,7 +388,7 @@ const source=`
      check(s.page.items.at(-1)===draft&&compare(visible,await svgObject(draft,dimensions))>.98,'preview matches drag placement '+straight);
    }
    check(JSON.stringify(priorTape)===priorObject,'existing tape untouched');
-   window.summary={sizes,liveScores,measured,tape:[placed.w,placed.h],scrollSteps:stages.length,scrolledPages:new Set(previousPages).size};
+   window.summary={sizes,liveScores,measured,dots:window.penbookNativeDots,tape:[placed.w,placed.h],scrollSteps:stages.length,scrolledPages:new Set(previousPages).size};
  };
  run().then(()=>fetch('/result',{method:'POST',body:JSON.stringify(window.summary)}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
 `;
@@ -385,12 +424,12 @@ const server=createServer(async(req,res)=>{
 try{
   await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0.0.1',ok);});
   const url='http://127.0.0.1:'+server.address().port+'/';
-  const proc=spawn(browser,['--headless','--window-size=1020,820','--remote-debugging-port=0','--disable-gpu','--disable-background-networking','--disable-extensions','--disable-features=HeliumNoise','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
+  const proc=spawn(browser,['--headless','--window-size=1020,820','--remote-debugging-port=0','--disable-gpu','--disable-background-networking','--disable-background-timer-throttling','--disable-renderer-backgrounding','--disable-backgrounding-occluded-windows','--disable-extensions','--disable-features=HeliumNoise','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
   let log='';proc.stderr.setEncoding('utf8').on('data',s=>log+=s);
   const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});
   let stop;
   let observed;
-  try{const raw=await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),45000))]);
+  try{const raw=await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),85000))]);
     assert(raw.startsWith('{'),raw);observed=JSON.parse(raw);
   }
   finally{clearTimeout(stop);client?.close();proc.kill();await closed.catch(()=>{});}

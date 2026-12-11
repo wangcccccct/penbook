@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';import {mkdtemp,rm} from 'node:fs/promis
 const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip nib browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
 const pdf=await PDFDocument.create(),page=pdf.addPage([225,180]),f=await pdf.embedFont(StandardFonts.Helvetica);page.drawRectangle({x:0,y:0,width:225,height:180,color:rgb(.92,.85,.74)});page.drawText('Crop fixture',{x:38,y:124,font:f,size:13});
 const scans=createCanvas(180,126),sc=scans.getContext('2d');sc.fillStyle='#ac9262';sc.fillRect(0,0,180,126);sc.fillStyle='#807061';sc.fillRect(0,63,180,63);
-const source=String.raw`import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {importPdfPages} from './src/pdf-import';import {eraseStroke} from './src/erase';import {ballpointTap,shortBallpoint} from './src/ballpoint-tap';import {getStroke} from 'perfect-freehand';import {rectangularSweep,usesRectHighlighter} from './src/rectangle-highlighter';
+const source=String.raw`import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {importPdfPages} from './src/pdf-import';import {eraseStroke} from './src/erase';import {roundPenContact,shortBallpoint} from './src/ballpoint-tap';import {getStroke} from 'perfect-freehand';import {rectangularSweep,usesRectHighlighter} from './src/rectangle-highlighter';
 window.createEl=tag=>document.createElement(tag);window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
 const profile=(nib)=>({...DEFAULT_INK,nib});
@@ -59,11 +59,14 @@ const run=async()=>{
    const dash=mark([[80,30,.4],[80.1,30.2,.5]],10,'dashed');
    const short=mark([[107,30,.5],[110,30,.5]],10);
    const frozen=mark([[131,30,.5],[131.1,30.2,.5]],10,'dotted');
-   check(ballpointTap(a).r===5&&ballpointTap(jitter).r===5&&ballpointTap(dash).r===5&&!ballpointTap(short)&&!ballpointTap({...a,ink:{...DEFAULT_INK,nib:'gel'}}),'solid and pattern taps are circles; real short strokes and gel excluded');
+   check(roundPenContact(a).r===5&&roundPenContact(jitter).r===5&&roundPenContact(dash).r===5&&!roundPenContact(short)&&roundPenContact({...a,ink:{...DEFAULT_INK,nib:'gel'}}).r<5,'solid and pattern taps are circles; true short paths retained, gel radius reflects pressure');
    check(r.strokeOutline(a).every(([x,y])=>Math.abs(Math.hypot(x-10,y-10)-5)<1e-6),'safe eraser approximation has the actual circular boundary');
    eraseStroke(frozen,[133,30,.5],2.4,true,false,r.strokeOutline(frozen));
    check(frozen.frozenInk?.length,'circular dab supports partial erasing');
-   p.items=[a,jitter,dash,short,frozen];
+   const gelTap={...mark([[145,30,.7]],10),ink:{...DEFAULT_INK,nib:'gel'}};
+   const fountainTap={...stroke([[145,52,.65]],'#202020',10,'fountain'),ink:{...DEFAULT_INK,flatness:60}};
+   const brushTap={...stroke([[145,77,.65]],'#202020',10,'brush'),ink:{...DEFAULT_INK,sensitivity:16}};
+   p.items=[a,jitter,dash,short,frozen,gelTap,fountainTap,brushTap];
    const raster=await graphics.canvas(p,b,r,1),bg=await graphics.canvas(p,b,r,1,'background');
    const svg=await renderSvg(p,bg,b,r),png=await decode(raster.toDataURL('image/png'),w,h);
    const bytes=await graphics.export(b,[p],r,'all');b.resources.tapProof={data:encode(bytes),name:'taps.pdf',type:'pdf',mime:'application/pdf'};
@@ -72,11 +75,14 @@ const run=async()=>{
      const ctx=image.getContext('2d'),px=(x,y)=>ctx.getImageData(x,y,1,1).data[0];
      for(const cx of [30,55,80])check(px(cx,30)<45&&px(cx-4,30)<150&&px(cx+4,30)<150&&px(cx,26)<150&&px(cx,34)<150&&px(cx-6,30)>247&&px(cx+5,30)>247&&px(cx,24)>247&&px(cx,35)>247&&px(cx+4,34)>240,name+' exact diameter and no square/cap edges around '+cx);
      check(px(127,30)<65&&px(133,30)>244,name+' erased area does not regenerate as an analytic circle');
+     for(const [x,y] of [[145,30],[145,52],[145,77]]){
+       check(px(x,y)<50&&px(x+3,y)<150&&px(x-3,y)<150&&px(x,y+3)<150&&px(x,y-3)<150&&px(x+6,y)>247&&px(x,y+6)>247&&px(x+4,y+4)>195,name+' shows a pressure-adjusted round dot at '+y);
+     }
    }
    const restored=parseBook(JSON.stringify(b)).pages[0].items;
-   check(JSON.stringify(restored.slice(0,3).map(ballpointTap))===JSON.stringify([a,jitter,dash].map(ballpointTap)),'V1 preserves exact classified centers and diameters');
+   check(JSON.stringify(restored.slice(0,3).map(roundPenContact))===JSON.stringify([a,jitter,dash].map(roundPenContact)),'V1 preserves exact classified centers and diameters');
    const archive=await graphics.withDocument('tapProof',b,d=>importPdfPages(d,'tapProof','taps.pdf',b));
-   check(archive[0].items.length===5&&ballpointTap(archive[0].items[0]).r===5&&archive[0].items[4].frozenInk?.length,'PDF round-trip preserves circle input and erased region');
+   check(archive[0].items.length===8&&roundPenContact(archive[0].items[0]).r===5&&archive[0].items[4].frozenInk?.length&&JSON.stringify(archive[0].items.slice(5).map(roundPenContact))===JSON.stringify([gelTap,fountainTap,brushTap].map(roundPenContact)),'PDF round-trip preserves circle input and erased region');
    await graphics.clear();
  }
  {
@@ -89,7 +95,7 @@ const run=async()=>{
    ];
    const widths=[1.5,1.5,3,2,.5];
    p.items=vectors.map((points,i)=>stroke(points,'#000000',widths[i],'ballpoint'));
-   check(p.items.every(o=>shortBallpoint(o)&&!ballpointTap(o)),'the fix does not swallow nonzero paths as dots');
+   check(p.items.every(o=>shortBallpoint(o)&&!roundPenContact(o)),'the fix does not swallow nonzero paths as dots');
    const [sample]=p.items;
    for(const o of [{...sample,pen:'pencil'},{...sample,pen:'fountain'},{...sample,pen:'highlighter'},
      {...sample,ink:profile('gel')},{...sample,strokeStyle:'dashed'},{...sample,strokeStyle:'dotted'},stroke([[2,2,.5],[30,2,.5]],'#000000',1.5,'ballpoint')]){
