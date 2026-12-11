@@ -1,3 +1,5 @@
+import {isCustomPaperPath} from './custom-paper';
+import {libraryFolderIndex} from './library-folders';
 import {Modal,Notice} from 'obsidian';
 import type {TFile} from 'obsidian';
 import type {Notebook} from './model';
@@ -65,6 +67,17 @@ export class Library extends Modal{
     const modeEl=addSelect<Mode>('列表',{all:'全部笔记本',favorites:'收藏',recent:'最近打开'},'all');
     const scopeEl=addSelect<Scope>('搜索范围',{all:'名称、标签与内容',file:'仅文件名或路径',name:'仅笔记本名与标签',pages:'仅页面和内容'},'all');
     const sortEl=addSelect<Sort>('排序',{modified:'最近修改',filename:'文件名',title:'笔记本名称',opened:'最近打开'},'modified');
+    const files=this.app.vault.getFiles().filter(f=>f.extension==='penbook'&&!isCustomPaperPath(f.path)),folders=libraryFolderIndex(files);
+    const folderField=controls.createDiv('pb-library-field pb-library-folder');
+    const folderId='pb-library-'+crypto.randomUUID();
+    folderField.createEl('label',{text:'文件夹',attr:{for:folderId}});
+    const folderEl=folderField.createEl('select',{attr:{id:folderId}});
+    folderEl.createEl('option',{text:'全部文件夹',value:''});
+    folders.folders.forEach((folder,i)=>folderEl.createEl('option',{text:folder||'保管库根目录',value:String(i)}));
+    folderEl.value='';
+    const nested=folderField.createEl('label',{cls:'pb-library-folder-nested'});
+    const descendants=nested.createEl('input',{attr:{type:'checkbox'}});
+    descendants.checked=true;descendants.disabled=true;nested.createSpan({text:'包括子文件夹'});
     const sid='pb-library-'+crypto.randomUUID();
     const field=controls.createDiv('pb-library-field pb-library-query');
     field.createEl('label',{text:'搜索笔记本',attr:{for:sid}});
@@ -79,7 +92,6 @@ export class Library extends Modal{
     const status=this.contentEl.createEl('p',{cls:'pb-search-status',attr:{role:'status'}}),progress=this.contentEl.createEl('progress',{cls:'pb-library-progress',attr:{'aria-label':'读取笔记本索引进度'}});
     const list=this.contentEl.createEl('ul',{cls:'pb-library',attr:{role:'list','aria-label':'笔记本搜索结果'}});
     const more=this.contentEl.createEl('button',{text:'显示更多结果',attr:{type:'button'}});
-    const files=this.app.vault.getFiles().filter(f=>f.extension==='penbook');
     let query='',mode:Mode='all',scope:Scope='all',sort:Sort='modified',rows:Hit[]=[],limit=PAGE_SIZE,skipped=0,busy=false,capped=false,hydration=0;
     const state=()=>this.plugin.settings.library??normalizeLibraryState();
     const save=(next:ReturnType<typeof state>)=>this.plugin.updateLibrary(next);
@@ -159,7 +171,8 @@ export class Library extends Modal{
       const token=++this.generation,alive=()=>epoch===this.epoch&&token===this.generation;
       const current=state();recentOrder=new Map(current.recent.map((r,i)=>[r.path,i]));
       const fav=new Set(current.favorites);
-      const selected=files.filter(f=>mode==='all'||(mode==='favorites'?fav.has(f.path):recentOrder.has(f.path))).sort(compare);
+      const folder=folderEl.value===''?undefined:folders.folders[Number(folderEl.value)];
+      const selected=folders.candidates(folder,descendants.checked).filter(f=>mode==='all'||(mode==='favorites'?fav.has(f.path):recentOrder.has(f.path))).sort(compare);
       const requiresRead=(!!query&&scope!=='file')||sort==='title';
       const byFile=(f:TFile)=>normalizeQuery(f.path).includes(query);
       const toRead=scope==='file'&&query?selected.filter(byFile):selected;
@@ -190,13 +203,14 @@ export class Library extends Modal{
     const change=()=>{
       query=normalizeQuery(search.value);
       mode=modeEl.value as Mode;scope=scopeEl.value as Scope;sort=sortEl.value as Sort;
+      descendants.disabled=folderEl.value==='';
       limit=PAGE_SIZE;void refresh();
     };
     search.addEventListener('input',event=>{if(!('isComposing' in event&&event.isComposing))change();});
     search.addEventListener('compositionend',change);
     search.addEventListener('keydown',event=>{if(event.key==='ArrowDown'&&!event.isComposing&&rows.length){event.preventDefault();list.querySelector<HTMLButtonElement>('.pb-library-card')?.focus();}});
     modeEl.onchange=()=>{sortEl.value=modeEl.value==='recent'?'opened':'modified';change();};
-    scopeEl.onchange=sortEl.onchange=change;
+    scopeEl.onchange=sortEl.onchange=folderEl.onchange=descendants.onchange=change;
     more.onclick=()=>{const from=limit;limit+=PAGE_SIZE;draw();hydrateCards();list.querySelectorAll<HTMLButtonElement>('.pb-library-card')[from]?.focus();};
     opt.onchange=()=>{save({...state(),keepHistory:opt.checked,recent:[],terms:[]});history();change();if(!opt.checked)opt.focus({preventScroll:true});};
     clear.onclick=()=>{save({...state(),recent:[],terms:[]});history();change();opt.focus({preventScroll:true});};

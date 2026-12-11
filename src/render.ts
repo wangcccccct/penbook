@@ -1,3 +1,5 @@
+import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
+import { drawDatedPlanner } from './dated-planner';
 import {GRAPHITE_ALPHA,graphiteTexture,isGraphite,type GraphiteTexture} from './graphite';
 import {closedCubics,hasSmoothContour} from './shape-contour';
 import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
@@ -63,6 +65,7 @@ export class Renderer {
   }
   paper(ctx: CanvasRenderingContext2D, p: Page) {
     ctx.fillStyle = p.color; ctx.fillRect(0, 0, p.width, p.height);
+    if(drawDatedPlanner(ctx,p))return;
     ctx.strokeStyle = '#9ba8b544'; ctx.lineWidth = 0.7; ctx.fillStyle = '#8898a977';
     const s = Math.max(8, p.spacing);
     if (p.paper === 'dots') {
@@ -144,8 +147,15 @@ export class Renderer {
         wrapText(o.cells?.[r]?.[c]??'',Math.max(1,cw-12),text=>ctx.measureText(text).width).forEach((line,i)=>ctx.fillText(line,c*cw+6,r*ch+6+i*size*1.25));ctx.restore();
       }
     } else {
-      if(o.kind==='sticky') { ctx.fillStyle=o.backgroundColor??'#fff2a8';ctx.fillRect(0,0,w,h);ctx.fillStyle=o.color; }
-      ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();
+      const sticky=o.kind==='sticky'?stickyPath(o.stickyShape,w,h):undefined;
+      const body=sticky?.body?new Path2D(sticky.body):undefined;
+      if(sticky){
+        ctx.fillStyle=o.backgroundColor??STICKY_DEFAULT_COLOR;
+        if(body)ctx.fill(body);else ctx.fillRect(0,0,w,h);
+        if(sticky.fold){ctx.fillStyle='#00000024';ctx.fill(new Path2D(sticky.fold));}
+        ctx.fillStyle=o.color;
+      }
+      if(body)ctx.clip(body);else{ctx.beginPath();ctx.rect(0,0,w,h);ctx.clip();}
       const size=o.fontSize??22;ctx.font=`${o.italic?'italic ':''}${o.bold?'bold ':''}${size}px ${o.font??'sans-serif'}`;ctx.textBaseline='top';ctx.textAlign=o.align??'left';
       let y=8;const lineHeight=o.lineHeight??1.4;for(const line of this.textLines(ctx,o)){ctx.fillText(line,ctx.textAlign==='center'?w/2:ctx.textAlign==='right'?w-8:8,y);y+=size*lineHeight;}
       if(o.kind==='link'){ctx.strokeStyle=o.color;ctx.beginPath();ctx.moveTo(8,size+10);ctx.lineTo(w-8,size+10);ctx.stroke();}

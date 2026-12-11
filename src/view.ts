@@ -1,3 +1,5 @@
+import {rememberStickyStyle,stickyShape,stickySize,STICKY_SHAPES,type StickyShape,type StickyStyle} from './sticky-appearance';
+import { mountDatedPlannerLinks } from './dated-planner-navigation';
 import {connectorHit,connectorItemPath,connectorPath,connectorPort,foldedHandle,pointAtConnector,refreshConnector,refreshPageConnectors,remapConnector,snapConnector,validConnector,watchConnectorGeometry,type ConnectorEnd} from './connectors';
 import {captureScribblePen,isScribblePen} from './scribble-capture';
 import {ScribblePanel,type ScribbleInsertion} from './scribble-panel';
@@ -134,7 +136,7 @@ export class PenbookView extends FileView {
   private sidebarItems=new Map<string,{items:Item[];length:number}>();
   private pendingThumbs=new Set<string>();
   private uiTheme?:{root:HTMLElement;accent:string;background:string;muted:string};
-  private laserMode:'dot'|'line'='line';private tapeStraight=true;private tapeColor='#e79757';private stickyColor='#fff2a8';private sampleColor=false;private previousTool:Tool='pen';
+  private laserMode:'dot'|'line'='line';private tapeStraight=true;private tapeColor='#e79757';private stickyColor='#fff2a8';private stickyShape:StickyShape='square';private recentSticky:StickyStyle[]=[];private sampleColor=false;private previousTool:Tool='pen';
   private textStyle={fontSize:22,font:'sans-serif',bold:false,italic:false,align:'left' as CanvasTextAlign,lineHeight:1.4,pinned:false};
   private scribbleProvider?:ScribbleProvider;
   private scribblePanel?:ScribblePanel;
@@ -360,6 +362,17 @@ export class PenbookView extends FileView {
       control('笔宽与笔画类型',UI_ICONS.tune,false,b=>this.widthPanel(b));separator();
     }
     if(this.tool==='sticky'){
+      for(const [shape,name] of Object.entries(STICKY_SHAPES)){
+        const current=stickyShape(shape);const b=this.button(this.contextEl,'','便签外形：'+name,()=>{this.stickyShape=current;this.drawContext();},this.stickyShape===current);
+        b.addClass('pb-sticky-shape');b.createSpan({text:name});
+      }
+      if(this.recentSticky.length){
+        const recent=this.button(this.contextEl,'','本次会话中最近使用的便签样式',()=>popover(recent,(panel,close)=>{
+          panelHeader(panel,'本次会话的便签样式',close);
+          for(const style of this.recentSticky)row(panel,`${STICKY_SHAPES[style.shape]} · ${style.color}`,()=>{this.stickyShape=style.shape;this.stickyColor=style.color;close();this.drawContext();});
+        }));
+        recent.addClass('pb-sticky-shape');recent.createSpan({text:'最近样式'});
+      }
       for(const color of['#ffa9b4','#ffd0a0','#fff2a8','#b1ef92','#a6e9e7','#cbe1ff','#e7cef4','#f4c7e4','#e2e0d8','#ffffff']){const b=this.button(this.contextEl,'',`便签颜色 ${color}`,()=>{this.stickyColor=color;this.drawContext();});b.addClass('pb-sticky-swatch');b.style.background=color;b.toggleClass('is-active',this.stickyColor===color);}
     }else if(['pen','shape','text','link','table','tape'].includes(this.tool)){
       const selected=this.tool==='tape'?this.tapeColor:this.color;
@@ -791,6 +804,7 @@ export class PenbookView extends FileView {
         s.backgroundReady=true;
         await this.paint(s);
         if(this.reading&&p.background&&this.book.resources[p.background.resource]?.type==='pdf')await this.pdfTextLayer(s);
+        if(!p.background)mountDatedPlannerLinks(text,p,this.zoom,target=>{if(this.book.pages.some(page=>page.id===target)){this.activate(s);void this.run(()=>{this.goToId(target);});}});
         // Raster first on uncached pages. A complete SVG later replaces it;
         // repeated zooms use the cached geometry immediately, without rerasterizing.
         if(cached!==undefined||controller.signal.aborted)return;
@@ -1107,7 +1121,7 @@ export class PenbookView extends FileView {
       const tool=this.gesture?.tool??this.tool,x=cursor[0],y=cursor[1];ctx.save();ctx.strokeStyle=muted;ctx.lineWidth=1/this.zoom;
       if(tool==='eraser'||tool==='pen'){const radius=tool==='eraser'?this.eraserSize:Math.max(this.width/2,2/this.zoom);ctx.beginPath();ctx.arc(x,y,radius,0,Math.PI*2);ctx.stroke();ctx.strokeStyle=background;ctx.lineWidth=.5/this.zoom;ctx.stroke();}
       else if(tool==='tape'&&!this.gesture){ctx.globalAlpha=.45;ctx.fillStyle=this.tapeColor;ctx.fillRect(x,y-12,80,24);ctx.globalAlpha=1;ctx.setLineDash([3/this.zoom,3/this.zoom]);ctx.strokeRect(x,y-12,80,24);}
-      else if(tool==='sticky'){this.renderer.draw(ctx,{...item('sticky',x,y,220,140,'#292929'),backgroundColor:this.stickyColor,text:'输入便签文字',fontSize:18,opacity:.6});}
+      else if(tool==='sticky'){this.renderer.draw(ctx,{...item('sticky',x,y,220,140,this.contrast(this.stickyColor)),backgroundColor:this.stickyColor,stickyShape:this.stickyShape,text:'输入便签文字',fontSize:18,opacity:.6});}
       else if(tool==='laser'&&!this.gesture){ctx.fillStyle=accent;ctx.beginPath();ctx.arc(x,y,5/this.zoom,0,Math.PI*2);ctx.fill();}
       else if(!this.gesture&&tool!=='lasso'){const path=tool==='shape'?(this.automaticShape?SHAPE_ICONS.auto:SHAPE_ICONS[this.shape==='polygon'?'triangle':this.shape==='polyline'?'line':this.shape]):ICONS[tool as keyof typeof ICONS];if(path){ctx.translate(x+5/this.zoom,y+5/this.zoom);ctx.scale(24/256/this.zoom,24/256/this.zoom);ctx.fillStyle=muted;ctx.fill(new Path2D(path));}}
       ctx.restore();
@@ -1779,6 +1793,21 @@ export class PenbookView extends FileView {
       }),'pb-object-swatch');
       color.setCssProps({'--pb-selected-color':colorable[0].color,'--pb-selected-contrast':this.contrast(colorable[0].color)});
     }
+    if(objects.length===1&&editable.length===1&&editable[0].kind==='sticky'&&!editable[0].pdfNative){
+      const note=editable[0];
+      const shape=add('更改所选便签外形',ICONS.shape,b=>popover(b,(panel,close)=>{
+        panelHeader(panel,'便签外形',close);
+        for(const [value,name] of Object.entries(STICKY_SHAPES))row(panel,name,()=>{
+          close();const style=stickyShape(value);
+          if(stickyShape(note.stickyShape)===style)return;
+          apply([note],o=>{
+            if(style==='square')delete o.stickyShape;else o.stickyShape=style;
+            this.recentSticky=rememberStickyStyle(this.recentSticky,style,o.backgroundColor??'#fff2a8');
+          });
+        });
+      }),'pb-sticky-shape');
+      shape.createSpan({text:'外形'});
+    }
     const widths=editable.filter(o=>!o.pdfNative&&(o.kind==='stroke'||o.kind==='shape'||o.kind==='tape'));
     if(widths.length)add(shapes.length?'修改图形线条':'修改选区线宽',UI_ICONS.tune,b=>popover(b,(panel,close)=>{
       panelHeader(panel,shapes.length?'图形线条':'选区线宽',close);
@@ -1948,8 +1977,8 @@ export class PenbookView extends FileView {
     if(this.page.locked)return;rememberAnchor(this.penButtons.get(kind==='sticky'?'sticky':'text')??null);
     if(kind==='text'||kind==='sticky'){
       const {pinned,...style}=this.textStyle,w=Math.min(kind==='sticky'?220:320,this.page.width-16),x=Math.max(0,Math.min(p[0],this.page.width-w)),y=Math.max(0,Math.min(p[1],this.page.height-140));
-      const object:Item={...item(kind,x,y,w,kind==='sticky'?140:100,kind==='sticky'?this.contrast(this.stickyColor):this.color),...style,text:'',backgroundColor:kind==='sticky'?this.stickyColor:undefined};
-      const page=this.page;this.inlineText(object,(text,height,handoff)=>{if(!text.trim())return;const before=this.snapshot(),{pinned,...style}=this.textStyle;Object.assign(object,style,{text,color:kind==='sticky'?this.contrast(this.stickyColor):this.color});object.h=object.bh=Math.max(object.h,height,kind==='sticky'?140:60,text.split('\n').length*style.fontSize*style.lineHeight+20);page.items.push(object);this.selection=new Set([object.id]);this.changed(before);if(!handoff&&(kind!=='text'||!pinned))this.setTool('lasso');this.repaint();this.drawSidebar();});return;
+      const object:Item={...item(kind,x,y,w,kind==='sticky'?140:100,kind==='sticky'?this.contrast(this.stickyColor):this.color),...style,text:'',backgroundColor:kind==='sticky'?this.stickyColor:undefined,...(kind==='sticky'&&this.stickyShape!=='square'?{stickyShape:this.stickyShape}:{})};
+      const page=this.page,book=this.book;this.inlineText(object,(text,height,handoff)=>{if(!text.trim()||this.closed||this.book!==book||this.page!==page||page.locked)return;const before=this.snapshot(),{pinned,...style}=this.textStyle;Object.assign(object,style,{text,color:kind==='sticky'?this.contrast(object.backgroundColor??this.stickyColor):this.color});if(kind==='sticky')this.recentSticky=rememberStickyStyle(this.recentSticky,object.stickyShape,object.backgroundColor);object.h=object.bh=Math.max(object.h,height,kind==='sticky'?140:60,text.split('\n').length*style.fontSize*style.lineHeight+20);page.items.push(object);this.selection=new Set([object.id]);this.changed(before);if(!handoff&&(kind!=='text'||!pinned))this.setTool('lasso');this.repaint();this.drawSidebar();});return;
     }
     let o:Item;
     if(kind==='table'){const v=await form(this.app,'插入表格',[{key:'rows',name:'行数',value:'4',type:'number'},{key:'columns',name:'列数',value:'3',type:'number'}]);if(!v)return;const rows=Math.max(1,Math.min(50,Number(v.rows)||4)),columns=Math.max(1,Math.min(30,Number(v.columns)||3));o={...item('table',p[0],p[1],Math.min(360,this.page.width-p[0]),200,this.color),rows,columns,width:1.5};}
@@ -1986,9 +2015,13 @@ export class PenbookView extends FileView {
     const textarea=doc.body.createEl('textarea',{cls:'pb-inline-text',attr:{'aria-label':object.kind==='sticky'?'便签文字':'文本框文字',placeholder:'输入文字',rows:'1'}});
     textarea.value=object.text??'';
     const position=()=>{const bounds=surface.sheet.getBoundingClientRect();textarea.style.left=`${bounds.left+object.x*this.zoom}px`;textarea.style.top=`${bounds.top+object.y*this.zoom}px`;textarea.style.width=`${object.w*this.zoom}px`;textarea.style.minHeight=`${object.h*this.zoom}px`;};position();textarea.style.transform=`rotate(${object.rotation}deg)`;
-    textarea.style.background=object.kind==='sticky'?object.backgroundColor??this.stickyColor:'transparent';
+    textarea.style.backgroundColor=object.kind==='sticky'?object.backgroundColor??this.stickyColor:'transparent';
+    if(object.kind==='sticky'){
+      const shape=stickyShape(object.stickyShape),factor=this.zoom*Math.min(object.w/object.bw,object.h/object.bh),size=stickySize(shape,object.bw,object.bh)*factor;
+      textarea.dataset.pbStickyShape=shape;textarea.setCssProps({'--pb-sticky-corner':size+'px'});
+    }
     const resize=()=>{textarea.style.removeProperty('height');textarea.setCssProps({height:`${Math.max(object.h*this.zoom,textarea.scrollHeight+2)}px`});};
-    const refresh=()=>{textarea.style.fontFamily=this.textStyle.font;textarea.style.fontSize=`${this.textStyle.fontSize*this.zoom}px`;textarea.style.fontWeight=this.textStyle.bold?'bold':'normal';textarea.style.fontStyle=this.textStyle.italic?'italic':'normal';textarea.style.lineHeight=String(this.textStyle.lineHeight);textarea.style.textAlign=this.textStyle.align;textarea.style.color=object.kind==='sticky'?this.contrast(this.stickyColor):this.color;resize();};
+    const refresh=()=>{textarea.style.fontFamily=this.textStyle.font;textarea.style.fontSize=`${this.textStyle.fontSize*this.zoom}px`;textarea.style.fontWeight=this.textStyle.bold?'bold':'normal';textarea.style.fontStyle=this.textStyle.italic?'italic':'normal';textarea.style.lineHeight=String(this.textStyle.lineHeight);textarea.style.textAlign=this.textStyle.align;textarea.style.color=object.kind==='sticky'?this.contrast(object.backgroundColor??this.stickyColor):this.color;resize();};
     const events=new AbortController(),inputScope=new Scope();this.app.keymap.pushScope(inputScope);
     let finished=false,composing=false,committedText=textarea.value,lastCompositionEnd=-Infinity;
     const finish=(save:boolean,handoff=false)=>{
@@ -2212,6 +2245,7 @@ export class PenbookView extends FileView {
     const book=paperOnly?paperOnlyTemplate(page,titleName):newBook(titleName);
     if(!paperOnly){
       book.pages=[clone(page)];delete book.pages[0].audio;
+      if(book.pages[0].datedPlanner)delete book.pages[0].pdfLinks;
       const keys=new Set([page.background?.resource,...page.items.flatMap(o=>[o.resource,o.pdfNative?.resource])]);
       for(const k of keys)if(k){const r=source.resources[k];if(!r)throw Error('原页面引用的资源已经缺失。');book.resources[k]=r;}
     }

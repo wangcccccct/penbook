@@ -14,6 +14,11 @@ export function paperCandidate(name:string){
  if(!match||!UUID.test(match[1]))return;
  return {id:match[1],type:match[2]==='p'?'pdf' as const:'image' as const,name:match[3]};
 }
+// Gallery-owned filenames are reserved only as immediate children of its dedicated folder.
+export function isCustomPaperPath(path:string):boolean{
+ const slash=path.lastIndexOf('/');
+ return slash!==-1&&path.slice(0,slash)===CUSTOM_PAPER_FOLDER&&!!paperCandidate(path.slice(slash+1));
+}
 export function renamedPaperFileName(id:string,type:PaperAsset,title:string){
  if(!UUID.test(id)||(type!=='pdf'&&type!=='image'))throw Error('不是受管理的图库纸张。');
  const slug=title.replace(/[\\/:*?"<>|]/g,'-').replace(/\s+/g,' ').trim();

@@ -1,3 +1,4 @@
+import {datedPlannerBackgroundKey} from './dated-planner';
 import {patchWorker} from './storage-v2/pdf-index-worker.mjs';
 import {rangedPDF} from './pdf-range.mjs';
 import {embeddedPdfOptions} from './pdf-assets';
@@ -190,7 +191,9 @@ export class PDFs {
   }
   async background(canvas: HTMLCanvasElement, page: Page, book: Notebook, renderer: Renderer, scale: number,signal?:AbortSignal) {
     const generation=this.generation;
-    const key=JSON.stringify([page.width,page.height,page.paper,page.color,page.spacing,page.background,page.backgroundRotation,page.backgroundCrop,page.pdfAnnotationIds,canvas.width,canvas.height]);
+    const base=[page.width,page.height,page.paper,page.color,page.spacing,page.background,page.backgroundRotation,page.backgroundCrop,page.pdfAnnotationIds,canvas.width,canvas.height];
+    const planner=datedPlannerBackgroundKey(page);
+    const key=JSON.stringify(planner?[...base,scale,planner]:base);
     const cached=this.backgrounds.get(key);if(cached){if(signal?.aborted)throw new DOMException('Cancelled','AbortError');const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(cached,0,0);return;}
     await this.queue.run(async()=>{
       if(generation!==this.generation)throw new DOMException('Cancelled','AbortError');

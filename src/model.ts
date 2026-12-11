@@ -1,3 +1,5 @@
+import type { StickyShape } from './sticky-appearance';
+import type { DatedPlannerPage } from './dated-planner';
 import type { Connector } from './connectors';
 import type { AudioRecording } from './page-audio';
 export type Point = [number, number, number];
@@ -22,7 +24,7 @@ export interface Item {
   pdfMarkup?:{subtype:string;contents?:string;author?:string;subject?:string;quadPoints?:Point[];lineEndings?:string[]};
   pdfNative?:{resource:string;page:number;id:string;subtype:string;matrix:number[];author?:string;subject?:string;fieldName?:string;baselineStyle?:string};
   crop?: { x: number; y: number; w: number; h: number };
-  ink?:InkProfile; strokeStyle?:StrokeStyle; fill?:boolean; fillColor?:string; shapeMirror?:1|2|3; backgroundColor?:string; lineHeight?:number; resolved?:boolean; revealed?:boolean;
+  ink?:InkProfile; strokeStyle?:StrokeStyle; fill?:boolean; fillColor?:string; shapeMirror?:1|2|3; backgroundColor?:string; lineHeight?:number; resolved?:boolean; revealed?:boolean; stickyShape?:StickyShape;
 }
 export interface Page {
   id: string; title: string; width: number; height: number; paper: Paper;
@@ -30,7 +32,8 @@ export interface Page {
   background?: { resource: string; page?: number }; ocr: string; pdfText: string;
   locked?:boolean; outline?:string; backgroundRotation?:number;
   backgroundCrop?:{x:number;y:number;w:number;h:number};
-  pdfLinks?:{x:number;y:number;w:number;h:number;page?:string;url?:string}[];
+  pdfLinks?:{x:number;y:number;w:number;h:number;page?:string;url?:string;label?:string}[];
+  datedPlanner?:DatedPlannerPage;
   pdfBookmarks?:{title:string;level:number}[];
   pdfAnnotationIds?:string[];
   audio?:AudioRecording[];

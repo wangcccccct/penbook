@@ -1,3 +1,4 @@
+import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
 import {GRAPHITE_ALPHA,isGraphite} from './graphite';
 import {closedCubics,hasSmoothContour} from './shape-contour';
 import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
@@ -73,9 +74,16 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
     content=`<path d="${d}" fill="none" ${stroke}/>`;
     for(let r=0;r<rows;r++)for(let c=0;c<columns;c++)content+=clipped(text(o.cells?.[r]?.[c]??'',c*cw+6,r*ch+6,cw-12,o.fontSize??16),c*cw+3,r*ch+3,Math.max(0,cw-6),Math.max(0,ch-6),`${id}-${r}-${c}`);
   }else{
-    if(o.kind==='sticky')content+=`<rect width="${w}" height="${h}" fill="${escapeXml(o.backgroundColor??'#fff2a8')}"/>`;
+    const sticky=o.kind==='sticky'?stickyPath(o.stickyShape,w,h):undefined;
+    if(sticky){
+      const fill=escapeXml(o.backgroundColor??STICKY_DEFAULT_COLOR);
+      content+=sticky.body?`<path d="${sticky.body}" fill="${fill}"/>`:`<rect width="${w}" height="${h}" fill="${fill}"/>`;
+      if(sticky.fold)content+=`<path d="${sticky.fold}" fill="#000000" fill-opacity="${36/255}"/>`;
+    }
     const align=o.align??'left',x=align==='center'?w/2:align==='right'?w-8:8,size=o.fontSize??22;
-    content+=clipped(text(o.text??'',x,8,w-16,size,align));
+    const label=clipped(text(o.text??'',x,8,w-16,size,align));
+    if(sticky?.body){defs+=`<clipPath id="${id}-paper"><path d="${sticky.body}"/></clipPath>`;content+=`<g clip-path="url(#${id}-paper)">${label}</g>`;}
+    else content+=label;
     if(o.kind==='link')content+=`<path d="M8,${size+10} L${w-8},${size+10}" fill="none" ${stroke}/>`;
   }
   return `<g transform="${transform}" opacity="${graphite?1:o.opacity*(o.kind==='tape'&&o.revealed?0.16:1)}"${usesMultiply(o)?' style="mix-blend-mode:multiply"':''}>${defs?`<defs>${defs}</defs>`:''}${content}</g>`;

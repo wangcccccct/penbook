@@ -1,3 +1,4 @@
+import { datedPlannerWizard } from './dated-planner-dialog';
 import {normalizeShapeFillStyle,type ShapeFillStyle} from './shape-style';
 import {copyInkProfile,readInkPresets,type InkPreset} from './ink-presets';
 import {normalizeToolbar,type ToolbarPreferences} from './writing-toolbar';
@@ -68,6 +69,10 @@ export default class PenbookPlugin extends Plugin {
     this.registerView(VIEW_TYPE,leaf=>new PenbookView(leaf,this));this.registerExtensions(['penbook'],VIEW_TYPE);
     this.addRibbonIcon('pb-pen','新建手写笔记本',()=>void this.createNotebook());
     this.addCommand({id:'new-notebook',name:'新建手写笔记本',callback:()=>void this.createNotebook()});
+    this.addCommand({id:'new-dated-planner',name:'新建手写计划本',callback:()=>{
+      void datedPlannerWizard(this.app).then(async book=>{if(book)await this.createNotebook(book.title,book);})
+        .catch(()=>{new Notice('无法创建手写计划本，请检查资料库文件夹和存储空间。');});
+    }});
     this.addCommand({id:'library',name:'笔记本列表',callback:()=>new Library(this).open()});
     this.addCommand({id:'import-pdf',name:'从 PDF 创建手写笔记本',callback:()=>void this.fromPdf()});
     this.addCommand({id:'open-local-diagnostics',name:'查看本次会话的本地诊断',callback:()=>new DiagnosticsPanel(this).open()});

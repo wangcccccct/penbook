@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.28
+
+- Create a local writable dated planner with linked month and week pages.
+- Filter the notebook library by folder and optionally include child folders; user-owned paper templates stay in their gallery.
+- Add round and folded sticky note shapes; older notes keep their original appearance.
+
 ## 0.3.27
 
 - Add same-page shapes connectors that snap to actual outlines and follow the shapes through a move, resize, rotation or mirror.
