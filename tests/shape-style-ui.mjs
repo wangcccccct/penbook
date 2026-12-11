@@ -275,9 +275,10 @@ const source=`
    };
    const modeToggle=()=>Array.from(v.contextEl.querySelectorAll('button')).find(b=>b.title==='套索类型');
    for(const [tool,art] of [['矩形框选',SELECTION_ICONS.box],['多边形套索',SELECTION_ICONS.polygon],['手绘套索',ICONS.lasso]]){
-     expect(modeToggle(),ICONS.lasso);check(modeToggle().querySelectorAll('svg').length===2,'stable rope and small caret in mode button');
-     modeToggle().click();await tick();const choice=button(panel(),tool);check(pathOf(choice)===art,'type-specific art only inside menu');
+     check(modeToggle().querySelectorAll('svg').length===2,'mode glyph and small caret in mode button');
+     modeToggle().click();await tick();const choice=button(panel(),tool);check(pathOf(choice)===art,'type-specific art inside menu');
      choice.click();await wait(()=>modeToggle()?.getAttribute('aria-label')==='套索类型：'+tool,'readable actual tool selection');
+     expect(modeToggle(),art);
    }
    expect(byLabel(v.contextEl,'套索对象筛选'),SELECTION_ICONS.filter);
    const snap=byLabel(v.contextEl,'移动吸附');
@@ -313,7 +314,7 @@ const source=`
    const beforeStyle=v.undoStack.length;
    byLabel(bottom,'修改描边和填充颜色').click();changeFill(panel(),'选区填充','custom','#48b644');await tick();
    check(round.fillColor==='#48b644'&&round.fill&&v.undoStack.length===beforeStyle+1,'floating color chip applies shape fill without losing outline');
-   byLabel(bottom,'修改图形线条').click();mode(panel(),'线型','dashed');button(panel(),'应用线条').click();await tick();
+   byLabel(bottom,'修改图形线条').click();mode(panel(),'线型','dashed');button(panel(),'应用线型').click();await tick();
    check(round.strokeStyle==='dashed'&&v.undoStack.length===beforeStyle+2,'floating line chip applies line style without implicit resize');
    const edit=byLabel(v.selectionBar,'编辑轮廓');check(edit,'explicit edit contour available');edit.click();await tick();
    check(v.contextEl.querySelectorAll('button').length===3&&[...v.contextEl.querySelectorAll('button')].every(b=>!b.textContent),'upper lasso has exactly three compact icon buttons');

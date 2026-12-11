@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.44
+
+- The selection width slider updates eligible items on the page as it moves; a completed adjustment is one undo step. The separate line-pattern control still applies only to eligible shapes.
+- Use icon-only controls for Reading, Fit width, and the selected sticky-note shape, with accessible names unchanged.
+
 ## 0.3.43
 
 - Freehand graphite starts under the pencil and keeps deposited texture in place as a stroke grows or turns back. Existing notes and ruler-guided drawing retain their appearance.

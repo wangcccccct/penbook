@@ -977,7 +977,7 @@ export default {
   "应用收藏：{0}，{1}，笔宽 {2}": "Apply favorite: {0}, {1}, pen width {2}",
   "应用填充": "Apply fill",
   "应用外形": "Apply shape",
-  "应用线条": "Apply line style",
+  "应用线型": "Apply line pattern",
   "应用页码（替换所选）": "Apply page numbers (replace selection)",
   "应用纸张样式": "Apply paper style",
   "荧光笔": "Highlighter",

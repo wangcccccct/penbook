@@ -7,10 +7,10 @@ let popoverAnchor:HTMLElement|undefined;
 const anchorKey=(el:HTMLElement)=>el.dataset.pbPopoverKey??el.getAttribute('aria-label');
 function sameAnchor(el:HTMLElement){return el===popoverAnchor||!!popoverAnchor&&!!anchorKey(el)&&anchorKey(el)===anchorKey(popoverAnchor);}
 export function dismissPopoverFor(anchor:HTMLElement){if(closePopover&&sameAnchor(anchor)){closePopover();return true;}return false;}
-export function popover(anchor:HTMLElement,build:(content:HTMLElement,close:()=>void)=>void){
+export function popover(anchor:HTMLElement,build:(content:HTMLElement,close:()=>void)=>void,onClose?:()=>void){
   closePopover?.();const {doc,win}=anchor;const panel=doc.body.createDiv('pb-popover');panel.setAttribute('role','dialog');const arrow=doc.body.createDiv('pb-popover-arrow');const events=new AbortController();
   let observer:ResizeObserver|undefined,closed=false;
-  const close=()=>{if(closed)return;closed=true;observer?.disconnect();events.abort();panel.remove();arrow.remove();if(closePopover===close){closePopover=undefined;popoverAnchor=undefined;}if(anchor.isConnected)anchor.focus({preventScroll:true});};closePopover=close;popoverAnchor=anchor;
+  const close=()=>{if(closed)return;closed=true;observer?.disconnect();events.abort();panel.remove();arrow.remove();if(closePopover===close){closePopover=undefined;popoverAnchor=undefined;}if(anchor.isConnected)anchor.focus({preventScroll:true});onClose?.();};closePopover=close;popoverAnchor=anchor;
   const original=anchor.getBoundingClientRect();
   const position=()=>{const r=anchor.isConnected?anchor.getBoundingClientRect():original,below=win.innerHeight-r.bottom-20,above=panel.scrollHeight>below&&r.top-20>below;panel.style.maxHeight=`${Math.max(120,Math.min(win.innerHeight-16,above?r.top-20:below))}px`;const width=panel.offsetWidth,height=panel.offsetHeight,left=Math.max(8,Math.min(r.left+r.width/2-width/2,win.innerWidth-width-8)),top=Math.max(8,Math.min(win.innerHeight-height-8,above?r.top-height-12:r.bottom+12));panel.style.left=`${left}px`;panel.style.top=`${top}px`;arrow.style.left=`${left+Math.max(18,Math.min(width-18,r.left+r.width/2-left))-6}px`;arrow.style.top=`${above?top+height-6:top-6}px`;arrow.toggleClass('pb-arrow-above',above);};
   build(panel,close);position();observer=new ResizeObserver(position);observer.observe(panel);
