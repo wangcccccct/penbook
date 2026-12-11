@@ -221,19 +221,21 @@ export async function androidInkRecognizeText(req:RequestSettings&{locale:string
  const best=result.candidates[0];if(!best)return err('response');
  return {text:best.label,model:result.model};
 }
+export const ANDROID_TEXT_GESTURES=['arch:above','arch:below','caret:above','caret:below','circle','corner:downleft','scribble','strike','verticalbar','writing'] as const;
+export type AndroidTextGesture=typeof ANDROID_TEXT_GESTURES[number];
+export async function androidInkGestureLabel(req:RequestSettings&{stroke:AndroidInkStroke;locale?:string},r:AndroidInkRuntime):Promise<AndroidTextGesture|undefined>{
+ ready(req);
+ if(req.locale!==undefined&&(!modelId(req.locale)||!req.locale.endsWith('-x-gesture')))return;
+ const strokes=copyStrokes([req.stroke],1);
+ const input:Input={contentType:'Gesture',...(req.locale?{locale:req.locale}:{}),strokes,issuedAtMs:epoch(r)};
+ const result=resultFor(await sealedExchange(req,r,input,2500),'Gesture',req.locale);
+ if(!result.model.endsWith('-x-gesture'))return;
+ const [first,...rest]=result.candidates;
+ if(!first||rest.some(n=>n.score!==undefined&&first.score!==undefined&&n.score<=first.score))return;
+ // Respect the official candidate order and exact spelling; never promote a lower candidate.
+ return ANDROID_TEXT_GESTURES.find(label=>label===first.label);
+}
 export async function androidInkClassifyGesture(req:RequestSettings&{hasLocalTarget:boolean;stroke:AndroidInkStroke;locale?:string},r:AndroidInkRuntime):Promise<boolean>{
  if(!req.hasLocalTarget)return false;
- try{
-  ready(req);
-  if(req.locale!==undefined&&(!modelId(req.locale)||!req.locale.endsWith('-x-gesture')))return false;
-  const strokes=copyStrokes([req.stroke],1);
-  const input:Input={contentType:'Gesture',...(req.locale?{locale:req.locale}:{}),strokes,issuedAtMs:epoch(r)};
-  const result=resultFor(await sealedExchange(req,r,input,2500),'Gesture',req.locale);
-  if(!result.model.endsWith('-x-gesture'))return false;
-  const [first,...rest]=result.candidates;
-  if(!first||first.label!=='scribble')return false;
-  // Model says candidates are already ordered by plausibility. Do not re-rank
-  // or fabricate a confidence percentage. A stated tie/malformed rank is unsafe.
-  return !rest.some(n=>n.score!==undefined&&first.score!==undefined&&n.score<=first.score);
- }catch{return false;}
+ try{return await androidInkGestureLabel(req,r)==='scribble';}catch{return false;}
 }

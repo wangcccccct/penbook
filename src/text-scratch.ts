@@ -1,3 +1,4 @@
+import type {TextGestureTarget} from './penbook-text-gestures';
 import {localPoint,type Item} from './model';
 import {corners} from './selection-layout';
 import type {ScratchTrace} from './scratch-gesture';
@@ -39,7 +40,7 @@ function svgTextRun(raw:string,span:SVGTSpanElement){
   if(span.getNumberOfChars()!==text.length)return;
   return {text,index:(i:number)=>kept.get(i)};
 }
-function runs(ctx:CanvasRenderingContext2D,o:Item,source:SVGTextElement|undefined):Run[]|undefined{
+function runs(ctx:CanvasRenderingContext2D,o:Item,source:SVGTextElement|undefined,includeSpaces=false):Run[]|undefined{
   const text=o.text!,size=o.fontSize??22,h=o.lineHeight??1.4,align=o.align??'left';
   if(text.length>1800||rtl.test(text)||!['left','center','right'].includes(align)||size<=0||h<=0||![size,h].every(Number.isFinite))return;
   const clusters=segment(text);if(!clusters)return;
@@ -70,10 +71,10 @@ function runs(ctx:CanvasRenderingContext2D,o:Item,source:SVGTextElement|undefine
       const c=clusters[j];
       // A legacy codepoint wrap may split a grapheme. Never infer partial text.
       if(c.start<row.start||c.end>row.end)return;
-      if(blank.test(c.text))continue;
+      if(blank.test(c.text)&&!includeSpaces)continue;
       const start=c.start-row.start,end=c.end-row.start;
       const from=svg?.index(start),to=svg?.index(end-1);
-      if(span&&(from===undefined||to===undefined))return;
+      if(span&&(from===undefined||to===undefined)){if(blank.test(c.text))continue;return;}
       const a=span?span.getStartPositionOfChar(from!).x:x+ctx.measureText(row.text.slice(0,start)).width;
       const b=span?span.getEndPositionOfChar(to!).x:x+ctx.measureText(row.text.slice(0,end)).width;
       if(![a,b].every(Number.isFinite)||b<=a||lefts.length&&a<lefts.at(-1)!.right-.5)return;
@@ -90,6 +91,33 @@ function runs(ctx:CanvasRenderingContext2D,o:Item,source:SVGTextElement|undefine
   return result;
 }
 
+/** Keep the same wrapping and glyph metrics as committed Penbook text. */
+export function scribbleTextGeometry(doc:Document,o:Item,source?:SVGTextElement):TextGestureTarget|undefined{
+ if(!editableScratchText(o))return;
+ const raw=o.text!,ctx=doc.createElement('canvas').getContext('2d');
+ if(!ctx)return;
+ ctx.font=`${o.italic?'italic ':''}${o.bold?'bold ':''}${o.fontSize??22}px ${o.font??'sans-serif'}`;
+ ctx.textAlign='left';ctx.direction='ltr';
+ const layout=runs(ctx,o,source,true);
+ if(!layout?.length)return;
+ const glyphs:TextGestureTarget['glyphs'][number][]=[],carets:TextGestureTarget['carets'][number][]=[];
+ for(const [line,row] of layout.entries()){
+  ctx.textBaseline=row.baseline;
+  const bounds=ctx.measureText(row.text),top=Math.max(0,row.y-bounds.actualBoundingBoxAscent),bottom=Math.min(o.bh,row.y+bounds.actualBoundingBoxDescent);
+  if(!Number.isFinite(top)||!Number.isFinite(bottom)||bottom<=top)continue;
+  const center=(top+bottom)/2;let prev:number|undefined;
+  for(const p of row.lefts){
+   const left=Math.max(0,p.left),right=Math.min(o.bw,p.right);
+   if(right<=left)continue;
+   glyphs.push({from:p.start,to:p.end,left,right,top,bottom,line});
+   if(prev!==p.start)carets.push({x:left,y:center,pos:p.start,height:bottom-top,line});
+   carets.push({x:right,y:center,pos:p.end,height:bottom-top,line});
+   prev=p.end;
+  }
+ }
+ if(!glyphs.length)return;
+ return {id:o.id,length:raw.length,charAt:n=>raw.charAt(n),glyphs,carets};
+}
 /** Use real raster glyph ink intersected with the completed gesture. No text edits here. */
 export function scratchTextMatch(doc:Document,trace:ScratchTrace,items:readonly Item[],before:ReadonlyMap<string,Before>,source:(o:Item)=>SVGTextElement|null|undefined):TextScratch|null|'ambiguous'{
   if(!before.size)return null;

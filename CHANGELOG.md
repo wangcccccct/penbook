@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.24
+
+- Add a Penbook-only stylus handwriting mode to the Text tool. A pen hold opens a local writing pad; preview and confirm recognized text before changing the page.
+- Circle visible, contiguous text to select actual editable characters. Use recognized scratch, caret and other supported marks only at verified locations.
+- Keep ordinary canvas ink, native system text input, and other Obsidian editors unchanged.
+
 ## 0.3.23
 
 - Drag an editable selection to a visible adjacent page in continuous or two-page view, with a clear drop target and one undo.

@@ -292,3 +292,12 @@
 .pb-custom-paper-list li button{inline-size:100%;min-height:36px;white-space:normal}
 .pb-custom-paper-preview{display:grid;justify-items:center;gap:.4rem}
 .pb-custom-paper-preview canvas{max-inline-size:100%;border:1px solid var(--background-modifier-border)}
+
+/* Scribble is a scoped Text-tool action, not a replacement for canvas ink or native text. */
+.pb-scribble-live{position:fixed;inset:0;width:100vw;height:100vh;z-index:var(--layer-popover,100);pointer-events:none}
+.pb-scribble-live polyline{fill:none;stroke:var(--interactive-accent);stroke-width:2.3;stroke-linecap:round;stroke-linejoin:round}
+.pb-scribble-panel{position:fixed;z-index:calc(var(--layer-popover,100) + 2);box-sizing:border-box;width:min(398px,calc(100vw - 16px));max-height:calc(100dvh - 16px);display:flex;flex-direction:column;gap:8px;overflow:auto;box-shadow:var(--shadow-l);border:1px solid var(--background-modifier-border)}
+.pb-scribble-panel p{font-size:var(--font-ui-smaller);color:var(--text-muted);margin:0}
+.pb-scribble-pad{display:block;box-sizing:border-box;width:100%;height:clamp(100px,24vh,180px);flex-shrink:0;touch-action:none;border-radius:8px;border:1px solid var(--background-modifier-border);background:var(--background-primary)}
+.pb-scribble-actions{display:flex;flex-wrap:wrap;gap:6px}
+.pb-scribble-panel [hidden]{display:none}

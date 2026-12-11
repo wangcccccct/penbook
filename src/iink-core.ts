@@ -1,3 +1,4 @@
+import {normalizeLiveInk,LIVE_POINT_LIMIT,type LiveInkStroke} from './live-ink';
 import {coveredByTape} from './ink-concealment';
 import type {Item,Page} from './model';
 export type IinkMode='recognizer'|'legacy';
@@ -182,33 +183,46 @@ export async function recognizeSelection(request:{prefs:IinkPrefs;device:IinkDev
  return safeResult(task,type,raw);
 }
 
+/** New handwritten input only. The existing note is never included in this request. */
+export async function recognizeLiveIinkText(req:{prefs:IinkPrefs;device:IinkDevice;strokes:readonly LiveInkStroke[];signal?:AbortSignal},runtime:IinkRuntime){
+ const {prefs,device,signal}=req;
+ if(signal?.aborted)throw new IinkIssue('cancelled');
+ if(!eligibleDevice(prefs,device))throw new IinkIssue('disabled');
+ const raw=normalizeLiveInk(req.strokes);
+ if(!raw.length)throw new IinkIssue('empty-selection');
+ const strokes=raw.map(({x,y})=>({x,y})); // Compatibility: no invented time/pressure or note context.
+ const body=bodyOf('Text',prefs,{strokes,countPoints:strokes.reduce((n,s)=>n+s.x.length,0)});
+ if(utf8(body).length>MAX_BYTES)throw new IinkIssue('too-large');
+ const url=iinkEndpoint(prefs.url,prefs.mode),{type,raw:response}=await sendIink(url,prefs.auth,body,'text/plain,'+JIIX+',application/json',signal,runtime,15000);
+ return safeResult('Text',type,response).text;
+}
 export function useExternalScratch(prefs:IinkPrefs,device:IinkDevice){
  return prefs.externalScratch===true&&prefs.mode==='recognizer'&&eligibleDevice(prefs,device);
 }
-/** Inputs are the single NEW stylus trajectory only. Local target scope is supplied
- * by the caller as the already-verified boolean, never sent to the provider. */
-export async function classifyExternalScratch(request:{prefs:IinkPrefs;device:IinkDevice;points:readonly (readonly [number,number,number?])[];hasLocalTarget:boolean;signal?:AbortSignal},runtime:IinkRuntime):Promise<boolean>{
- const {prefs,device,points,hasLocalTarget,signal}=request;
- if(!hasLocalTarget||signal?.aborted||!useExternalScratch(prefs,device)||!points.length||points.length>4096)return false;
- try{
-  const xs:number[]=[],ys:number[]=[];let left=Infinity,top=Infinity;
-  for(const [x,y] of points){
-   if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>10000||Math.abs(y)>10000)return false;
-   xs.push(x);ys.push(y);left=Math.min(x,left);top=Math.min(y,top);
-  }
-  const round=(v:number)=>Math.round(v*1000)/1000;
-  const body=JSON.stringify({contentType:'Gesture',scaleX:SCALE,scaleY:SCALE,strokes:[{x:xs.map(v=>round(v-left)),y:ys.map(v=>round(v-top))}]});
-  if(utf8(body).length>MAX_BYTES)return false;
-  const url=iinkEndpoint(prefs.url,'recognizer'),{type,raw}=await sendIink(url,prefs.auth,body,JIIX+',application/json',signal,runtime,2500,16*1024);
-  if(type!==JIIX&&type!=='application/json')return false;
-  const value:unknown=JSON.parse(raw);
-  if(!onlyObjectKeys(value,['version','id','type','bounding-box','gestures'])||member(value,'type')!=='Gesture')return false;
-  const items=member(value,'gestures');
-  if(!Array.isArray(items)||items.length!==1)return false;
-  const result:unknown=items[0],strokes=member(result,'strokes');
-  return onlyObjectKeys(result,['id','type','bounding-box','strokes'])&&member(result,'type')==='scratch'
-   &&(strokes===undefined||Array.isArray(strokes)&&strokes.length===1);
- }catch {return false;} // Never chain another provider or treat absence as erase.
+const IINK_TEXT_GESTURES=['scratch','surround','top-bottom'] as const;
+type IinkTextGesture=typeof IINK_TEXT_GESTURES[number];
+/** Keep public REST JIIX shape labels distinct from native MyScript SDK callbacks. */
+export async function classifyLiveIinkGesture(req:{prefs:IinkPrefs;device:IinkDevice;stroke:LiveInkStroke;signal?:AbortSignal},runtime:IinkRuntime):Promise<IinkTextGesture|undefined>{
+ const {prefs,device,signal}=req;
+ if(signal?.aborted)throw new IinkIssue('cancelled');
+ if(!eligibleDevice(prefs,device)||prefs.mode!=='recognizer')throw new IinkIssue('disabled');
+ const st=normalizeLiveInk([req.stroke])[0];if(!st)return;
+ const body=JSON.stringify({contentType:'Gesture',scaleX:SCALE,scaleY:SCALE,strokes:[{x:st.x,y:st.y}]});
+ if(utf8(body).length>MAX_BYTES)return;
+ const url=iinkEndpoint(prefs.url,'recognizer'),{type,raw}=await sendIink(url,prefs.auth,body,JIIX+',application/json',signal,runtime,2500,16*1024);
+ if(type!==JIIX&&type!=='application/json')return;
+ const value:unknown=JSON.parse(raw);
+ if(!onlyObjectKeys(value,['version','id','type','bounding-box','gestures'])||member(value,'type')!=='Gesture')return;
+ const items=member(value,'gestures');
+ if(!Array.isArray(items)||items.length!==1)return;
+ const result:unknown=items[0],strokes=member(result,'strokes'),label=member(result,'type');
+ if(!onlyObjectKeys(result,['id','type','bounding-box','strokes'])||strokes!==undefined&&(!Array.isArray(strokes)||strokes.length!==1))return;
+ return IINK_TEXT_GESTURES.find(l=>l===label);
+}
+/** Preserve the original canvas scope and fail-closed boolean without affecting the text tool. */
+export async function classifyExternalScratch(req:{prefs:IinkPrefs;device:IinkDevice;points:readonly (readonly [number,number,number?])[];hasLocalTarget:boolean;signal?:AbortSignal},runtime:IinkRuntime):Promise<boolean>{
+ if(!req.hasLocalTarget||!useExternalScratch(req.prefs,req.device)||req.points.length>LIVE_POINT_LIMIT)return false;
+ try{return await classifyLiveIinkGesture({...req,stroke:req.points.map(([x,y])=>({x,y}))},runtime)==='scratch';}catch{return false;}
 }
 function onlyObjectKeys(value:unknown,keys:string[]){
  return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).every(k=>keys.includes(k));

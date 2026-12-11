@@ -58,6 +58,12 @@ for(const invalid of [fixture.plain.writingResult,{...fixture.plain.fakeResult,c
  {...fixture.plain.fakeResult,candidates:[{label:'unknown'}]},
  {...fixture.plain.fakeResult,contentType:'Math'},
  {...fixture.plain.fakeResult,model:'en'}])assert.equal(await core.androidInkClassifyGesture(g,reply(invalid)),false);
+for(const label of ['arch:above','arch:below','caret:above','caret:below','circle','corner:downleft','scribble','strike','verticalbar','writing']){
+ const payload={...fixture.plain.fakeResult,candidates:[{label,score:.1},{label:'writing',score:.7}]};
+ assert.equal(await core.androidInkGestureLabel(g,reply(payload)),label);
+}
+assert.equal(await core.androidInkGestureLabel(g,reply({...fixture.plain.fakeResult,candidates:[{label:'unknown'},{label:'scribble'}]})),undefined);
+assert.equal(await core.androidInkGestureLabel(g,reply({...fixture.plain.fakeResult,candidates:[{label:'caret:below',score:.2},{label:'writing',score:.2}]})),undefined);
 const caps=await core.androidInkCapabilities(s,reply(fixture.plain.capabilitiesResult,input=>assert.deepEqual(input,fixture.plain.capabilities)));
 assert.deepEqual(caps.supportedContentTypes,['Text','Gesture']);assert.deepEqual(caps.unsupportedContentTypes,['Math']);assert.equal(caps.textModels[0].state,'not-downloaded');
 await assert.rejects(core.androidInkCapabilities(s,reply({...fixture.plain.capabilitiesResult,supportedContentTypes:['Text','Unknown']})),err('response'));
