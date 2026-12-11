@@ -1,5 +1,6 @@
-## Faster mobile V2 opening / 移动端打开笔记本
+## Android V2 opening and saving
 
-- Detect the archive format and open it using one file session, instead of staging the same large archive twice. Library previews and search load the checked index rather than inflating page contents.
-- Prioritize the first visible page over its PDF thumbnail. Visible thumbnails allocate canvases as needed; the primary page reports an actionable error when the host cannot create a canvas.
-- The storage format and append-only verification are unchanged. Android still needs to stage the archive once when the host does not support reliable ranges. No simulated mobile or physical-device performance claim is made.
+- Newer Android hosts must pass an exact small-file seek check before Penbook trusts native range responses. Older hosts keep one disk-backed snapshot. Ordinary saves never create two more full archive snapshots: they check the previous committed directory and new bytes with one bounded read-through, then append the new footer only after validation.
+- ZIP writes are batched, the previous complete generation remains readable after a partial write, and an autosave error leaves changes pending in the editor. Android also limits background PDF raster work and keeps the nearby page surfaces mounted.
+- Older Android still needs enough local storage for the initial snapshot and a reliable local stream. The notebook format has not changed.
+- Built and checked locally on Mac. The native disk tests cover stream verification, corruption rejection and interrupted footer recovery; no mobile simulation or physical-phone test was performed.

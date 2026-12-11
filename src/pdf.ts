@@ -23,10 +23,14 @@ export class PDFs {
   private worker?:pdfjs.PDFWorker;
   private port?:Worker;
   private renders=new Set<pdfjs.RenderTask>();
-  private queue=new RenderQueue(2);
+  private queue:RenderQueue;
   private vectorQueue=new RenderQueue(1);
   private vectorCache=new BudgetCache<string,PdfVectorPlacement|null>(12*1024*1024);
-  private backgrounds=new BudgetCache<string,HTMLCanvasElement>(32*1024*1024,canvas=>{canvas.width=canvas.height=1;});
+  private backgrounds:BudgetCache<string,HTMLCanvasElement>;
+  constructor(constrained=false){
+    this.queue=new RenderQueue(constrained?1:2);
+    this.backgrounds=new BudgetCache<string,HTMLCanvasElement>((constrained?12:32)*1024*1024,canvas=>{canvas.width=canvas.height=1;});
+  }
   private generation=0;
   private leases=new Map<string,number>();
   private sizes=new Map<string,number>();

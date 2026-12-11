@@ -1,7 +1,10 @@
 // Mobile range I/O shared with Penbook's V2 editor. It never calls readBinary.
 // Older iOS Capacitor reads non-media URLs in one native allocation, even for
 // Range requests. Probe a 3-byte hidden file, never the user's large archive.
+import {checkStream} from './mobile-commit.mjs';
 const MIB = 1024 * 1024;
+// The host bridge cannot stream a response through requestUrl.
+const nativeFetch=(...args)=>window.fetch(...args);
 const probes = new WeakMap();
 const nonce = () =>
     [...crypto.getRandomValues(new Uint8Array(16))].map((n) => n.toString(16).padStart(2, "0")).join("");
@@ -83,6 +86,35 @@ async function iOSUsesMedia(adapter, path, fetcher) {
     }
     return probe;
 }
+const androidProbes=new WeakMap();
+async function androidCanSeek(adapter,path,fetcher){
+ let probe=androidProbes.get(adapter);
+ if(!probe){
+  probe=(async()=>{
+   const name=mobileStagingPath(path,'penbook');
+   try{
+    await adapter.writeBinary(name,Uint8Array.of(113,79,22,41,56,82,97).buffer);
+    const a=await sample(adapter,name,7,2,2,fetcher),b=await sample(adapter,name,7,5,2,fetcher);
+    return a[0]===22&&a[1]===41&&b[0]===82&&b[1]===97;
+   }catch{return false}
+   finally{if(await adapter.exists(name))await adapter.remove(name)}
+  })();
+  androidProbes.set(adapter,probe);
+ }
+ return probe
+}
+async function androidStream(adapter,path,size,fetcher){
+ const r=await fetcher(local(adapter.getResourcePath(path)),{cache:'no-store',redirect:'error',credentials:'omit'});
+ const n=r.headers.get('content-length');
+ if(r.status!==200||(n!==null&&Number(n)!==size)||!r.body?.getReader){
+  await r.body?.cancel().catch(()=>{});throw Error('Android did not expose a local file stream.');
+ }
+ return r.body
+}
+export async function verifyAndroidAppend(adapter,path,size,stamp,ranges,fetcher=nativeFetch){
+ await checkStream(await androidStream(adapter,path,size,fetcher),size,ranges);
+ demand(mobileStamp(await adapter.stat(path))===stamp,'File changed during Android append verification');
+}
 // Android Capacitor through 7.x may report 206 without seeking its stream.
 // Its normal local 200 response is a native file InputStream. Spill it to a
 // private temporary on-disk chunk cache, never to a whole ArrayBuffer.
@@ -97,17 +129,7 @@ async function spoolAndroid(adapter, path, st, fetcher) {
     try {
         await adapter.mkdir(folder);
         created = true;
-        const response = await fetcher(local(adapter.getResourcePath(path)), {
-            cache: "no-store",
-            redirect: "error",
-            credentials: "omit",
-        });
-        const length = response.headers.get("content-length");
-        if (response.status !== 200 || (length !== null && Number(length) !== size) || !response.body?.getReader) {
-            await response.body?.cancel().catch(() => {});
-            throw Error("Android did not expose a local file stream.");
-        }
-        reader = response.body.getReader();
+        reader = (await androidStream(adapter,path,size,fetcher)).getReader();
         let block = new Uint8Array(MIB),
             used = 0,
             total = 0,
@@ -140,6 +162,7 @@ async function spoolAndroid(adapter, path, st, fetcher) {
         let cacheIdx = -1,
             cache;
         return {
+            androidSequential:true,
             size,
             stamp,
             async assertCurrent() {
@@ -198,10 +221,13 @@ async function spoolAndroid(adapter, path, st, fetcher) {
     }
 }
 
+export async function needsAndroidSequential(adapter,path,{android=false,fetcher=nativeFetch}={}){
+ return android&&!(await androidCanSeek(adapter,path,fetcher))
+}
 export async function openMobileRange(
     adapter,
     path,
-    { iOS = false, android = false, fetcher = fetch, media = false } = {}
+    { iOS = false, android = false, fetcher = nativeFetch, media = false } = {}
 ) {
     demand(
         typeof adapter.getResourcePath === "function" && typeof fetcher === "function",
@@ -210,7 +236,7 @@ export async function openMobileRange(
     const st = await adapter.stat(path),
         stamp = mobileStamp(st);
     demand(st?.type === "file" && Number.isSafeInteger(st.size) && st.size >= 0, "Missing or invalid mobile file");
-    if (android) return spoolAndroid(adapter, path, st, fetcher);
+    if (st.size>0 && await needsAndroidSequential(adapter,path,{android,fetcher})) return spoolAndroid(adapter, path, st, fetcher);
     const size = st.size;
     let view = path,
         temporary,
