@@ -72,14 +72,14 @@ const run=async()=>{
      const gBack=await graphics.withDocument('contourPdf',book,doc=>importPdfPages(doc,'contourPdf','contour.pdf',book));
      check(gBack[0].items[0]?.smoothContour===true&&JSON.stringify(gBack[0].items[0].points)===JSON.stringify(smooth.points),'contour stays editable and smooth after PDF roundtrip '+test);
      const a=shape('rectangle',20,20,35,25,0),b=shape('ellipse',110,62,40,35,0);
-     const c={...item('shape',0,0,1,1,'#166844'),shape:'polyline',width:3,connector:{from:snapConnector([a],[55,31],6).end,to:snapConnector([b],[110,79],6).end,axis:'y',offset:11}};
+     const c={...item('shape',0,0,1,1,'#166844'),shape:'polyline',width:3,connector:{from:snapConnector([a],[55,31],6).end,to:snapConnector([b],[110,79],6).end,axis:'y',offset:11,bends:[[-20,-11],[2,22],[20,-10]]}};
      const wire={...p,items:[a,b,c]},wireBook={...book,pages:[wire]};refreshPageConnectors(wire.items);
      const wireCanvas=snapshot(await graphics.canvas(wire,wireBook,r,1),w,h);
      const wireSvg=compare(wireCanvas,snapshot(await renderSvg(wire,bg,wireBook,r),w,h));
      const wirePng=compare(wireCanvas,snapshot(await decode((await graphics.canvas(wire,wireBook,r,1)).toDataURL(),w,h),w,h));
      const wireBytes=await graphics.export(wireBook,[wire],r,'all');
      const wireDoc=await PDFDocument.load(wireBytes),wirePage=wireDoc.getPage(0),dict=wireDoc.context.lookup(wirePage.node.Annots().asArray()[2],PDFDict);
-     check(dict.get(PDFName.of('Subtype')).toString()==='/PolyLine'&&dict.get(PDFName.of('Vertices')).size()===12,'connector is interoperable PDF polyline');
+     check(dict.get(PDFName.of('Subtype')).toString()==='/PolyLine'&&dict.get(PDFName.of('Vertices')).size()===c.points.length*2,'full multi-bend connector is interoperable PDF polyline');
      book.resources.wirePdf={data:encode(wireBytes),name:'wire.pdf',type:'pdf',mime:'application/pdf'};
      const wirePDF=compare(wireCanvas,snapshot(await graphics.canvas({...p,items:[],background:{resource:'wirePdf'},backgroundCrop:undefined},book,r,1),w,h));
      check(wireSvg.mean<1.4&&wirePng.mean<.6&&wirePDF.mean<1.5&&wirePDF.severe<.025,'connector across Canvas/SVG/PNG/PDF '+JSON.stringify({wireSvg,wirePng,wirePDF}));

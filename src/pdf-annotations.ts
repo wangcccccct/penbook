@@ -1,3 +1,4 @@
+import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
 import {GRAPHITE_ALPHA,isGraphite} from './graphite';
 import {closedCubics,hasSmoothContour} from './shape-contour';
 import {shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA} from './shape-style';
@@ -87,6 +88,25 @@ export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Pa
       const origin=map(sx,sy+sh),right=map(sx+sw,sy+sh),top=map(sx,sy),m=[right[0]-origin[0],right[1]-origin[1],top[0]-origin[0],top[1]-origin[1],...origin];resources={XObject:{Image:image.ref}};stream=`q ${m.map(number).join(' ')} cm /Image Do Q`;
     }finally{canvas.width=canvas.height=1;}
   }
+  const label=vector!==undefined&&shapeLabelText(o)?shapeLabelFrame(o):undefined;
+  if(label){
+    // Keep the shape appearance vector. Embed only the local label, rendered
+    // by the same Unicode-capable host typography as Canvas/PNG.
+    const canvas=createEl('canvas'),scale=Math.min(3,Math.sqrt(720_000/(label.w*label.h)),2048/Math.max(label.w,label.h));
+    canvas.width=Math.max(1,Math.ceil(label.w*scale));canvas.height=Math.max(1,Math.ceil(label.h*scale));
+    try{
+      const ctx=canvas.getContext('2d')!;ctx.scale(canvas.width/label.w,canvas.height/label.h);ctx.globalAlpha=opacity;
+      paintShapeLabel(ctx,o,{x:0,y:0,w:label.w,h:label.h});
+      const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('无法编码形状标签')),'image/png'));
+      const image=await out.embedPng(await blob.arrayBuffer()),[mx,my]=shapeMirrorSigns(o);
+      const left=mx<0?label.x+label.w:label.x,right=mx<0?label.x:label.x+label.w,
+        bottom=my<0?label.y:label.y+label.h,top=my<0?label.y+label.h:label.y;
+      const l=local(left,bottom),r=local(right,bottom),u=local(left,top);
+      const tm=[r[0]-l[0],r[1]-l[1],u[0]-l[0],u[1]-l[1],l[0],l[1]].map(number).join(' ');
+      resources.XObject={Label:image.ref};stream+=`
+q ${tm} cm /Label Do Q`;
+    }finally{canvas.width=canvas.height=1;}
+  }
   if(o.kind==='text'){resources.Font={Helv:{Type:'Font',Subtype:'Type1',BaseFont:'Helvetica'}};stream=`BT /Helv ${o.fontSize??22} Tf ${rgb(o.color).join(' ')} rg 3 Tr () Tj ET\n${stream}`;}
   const ap=out.context.register(out.context.flateStream(stream,{Type:'XObject',Subtype:'Form',BBox:rect,Resources:resources}));
   let subtype='Stamp';const extra:{InkList?:number[][];QuadPoints?:number[];Name?:string;DA?:PDFString;L?:number[];LE?:string[];Vertices?:number[];A?:{S:string;URI:PDFString};Border?:number[];T?:PDFHexString;Subj?:PDFHexString}={};
@@ -106,7 +126,7 @@ export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Pa
   if(o.pdfMarkup?.lineEndings)extra.LE=o.pdfMarkup.lineEndings;
   if(o.pdfMarkup?.author!==undefined)extra.T=PDFHexString.fromText(o.pdfMarkup.author);
   if(o.pdfMarkup?.subject!==undefined)extra.Subj=PDFHexString.fromText(o.pdfMarkup.subject);
-  const contents=o.kind==='table'?(o.cells??[]).map(r=>r.join('\t')).join('\n'):o.text??o.pdfMarkup?.contents??'',ref=out.context.register(out.context.obj({Type:'Annot',Subtype:subtype,Rect:rect,P:target.ref,F:4,CA:opacity,C:rgb(o.color),BS:{W:width,S:'S'},Contents:PDFHexString.fromText(contents),NM:PDFString.of(o.id),AP:{N:ap},...extra}));target.node.addAnnot(ref);
+  const contents=o.kind==='table'?(o.cells??[]).map(r=>r.join('\t')).join('\n'):(shapeLabelText(o)||(o.text??o.pdfMarkup?.contents??'')),ref=out.context.register(out.context.obj({Type:'Annot',Subtype:subtype,Rect:rect,P:target.ref,F:4,CA:opacity,C:rgb(o.color),BS:{W:width,S:'S'},Contents:PDFHexString.fromText(contents),NM:PDFString.of(o.id),AP:{N:ap},...extra}));target.node.addAnnot(ref);
   const native:Record<string,unknown>={subtype,color:rgb(o.color).map(v=>Math.round(v*255)),width:o.kind==='link'?0:width,modificationDate:null,rotation:0};
   if(extra.InkList){native.inkLists=extra.InkList;native.opacity=opacity;}
   if(extra.QuadPoints){native.quadPoints=extra.QuadPoints;if(subtype==='Highlight')native.opacity=opacity;}

@@ -1,5 +1,5 @@
 import type { Notebook, Page } from './model';
-import { searchText } from './storage-v2/hooks';
+import { itemSearchText, searchText } from './storage-v2/hooks';
 
 export type PageHit={index:number;pageId:string;kind:'page'|'item'|'pdf'|'ocr'};
 export type BookHit={kind:'book'}|PageHit;
@@ -33,5 +33,5 @@ export function *matchNotebook(index:BookSearchIndex,query:string,scope:'all'|'n
 // Call only after choosing a hit: reading items on an unopened V2 page loads
 // that single entry. Metadata keeps a text summary and does not contain IDs.
 export function findHitObject(p:Page,query:string){
-  return query ? p.items.find(o=>normalizeQuery(o.text??'').includes(query)) : undefined;
+  return query ? p.items.find(o=>normalizeQuery(itemSearchText(o)).includes(query)) : undefined;
 }

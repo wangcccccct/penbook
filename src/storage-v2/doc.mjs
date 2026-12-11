@@ -12,7 +12,7 @@ const M=1024*1024, PAGE=24*M, INDEX=20*M,CH=256*1024;
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const pkey=id=>'pages/'+hash(String(id))+'.json';
 const rkey=(id,r)=>'resources/'+hash(String(id))+(r.type==='pdf'?'.pdf':'.bin');
-const searchable=p=>{const x=lazyPages.get(p);return x&&!x.items?x.search:(p.items??[]).map(i=>i.text??'').join(' ')};
+const searchable=p=>{const x=lazyPages.get(p);return x&&!x.items?x.search:(p.items??[]).map(i=>i.kind==='shape'&&typeof i.shapeLabel==='string'?[i.text??'',i.shapeLabel].filter(Boolean).join(' '):i.text??'').join(' ')};
 const digest=o=>hash(JSON.stringify(o));
 const omit=(obj,...fields)=>Object.fromEntries(Object.keys(obj).filter(k=>!fields.includes(k)).map(k=>[k,obj[k]]));
 const limited=(o,max)=>{const s=JSON.stringify(o);if(Buffer.byteLength(s)>max)throw Error('条目超出安全大小限制，原文件未修改');return o};

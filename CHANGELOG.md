@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.30
+
+- Create connected shapes from directional ports in Quick Diagram mode.
+- Add, move, or remove bends and reconnect ends independently of shape resize or outline editing.
+- Add searchable editable labels inside local closed shapes, and explicitly change a selected regular shape’s type.
+
 ## 0.3.29
 
 - Correct the perspective of a local PNG or JPEG using four movable corners and an explicit preview. The original file and other image instances remain unchanged.

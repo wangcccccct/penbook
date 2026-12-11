@@ -4,8 +4,8 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createDoc,openDoc} from '../src/storage-v2/doc.mjs';
-const result=await build({stdin:{contents:"export * from './src/shape-style';export {item,newBook,parseBook} from './src/model';export {selectionClipboard,pasteItems} from './src/selection-clipboard';",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node'});
-const {item,newBook,parseBook,normalizedFillColor,shapeFill,canFillShape,shapeMirrorSigns,selectedLocalShapes,flipSelectedShapes,selectionClipboard,pasteItems}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
+const result=await build({stdin:{contents:"export * from './src/shape-style';export * from './src/connectors';export {axisResizable} from './src/shape-resize';export {item,newBook,parseBook} from './src/model';export {selectionClipboard,pasteItems} from './src/selection-clipboard';",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node'});
+const {item,newBook,parseBook,normalizedFillColor,shapeFill,canFillShape,shapeMirrorSigns,selectedLocalShapes,flipSelectedShapes,selectionClipboard,pasteItems,ordinaryShapeType,replaceOrdinaryShape,axisResizable,pointAtConnector,snapConnector}=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' != '+b);
 const alpha=item('shape',80,60,104,37,'#103040');
 Object.assign(alpha,{shape:'arrow',rotation:29,bw:80,bh:52,group:'f',points:[[11,4,.4],[76,42,.9]]});
@@ -58,3 +58,34 @@ try{
   const reopened=await openDoc(path);try{assert.deepEqual(reopened.book.pages[0].items,edit);}finally{await reopened.close();}
 }finally{await rm(d,{recursive:true,force:true});}
 console.log('PASS shape style: atomic groups, rotated/nonuniform reflection on both page axes, no unsafe colors, exact legacy object and wire behavior');
+
+const box={...item('shape',20,40,180,80,'#133452'),shape:'rectangle',bw:120,bh:40,rotation:53,shapeMirror:2,width:7,strokeStyle:'dashed',fill:true,fillColor:'#112233',text:'标签',fontSize:13};
+const types=['rectangle','rounded','ellipse','circle','triangle','diamond'];
+for(const start of types){
+ const source=replaceOrdinaryShape(box,start)??box, before=structuredClone(source);
+ for(const finish of types){
+  const next=replaceOrdinaryShape(source,finish);
+  if(start===finish){assert.equal(next,undefined);continue;}
+  assert.equal(ordinaryShapeType(next),finish);
+  for(const prop of ['id','rotation','shapeMirror','width','strokeStyle','color','fill','fillColor','text','fontSize','opacity'])assert.equal(next[prop],source[prop]);
+  near(next.x+next.w/2,source.x+source.w/2);near(next.y+next.h/2,source.y+source.h/2);
+  if(finish==='circle'){assert.equal(next.w,next.h);assert.equal(next.bw,next.bh);near(next.w*next.h,source.w*source.h);near(next.bw*next.bh,source.bw*source.bh);assert(!axisResizable(next));}
+  else for(const prop of ['x','y','w','h','bw','bh'])assert.equal(next[prop],source[prop]);
+  if(finish==='triangle')assert(!axisResizable(next)&&!next.points);
+  if(finish==='ellipse')assert(axisResizable(next));
+ }
+ assert.deepEqual(source,before);
+}
+const capturedEnd=snapConnector([box],[box.x+box.w/2,box.y+box.h/2],Infinity).end;
+assert.equal(capturedEnd.itemId,box.id);for(const type of types.slice(1)){
+ const next=replaceOrdinaryShape(box,type),anchor=pointAtConnector(next,capturedEnd);
+ assert(anchor?.every(Number.isFinite),type+' connector fallback must remain attached');
+}
+const measuredTriangle={...box,shape:'triangle',points:[[10,4,.5],[90,7,.6],[20,38,.7]]};
+assert.equal(replaceOrdinaryShape(measuredTriangle,'triangle'),undefined);
+assert(!replaceOrdinaryShape(measuredTriangle,'rounded').points);
+for(const patch of [{locked:true},{group:'g'},{shape:'polygon',smoothContour:true},{shape:'polyline'},{shape:'line'},{shape:'arrow'},{kind:'text'},{pdfAnnotationId:'id'},{pdfMarkup:{subtype:'Square'}},{pdfNative:{id:'n'}},{connector:{}},{w:0},{rotation:Infinity}]){
+ assert.equal(replaceOrdinaryShape({...box,...patch},'circle'),undefined);
+}
+assert.equal(replaceOrdinaryShape(box,'constructor'),undefined);
+console.log('PASS closed shape replacement: identity, transform and style, real circle/ellipse dimensions, connector outline fallback, blocked unsupported edits');

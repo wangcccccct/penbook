@@ -1,3 +1,4 @@
+import {shapeLabelFrame,shapeLabelText,shapeLabelTextLayout} from './shape-label';
 import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
 import {GRAPHITE_ALPHA,isGraphite} from './graphite';
 import {closedCubics,hasSmoothContour} from './shape-contour';
@@ -64,6 +65,15 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
       else if(o.shape==='diamond')d=`M${w/2},0 L${w},${h/2} L${w/2},${h} L0,${h/2} Z`;
       else{const a=o.points?.[0]??[0,0],b=o.points?.[1]??[w,h],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);d=`M${a[0]},${a[1]} L${b[0]},${b[1]}`;if(o.shape==='arrow')d+=` M${b[0]-16*Math.cos(angle-.45)},${b[1]-16*Math.sin(angle-.45)} L${b[0]},${b[1]} L${b[0]-16*Math.cos(angle+.45)},${b[1]-16*Math.sin(angle+.45)}`;}
       content=`<path d="${d}" ${paint}/>`;
+    }
+    if(shapeLabelText(o)){
+      const label=shapeLabelFrame(o),layout=label&&shapeLabelTextLayout(ctx,o,label);
+      if(label&&layout){
+        const cy=label.y+label.h/2-(layout.lines.length-1)*layout.lh/2,cx=label.x+label.w/2;
+        const reflection=mx<0||my<0?`transform="translate(${mx<0?2*label.x+label.w:0} ${my<0?2*label.y+label.h:0}) scale(${mx} ${my})"`:'';
+        const glyphs=`<text x="${cx}" y="${cy}" dominant-baseline="central" text-anchor="middle" fill="${color}" font-family="${layout.font}" font-size="${layout.size}">${layout.lines.map((line,i)=>`<tspan x="${cx}" dy="${i?layout.lh:0}">${escapeXml(line)}</tspan>`).join('')}</text>`;
+        content+=`<g ${reflection}>${clipped(glyphs,label.x,label.y,label.w,label.h,id+'-text')}</g>`;
+      }
     }
   }else if(o.kind==='tape'){
     content=o.points?`<path d="${ringPath([getStroke(o.points,{size:o.width??24,thinning:0,simulatePressure:false})])}" fill="${color}"/>`:`<rect width="${w}" height="${h}" fill="${color}"/>`;

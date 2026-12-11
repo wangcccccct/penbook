@@ -1,3 +1,4 @@
+import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
 import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
 import { drawDatedPlanner } from './dated-planner';
 import {GRAPHITE_ALPHA,graphiteTexture,isGraphite,type GraphiteTexture} from './graphite';
@@ -138,6 +139,12 @@ export class Renderer {
       else { const a=o.points?.[0]??[0,0], b=o.points?.[1]??[w,h]; ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]); if(o.shape==='arrow') { const angle=Math.atan2(b[1]-a[1],b[0]-a[0]),l=16; ctx.moveTo(b[0]-l*Math.cos(angle-.45),b[1]-l*Math.sin(angle-.45)); ctx.lineTo(b[0],b[1]); ctx.lineTo(b[0]-l*Math.cos(angle+.45),b[1]-l*Math.sin(angle+.45)); } }
       const fill=shapeFill(o);if(fill!==undefined){ctx.save();ctx.fillStyle=fill;ctx.globalAlpha*=SHAPE_FILL_ALPHA;ctx.fill();ctx.restore();}
       ctx.stroke();
+      if(shapeLabelText(o)){
+        const label=shapeLabelFrame(o);
+        if(label){ctx.save();ctx.clip();
+          ctx.translate(mx<0?label.x*2+label.w:0,my<0?label.y*2+label.h:0);ctx.scale(mx,my);
+          paintShapeLabel(ctx,o,label);ctx.restore();}
+      }
     } else if(o.kind==='tape'){ctx.globalAlpha*=o.revealed?.16:1;if(o.points){const pts=getStroke(o.points,{size:o.width??24,thinning:0,simulatePressure:false});if(pts.length){ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(const p of pts.slice(1))ctx.lineTo(p[0],p[1]);ctx.closePath();ctx.fill();}}else ctx.fillRect(0,0,w,h);
     } else if(o.kind==='table') {
       const {rows,columns:cols}=tableSize(o);ctx.beginPath();for(let i=0;i<=rows;i++){ctx.moveTo(0,h*i/rows);ctx.lineTo(w,h*i/rows);}for(let i=0;i<=cols;i++){ctx.moveTo(w*i/cols,0);ctx.lineTo(w*i/cols,h);}ctx.stroke();

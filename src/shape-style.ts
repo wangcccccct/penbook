@@ -65,3 +65,33 @@ export function flipSelectedShapes(objects:readonly Item[],direction:FlipDirecti
     return copy;
   });
 }
+
+export const SHAPE_TYPES={
+  rectangle:'矩形',rounded:'圆角矩形',ellipse:'椭圆',circle:'圆形',triangle:'三角形',diamond:'菱形'
+} as const;
+export type ShapeType=keyof typeof SHAPE_TYPES;
+export function isShapeType(value:unknown):value is ShapeType{
+  return typeof value==='string'&&Object.hasOwn(SHAPE_TYPES,value);
+}
+export function ordinaryShapeType(o:Item):ShapeType|undefined{
+  if(!localShape(o)||o.locked||o.group||o.connector||o.smoothContour||o.eraseMasks?.length||o.frozenInk?.length||
+    !Number.isFinite(o.x)||!Number.isFinite(o.y)||!Number.isFinite(o.rotation)||
+    ![o.w,o.h,o.bw,o.bh].every(n=>Number.isFinite(n)&&n>0)||!isShapeType(o.shape))return;
+  return o.shape==='ellipse'&&!o.ellipseAxes&&Math.abs(o.w-o.h)<=Math.max(o.w,o.h)*1e-6?'circle':o.shape;
+}
+export function replaceOrdinaryShape(o:Item,type:ShapeType):Item|undefined{
+  const previous=ordinaryShapeType(o);
+  if(!previous||!isShapeType(type)||previous===type)return;
+  const result:Item={...o,shape:type==='circle'?'ellipse':type};
+  delete result.points; // Do not carry vertices between different geometry families.
+  delete result.ellipseAxes;
+  if(type==='ellipse')result.ellipseAxes=true;
+  if(type==='circle'){
+    const side=Math.sqrt(o.w)*Math.sqrt(o.h),base=Math.sqrt(o.bw)*Math.sqrt(o.bh);
+    const x=o.x+(o.w-side)/2,y=o.y+(o.h-side)/2;
+    if(![x,y,side,base].every(Number.isFinite)||Math.min(side,base)<=0)return;
+    // Preserve visual and base box areas, hence combined scale, around the same centre.
+    result.x=x;result.y=y;result.w=result.h=side;result.bw=result.bh=base;
+  }
+  return result;
+}

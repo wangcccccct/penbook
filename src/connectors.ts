@@ -3,7 +3,8 @@ import {closedCubics,hasSmoothContour,type XY} from './shape-contour';
 import {shapeMirrorSigns} from './shape-style';
 
 export interface ConnectorEnd { itemId:string; outline:string; segment:number; t:number; reference:XY }
-export interface Connector {from:ConnectorEnd;to:ConnectorEnd;axis:'x'|'y';offset:number}
+export interface Connector {from:ConnectorEnd;to:ConnectorEnd;axis:'x'|'y';offset:number;bends?:XY[]}
+export const MAX_CONNECTOR_BENDS=16;
 const validXY=(v:unknown):v is XY=>Array.isArray(v)&&v.length===2&&Number.isFinite(v[0])&&Number.isFinite(v[1]);
 function validEnd(v:unknown):v is ConnectorEnd{
   if(!v||typeof v!=='object')return false;
@@ -15,7 +16,8 @@ export function validConnector(v:unknown):v is Connector{
   if(!v||typeof v!=='object')return false;
   const o=v as Partial<Connector>;
   return validEnd(o.from)&&validEnd(o.to)&&o.from.itemId!==o.to.itemId&&(o.axis==='x'||o.axis==='y')&&
-    typeof o.offset==='number'&&Number.isFinite(o.offset)&&Math.abs(o.offset)<=1_000_000;
+    typeof o.offset==='number'&&Number.isFinite(o.offset)&&Math.abs(o.offset)<=1_000_000&&
+    (o.bends===undefined||Array.isArray(o.bends)&&o.bends.length<=MAX_CONNECTOR_BENDS&&o.bends.every(v=>validXY(v)&&Math.max(Math.abs(v[0]),Math.abs(v[1]))<=1_000_000));
 }
 type Curve={at:(t:number)=>XY;steps:number};
 const clamp=(v:number)=>Math.min(1,Math.max(0,v));
@@ -108,12 +110,73 @@ export function connectorPath(a:XY,b:XY,axis:Connector['axis'],offset=0,from=a,t
   if(axis==='x'){const x=(from[0]+to[0])/2+offset;return[a,from,[x,from[1]],[x,to[1]],to,b];}
   const y=(from[1]+to[1])/2+offset;return[a,from,[from[0],y],[to[0],y],to,b];
 }
-export function foldedHandle(route:ConnectorRoute):XY{return [(route[2][0]+route[3][0])/2,(route[2][1]+route[3][1])/2];}
-export function connectorItemPath(o:Item):ConnectorRoute|undefined{
+export function foldedHandle(route:readonly XY[]):XY{return [(route[2][0]+route[3][0])/2,(route[2][1]+route[3][1])/2];}
+export function connectorItemPath(o:Item):XY[]|undefined{
   if(![o.x,o.y,o.w,o.h,o.bw,o.bh,o.rotation].every(Number.isFinite)||Math.min(o.w,o.h,o.bw,o.bh)<=0||!Array.isArray(o.points)||
-    o.points.length!==6||!o.points.every(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])))return;
-  const route=o.points.map(([x,y]):XY=>world(o,[x,y])) as ConnectorRoute;
+    (o.points.length<6||o.points.length>6+MAX_CONNECTOR_BENDS*2)||!o.points.every(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1])))return;
+  const route=o.points.map(([x,y]):XY=>world(o,[x,y]));
   return route.every(validXY)?route:undefined;
+}
+const middle=(a:XY,b:XY):XY=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+const sub=(a:XY,b:XY):XY=>[a[0]-b[0],a[1]-b[1]];
+const add=(a:XY,b:XY):XY=>[a[0]+b[0],a[1]+b[1]];
+type Port=NonNullable<ReturnType<typeof connectorPort>>;
+function routed(data:Connector,a:Port,b:Port):{points:XY[];insert:number[];handles:XY[]}{
+  const pivot=middle(a.lead,b.lead);
+  const handles=data.bends?.map(p=>add(p,pivot))??[];
+  if(!handles.length)return{points:connectorPath(a.point,b.point,data.axis,data.offset,a.lead,b.lead),insert:[0,0,1,2,2],handles};
+  const chain=[...handles,b.lead],points=[a.point,a.lead],insert=[0];
+  for(const [i,to] of chain.entries()){
+    const from=points.at(-1)!;
+    const elbow:XY=data.axis==='x'?[to[0],from[1]]:[from[0],to[1]];
+    // Preserve the logical points even where a segment collapses; fallback SVG/PDF uses the whole chain.
+    points.push(elbow,to);insert.push(i,i);
+  }
+  points.push(b.point);insert.push(handles.length);
+  return{points,insert,handles};
+}
+export function connectorLayout(o:Item,byId:ReadonlyMap<string,Item>){
+  const data=o.connector;if(!validConnector(data))return;
+  const a=connectorPort(byId.get(data.from.itemId),data.from),b=connectorPort(byId.get(data.to.itemId),data.to);
+  if(!a||!b)return;
+  return {...routed(data,a,b),pivot:middle(a.lead,b.lead)};
+}
+export function connectorHandles(o:Item):XY[]{
+  const points=connectorItemPath(o),bends=o.connector?.bends;
+  if(!points||!Array.isArray(bends))return [];
+  const pivot=middle(points[1],points.at(-2)!);
+  return bends.filter(validXY).map(v=>add(v,pivot));
+}
+export function connectorBendAt(o:Item,layout:NonNullable<ReturnType<typeof connectorLayout>>,p:XY,tolerance:number){
+  if(!validConnector(o.connector))return;
+  let index=-1,best=tolerance**2;
+  layout.handles.forEach((point,i)=>{const d=dist2(p,point);if(d<=best){index=i;best=d;}});
+  if(index>=0)return index;
+}
+export function addBend(o:Item,layout:NonNullable<ReturnType<typeof connectorLayout>>,p:XY,tolerance:number):{bends:XY[];index:number}|undefined{
+  const data=o.connector;if(!validConnector(data))return;
+  const existing=data.bends?.length?data.bends:undefined;
+  const corners=existing?[]:layout.points.slice(2,4).flatMap((v,i)=>{
+    const a=sub(v,layout.points[i+1]),b=sub(layout.points[i+3],v);
+    return Math.abs(a[0]*b[1]-a[1]*b[0])>1e-6?[{point:v,at:i+2}]:[];
+  });
+  const bends=existing?existing.slice():corners.map(v=>sub(v.point,layout.pivot));
+  if(bends.length>=MAX_CONNECTOR_BENDS)return;
+  let best=tolerance**2,at=-1;
+  for(let i=1;i<layout.points.length;i++){
+    const a=layout.points[i-1],b=layout.points[i],v=sub(b,a),n=v[0]**2+v[1]**2;if(n<1e-12)continue;
+    const d=sub(p,a),t=clamp((d[0]*v[0]+d[1]*v[1])/n),distance=dist2(p,add(a,[v[0]*t,v[1]*t]));
+    if(distance<best){best=distance;at=existing?layout.insert[i-1]:corners.filter(c=>c.at<i).length;}
+  }
+  if(at<0)return;
+  const relative=sub(p,layout.pivot);
+  if(!validXY(relative))return;
+  const index=Math.min(at,bends.length);bends.splice(index,0,relative);return {bends,index};
+}
+export function changedBend(data:Connector,i:number,delta:XY,base?:XY):XY[]|undefined{
+  const bends=data.bends;if(!bends||!Number.isInteger(i)||i<0||i>=bends.length||!validXY(delta))return;
+  const next=add(base??bends[i],delta);if(Math.max(Math.abs(next[0]),Math.abs(next[1]))>1_000_000)return;
+  return bends.map((p,j)=>i===j?next:p);
 }
 export function refreshConnector(o:Item,byId:ReadonlyMap<string,Item>,removeMissing=false):boolean{
   const data=o.connector;if(data===undefined)return false;
@@ -122,9 +185,9 @@ export function refreshConnector(o:Item,byId:ReadonlyMap<string,Item>,removeMiss
   if(!a||!b){
     if(removeMissing){delete o.connector;return true;}return false;
   }
-  const p=connectorPath(a.point,b.point,data.axis,data.offset,a.lead,b.lead),x=Math.min(...p.map(q=>q[0])),y=Math.min(...p.map(q=>q[1])),w=Math.max(1,Math.max(...p.map(q=>q[0]))-x),h=Math.max(1,Math.max(...p.map(q=>q[1]))-y);
+  const p=routed(data,a,b).points,x=Math.min(...p.map(q=>q[0])),y=Math.min(...p.map(q=>q[1])),w=Math.max(1,Math.max(...p.map(q=>q[0]))-x),h=Math.max(1,Math.max(...p.map(q=>q[1]))-y);
   const points=p.map(([u,v]):Point=>[u-x,v-y,.5]);
-  if(o.x===x&&o.y===y&&o.w===w&&o.h===h&&o.rotation===0&&!o.shapeMirror&&o.bw===w&&o.bh===h&&Array.isArray(o.points)&&o.points.length===6&&points.every(([u,v],i)=>o.points?.[i]?.[0]===u&&o.points?.[i]?.[1]===v))return false;
+  if(o.x===x&&o.y===y&&o.w===w&&o.h===h&&o.rotation===0&&!o.shapeMirror&&o.bw===w&&o.bh===h&&Array.isArray(o.points)&&o.points.length===points.length&&points.every(([u,v],i)=>o.points?.[i]?.[0]===u&&o.points?.[i]?.[1]===v))return false;
   Object.assign(o,{x,y,w,h,bw:w,bh:h,rotation:0,points});delete o.shapeMirror;
   return true;
 }

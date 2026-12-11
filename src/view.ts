@@ -1,8 +1,10 @@
+import {canLabelShape,reflectedLabelFrame,sanitizeShapeLabel,shapeLabelFrame,shapeLabelText,SHAPE_LABEL_LIMIT,type ShapeLabelFrame} from './shape-label';
 import {PhotoPerspectiveDialog} from './photo-perspective-dialog';
 import {checkedCrop,MAX_PHOTO_BYTES,photoDimensions,replacementPhotoFrame} from './photo-perspective';
 import {rememberStickyStyle,stickyShape,stickySize,STICKY_SHAPES,type StickyShape,type StickyStyle} from './sticky-appearance';
 import { mountDatedPlannerLinks } from './dated-planner-navigation';
-import {connectorHit,connectorItemPath,connectorPath,connectorPort,foldedHandle,pointAtConnector,refreshConnector,refreshPageConnectors,remapConnector,snapConnector,validConnector,watchConnectorGeometry,type ConnectorEnd} from './connectors';
+import {DIAGRAM_SHAPES,diagramPorts,planQuickDiagram,type DiagramShape,type DiagramSide} from './quick-diagram';
+import {addBend,changedBend,connectorBendAt,connectorHandles,connectorLayout,MAX_CONNECTOR_BENDS,connectorHit,connectorItemPath,connectorPath,connectorPort,foldedHandle,pointAtConnector,refreshConnector,refreshPageConnectors,remapConnector,snapConnector,validConnector,watchConnectorGeometry,type ConnectorEnd} from './connectors';
 import {captureScribblePen,isScribblePen} from './scribble-capture';
 import {ScribblePanel,type ScribbleInsertion} from './scribble-panel';
 import {scribbleRoute,type ScribbleProvider,type ScribbleRoute} from './scribble-route';
@@ -51,7 +53,7 @@ import {selectionToolbarPlacement} from './selection-toolbar-position';
 import {canEditContour,contourWorldNodes,moveContourNode} from './shape-contour';
 import {axisResizable,resizeHandleAt,resizeHandles,resizeFactors,resizeFromFrame,type ResizeHandle} from './shape-resize';
 import {moveHeldShape,startHeldShape} from './held-shape';
-import {canFillShape,flipSelectedShapes,normalizedFillColor,sameShapeFill,selectedLocalShapes,setShapeFill,shapeFillStyle,type FlipDirection,type ShapeFillStyle} from './shape-style';
+import {canFillShape,flipSelectedShapes,normalizedFillColor,ordinaryShapeType,replaceOrdinaryShape,isShapeType,SHAPE_TYPES,sameShapeFill,selectedLocalShapes,setShapeFill,shapeFillStyle,type FlipDirection,type ShapeFillStyle,type ShapeType} from './shape-style';
 import { fontSelect } from './fonts';
 import { itemSvg } from './svg-export';
 import {pdfVectorMarkup} from './pdf-vector.mjs';
@@ -82,7 +84,7 @@ interface SelectionFrame {cx:number;cy:number;w:number;h:number;angle:number;axe
 type ScratchRoute={id:string;classify?:ExternalScratchClassifier};
 type ScratchAction={marks:Item[];text?:{item:Item;before:string|undefined;after:string}};
 interface PageDrag {book:Notebook;ids:Set<string>;revision:number;moving:Item[];peers:Surface[];transferable:Item[];bounds?:ReturnType<typeof transferableBounds>;preview?:[number,number][];target?:Surface;last?:[number,number];release?:[number,number]}
-interface Gesture { refreshWires?:()=>void;connectorDraw?:{end:ConnectorEnd;tap:boolean};connectorBend?:{item:Item;offset:number}; pageDrag?:PageDrag; scratch?:{book:Notebook;started:number;released?:number;zoom:number;before:ReadonlyMap<string,Item>;text?:ReturnType<typeof scratchTextBaseline>;route?:ScratchRoute}; lassoPath?:'free'|'rectangle';lassoMoved?:boolean;ruler?:RulerLatch; snap?:{source:ReturnType<typeof movingEdges>;targets:ReturnType<typeof targetEdges>;grid:number};zoomInput?:ZoomInput;pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;holdShape?:NonNullable<ReturnType<typeof startHeldShape>>;holdMarker?:[number,number];holdReleased?:boolean;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';resizeHandle?:ResizeHandle;contour?:{o:Item;origin:Item;node:number};original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
+interface Gesture { connectorAnchor?:{item:Item;which:'from'|'to';hit?:[number,number]}; refreshWires?:()=>void;connectorDraw?:{end:ConnectorEnd;tap:boolean};connectorBend?:{item:Item;offset:number;index?:number;bends?:[number,number][]}; pageDrag?:PageDrag; scratch?:{book:Notebook;started:number;released?:number;zoom:number;before:ReadonlyMap<string,Item>;text?:ReturnType<typeof scratchTextBaseline>;route?:ScratchRoute}; lassoPath?:'free'|'rectangle';lassoMoved?:boolean;ruler?:RulerLatch; snap?:{source:ReturnType<typeof movingEdges>;targets:ReturnType<typeof targetEdges>;grid:number};zoomInput?:ZoomInput;pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;holdShape?:NonNullable<ReturnType<typeof startHeldShape>>;holdMarker?:[number,number];holdReleased?:boolean;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';resizeHandle?:ResizeHandle;contour?:{o:Item;origin:Item;node:number};original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
 
 export class PenbookView extends FileView {
   private writingZoom?:WritingZoom;
@@ -111,6 +113,10 @@ export class PenbookView extends FileView {
   private snapGrid=false;private snapObjects=false;
   private circleDraft=false;
   private connectorMode=false;
+  private quickMode=false;
+  private quickTarget?:{page:Page;id:string};
+  private quickControls?:HTMLElement;
+  private bendEdit?:{id:string;index?:number};
   private connectorStart?:{page:Page;end:ConnectorEnd};
   private contourEdit?:string;
   private selectionKey='';private selectionAngle=0;
@@ -317,16 +323,20 @@ export class PenbookView extends FileView {
       for(const[p,name]of[['fountain','笔'],['pencil','标准型铅笔'],['highlighter','荧光笔']]as[Pen,string][]){const active=this.tool==='pen'&&(p==='fountain'?['fountain','ballpoint','brush'].includes(this.pen):this.pen===p);control(name,PEN_ICONS[p],active,b=>{if(active)this.penPanel(b);else{void this.run(async()=>{if(await this.choosePenNib(p))this.setTool('pen');});}});}
       control('胶带',UI_ICONS.tape,this.tool==='tape',b=>{if(this.tool==='tape')this.tapePanel(b);else this.setTool('tape');});control('绘制并对齐 · Auto Shape',SHAPE_ICONS.auto,false,()=>{this.automaticShape=true;this.setTool('shape');});separator();
     }else if(this.tool==='shape'){
-      control('Auto Shape · 自动识别手绘图形',SHAPE_ICONS.auto,this.automaticShape,()=>{this.connectorMode=false;this.connectorStart=undefined;this.automaticShape=true;this.drawContext();});separator();
+      control('Auto Shape · 自动识别手绘图形',SHAPE_ICONS.auto,this.automaticShape&&!this.connectorMode&&!this.quickMode,()=>{this.leaveQuickDiagram();this.connectorMode=false;this.connectorStart=undefined;this.automaticShape=true;this.drawContext();});separator();
       control('图形设置',UI_ICONS.tune,false,b=>this.shapePanel(b));
       control('连接图形 · 从边缘拖到边缘，或依次点两个边缘',SHAPE_ICONS.line,this.connectorMode,()=>{
-        this.connectorMode=!this.connectorMode;this.connectorStart=undefined;this.drawContext();this.repaint();
+        this.leaveQuickDiagram();this.connectorMode=!this.connectorMode;this.connectorStart=undefined;this.drawContext();this.repaint();
       });
 
+      control('快速连接图形 · 选图形，再从边点新建',ICONS.link,this.quickMode,()=>{
+        if(this.quickMode)this.leaveQuickDiagram();else{this.quickMode=true;this.connectorMode=false;this.connectorStart=undefined;}
+        this.drawContext();this.repaint();
+      });
       for(const[s,name]of[['line','直线'],['arrow','箭头'],['rectangle','矩形'],['ellipse','椭圆'],['triangle','三角形'],['diamond','菱形'],['rounded','圆角矩形']]as const){
-        if(s==='ellipse')control('正圆',SHAPE_ICONS.ellipse,!this.connectorMode&&!this.automaticShape&&this.shape==='ellipse'&&this.circleDraft,()=>{this.connectorMode=false;this.connectorStart=undefined;this.automaticShape=false;this.shape='ellipse';this.circleDraft=true;this.drawContext();});
+        if(s==='ellipse')control('正圆',SHAPE_ICONS.ellipse,!this.quickMode&&!this.connectorMode&&!this.automaticShape&&this.shape==='ellipse'&&this.circleDraft,()=>{this.leaveQuickDiagram();this.connectorMode=false;this.connectorStart=undefined;this.automaticShape=false;this.shape='ellipse';this.circleDraft=true;this.drawContext();});
         const glyph=s==='ellipse'?'M128 48a108 80 0 1 0 0 160 108 80 0 1 0 0-160Zm0 16a92 64 0 1 1 0 128 92 64 0 1 1 0-128Z':SHAPE_ICONS[s];
-        control(name,glyph,!this.connectorMode&&!this.automaticShape&&this.shape===s&&!this.circleDraft,()=>{this.connectorMode=false;this.connectorStart=undefined;this.automaticShape=false;this.shape=s;this.circleDraft=false;this.drawContext();});
+        control(name,glyph,!this.quickMode&&!this.connectorMode&&!this.automaticShape&&this.shape===s&&!this.circleDraft,()=>{this.leaveQuickDiagram();this.connectorMode=false;this.connectorStart=undefined;this.automaticShape=false;this.shape=s;this.circleDraft=false;this.drawContext();});
       }separator();
     }else if(this.tool==='eraser'){
       const type=control('橡皮擦类型',ERASER_ICONS[this.plugin.settings.eraser],false,b=>this.eraserTypes(b));dropdownIcon(type);
@@ -691,7 +701,7 @@ export class PenbookView extends FileView {
     control('行距',UI_ICONS.lineHeight,false,b=>popover(b,(panel,close)=>{panelHeader(panel,'行距',close);slider(panel,'行距',this.textStyle.lineHeight,1,3,.1,n=>{this.textStyle.lineHeight=n;this.applyTextStyle();},n=>n.toFixed(1));}));control('固定文本工具',UI_ICONS.pin,this.textStyle.pinned,()=>{this.textStyle.pinned=!this.textStyle.pinned;this.drawContext();});separator();
   }
   private contrast(hex:string){const n=parseInt(hex.replace('#',''),16);return(((n>>16)&255)*.299+((n>>8)&255)*.587+(n&255)*.114)>150?'#000000':'#ffffff';}
-  private setTool(tool:Tool){const refresh=this.tool!==tool&&normalizeToolbar(this.plugin.settings.writingToolbar).hidden.some(t=>t===this.tool||t===tool);if(tool!==this.tool){this.connectorStart=undefined;if(tool!=='shape')this.connectorMode=false;this.cancelScribble();this.externalScratch?.cancel();this.inlineEditor?.finish(true,true);}if(tool!=='lasso'){this.contourEdit=undefined;this.cancelPolygon();}void this.run(()=>this.finishGesture(true));if(tool==='eraser'&&this.tool!=='eraser')this.previousTool=this.tool;if(tool!=='lasso'&&tool!=='text')this.selection.clear();this.tool=tool;this.reading=false;this.syncRuler();for(const[t,b]of this.penButtons){b.toggleClass('is-active',t===tool);b.setAttribute('aria-pressed',String(t===tool));}for(const s of this.surfaces)s.sheet.toggleClass('is-reading',tool==='hand');if(refresh)this.drawToolbar();else this.drawContext();this.drawFooter();this.updateSelectionBar();this.repaint();}
+  private setTool(tool:Tool){const refresh=this.tool!==tool&&normalizeToolbar(this.plugin.settings.writingToolbar).hidden.some(t=>t===this.tool||t===tool);if(tool!==this.tool){this.connectorStart=undefined;if(tool!=='shape'){this.connectorMode=false;this.leaveQuickDiagram();}this.cancelScribble();this.externalScratch?.cancel();this.inlineEditor?.finish(true,true);}if(tool!=='lasso'){this.bendEdit=undefined;this.contourEdit=undefined;this.cancelPolygon();}void this.run(()=>this.finishGesture(true));if(tool==='eraser'&&this.tool!=='eraser')this.previousTool=this.tool;if(tool!=='lasso'&&tool!=='text')this.selection.clear();this.tool=tool;this.reading=false;this.syncRuler();for(const[t,b]of this.penButtons){b.toggleClass('is-active',t===tool);b.setAttribute('aria-pressed',String(t===tool));}for(const s of this.surfaces)s.sheet.toggleClass('is-reading',tool==='hand');if(refresh)this.drawToolbar();else this.drawContext();this.drawFooter();this.updateSelectionBar();this.repaint();}
   private drawSidebar(){
     const structure=JSON.stringify([this.sidebarQuery,this.book.pages.map(p=>[p.id,p.title,p.locked,p.bookmark,p.width,p.height,p.tags,p.paper,p.color,p.spacing,p.background,p.backgroundRotation])]);
     if(!this.sidebarQuery&&this.sidebar===this.sidebarElement&&structure===this.sidebarStructure){for(const[id,card]of this.pageCards)card.toggleClass('is-active',id===this.page.id);this.pendingThumbs.add(this.page.id);for(const p of this.book.pages){if(this.store||unloaded(p))continue;const old=this.sidebarItems.get(p.id);if(!old||old.items!==p.items||old.length!==p.items.length){this.pendingThumbs.add(p.id);this.sidebarItems.set(p.id,{items:p.items,length:p.items.length});}}if(this.thumbFrame===undefined)this.thumbFrame=this.contentEl.win.requestAnimationFrame(()=>{this.thumbFrame=undefined;for(const id of this.pendingThumbs)this.thumbPainters.get(id)?.();this.pendingThumbs.clear();});return;}
@@ -871,7 +881,7 @@ export class PenbookView extends FileView {
   }
   private async paint(s:Surface){
     if(!s.visible||s.ui.width<=1)return;
-    const version=s.paintVersion=(s.paintVersion??0)+1,items=s.page.items.filter(o=>o.id!==this.inlineEditingId&&(!o.resolved||this.plugin.settings.showResolved)),epoch=s.epoch;
+    const version=s.paintVersion=(s.paintVersion??0)+1,items=s.page.items.filter(o=>(o.id!==this.inlineEditingId||o.kind==='shape')&&(!o.resolved||this.plugin.settings.showResolved)).map(o=>this.inlineRenderedItem(o)),epoch=s.epoch;
     const images=await Promise.all(items.map(async o=>o.resource?(s.images?.get(o.resource)??this.renderer.image(o.resource,this.book).catch(()=>undefined)):undefined));
     if(epoch!==this.renderEpoch||version!==s.paintVersion||!s.visible||!s.sheet.isConnected)return;
     s.images=new Map(items.flatMap((o,i)=>o.resource&&images[i]?[[o.resource,images[i]] as [string,HTMLImageElement]]:[]));
@@ -909,7 +919,7 @@ export class PenbookView extends FileView {
     if(s.usesInkBackdrop&&!bg){this.repaint();return;}
     const sy=s.h/s.page.height,ctx=s.ink.getContext('2d')!;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(x*scale,y*sy,w*scale,h*sy);
     ctx.save();ctx.setTransform(scale,0,0,sy,0,0);ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();if(bg)ctx.drawImage(bg,0,0,s.page.width,s.page.height);
-    s.page.items.forEach(o=>{const a=o.rotation*Math.PI/180,rw=(Math.abs(o.w*Math.cos(a))+Math.abs(o.h*Math.sin(a)))/2,rh=(Math.abs(o.w*Math.sin(a))+Math.abs(o.h*Math.cos(a)))/2,cx=o.x+o.w/2,cy=o.y+o.h/2,pad=(o.width??2)*8;if(cx+rw+pad<x||cx-rw-pad>x+w||cy+rh+pad<y||cy-rh-pad>y+h)return;if(o.id!==this.inlineEditingId&&(!o.resolved||this.plugin.settings.showResolved))this.renderer.draw(ctx,o,o.resource?s.images?.get(o.resource)??this.renderer.cachedImage(o.resource):undefined);});ctx.restore();if(this.writingZoom?.pageId===s.page.id)this.writingZoom.requestRefresh();
+    s.page.items.forEach(o=>{const a=o.rotation*Math.PI/180,rw=(Math.abs(o.w*Math.cos(a))+Math.abs(o.h*Math.sin(a)))/2,rh=(Math.abs(o.w*Math.sin(a))+Math.abs(o.h*Math.cos(a)))/2,cx=o.x+o.w/2,cy=o.y+o.h/2,pad=(o.width??2)*8;if(cx+rw+pad<x||cx-rw-pad>x+w||cy+rh+pad<y||cy-rh-pad>y+h)return;if((o.id!==this.inlineEditingId||o.kind==='shape')&&(!o.resolved||this.plugin.settings.showResolved))this.renderer.draw(ctx,this.inlineRenderedItem(o),o.resource?s.images?.get(o.resource)??this.renderer.cachedImage(o.resource):undefined);});ctx.restore();if(this.writingZoom?.pageId===s.page.id)this.writingZoom.requestRefresh();
   }
   private bounds(objects=this.page.items.filter(o=>this.selection.has(o.id))){if(!objects.length)return null;const x=Math.min(...objects.map(o=>o.x)),y=Math.min(...objects.map(o=>o.y)),right=Math.max(...objects.map(o=>o.x+o.w)),bottom=Math.max(...objects.map(o=>o.y+o.h));return{x,y,w:right-x,h:bottom-y};}
   private activeRuler(s:Surface){
@@ -992,6 +1002,7 @@ export class PenbookView extends FileView {
     });
   }
   private selectPath(page:Page,points:Point[],tap=false){
+    this.bendEdit=undefined;
     const p=points[0],items=tap&&p?page.items.filter(o=>!validConnector(o.connector)||!connectorItemPath(o)||connectorHit(o,[p[0],p[1]],5/this.zoom)):page.items;
     this.selection=lassoSelection(items,points,this.plugin?.settings.lassoFilters??defaultLassoFilters,tap?5/this.zoom:undefined);
   }
@@ -1015,6 +1026,81 @@ export class PenbookView extends FileView {
         close();this.changed(before);this.repaint();this.drawSidebar();
       });
     });
+  }
+  private currentConnectorLayout(o:Item){
+    const data=o.connector;if(!validConnector(data))return;
+    // Only the two endpoints of the active wire are needed.
+    const items=this.page.items.filter(v=>v.id===data.from.itemId||v.id===data.to.itemId);
+    return connectorLayout(o,new Map(items.map(v=>[v.id,v])));
+  }
+  private addConnectorBend(o:Item,p:[number,number],tolerance:number){
+    const mode=this.bendEdit,layout=this.currentConnectorLayout(o);
+    if(mode?.id!==o.id||!layout||!o.connector||this.page.locked||o.locked)return false;
+    const next=addBend(o,layout,p,tolerance);if(!next)return false;
+    const before=this.snapshot();o.connector.bends=next.bends;mode.index=next.index;this.changed(before);this.repaint();return true;
+  }
+  private addDefaultConnectorBend(o:Item){
+    const layout=this.currentConnectorLayout(o);if(!layout)return;
+    let longest=0,p:[number,number]|undefined;
+    for(let i=2;i<layout.points.length-1;i++){
+      const a=layout.points[i-1],b=layout.points[i],len=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      const mid:[number,number]=[(a[0]+b[0])/2,(a[1]+b[1])/2];
+      if(len>longest&&layout.handles.every(([x,y])=>Math.hypot(x-mid[0],y-mid[1])>1)){longest=len;p=mid;}
+    }
+    if(p)this.addConnectorBend(o,p,2);
+  }
+  private removeConnectorBend(o:Item){
+    const mode=this.bendEdit,data=o.connector,i=mode?.index;
+    if(mode?.id!==o.id||i===undefined||!data?.bends?.[i]||this.page.locked||o.locked)return;
+    const before=this.snapshot(),next=data.bends.filter((_,j)=>i!==j);data.bends=next.length?next:undefined;mode.index=undefined;this.changed(before);this.repaint();
+  }
+  private async moveSelectedConnectorBend(o:Item){
+    const state=this.bendEdit,index=state?.index,data=o.connector,current=data?.bends?.[index??-1];
+    if(state?.id!==o.id||index===undefined||!data||!current)return;
+    const page=this.page,book=this.book,controls=await form(this.app,'移动选定折点',[
+      {key:'x',name:'水平偏移变化（页面单位）',value:'0'},{key:'y',name:'垂直偏移变化（页面单位）',value:'0'},
+    ]);
+    if(!controls||this.book!==book||this.page!==page||page.locked||o.locked||!page.items.includes(o)||this.bendEdit!==state||state.index!==index||o.connector!==data||data.bends?.[index]!==current)return;
+    if(!controls.x.trim()||!controls.y.trim())return;
+    const delta:[number,number]=[Number(controls.x),Number(controls.y)],limit=Math.max(page.width,page.height)*2,next=changedBend(data,index,delta);
+    if(!next||Math.max(Math.abs(next[index][0]),Math.abs(next[index][1]))>limit){new Notice('请输入有效的折点偏移');return;}
+    if(!Math.hypot(...delta))return;
+    const before=this.snapshot();data.bends=next;this.changed(before);this.repaint();
+  }
+  private leaveQuickDiagram(){this.quickMode=false;this.quickTarget=undefined;this.quickControls?.remove();this.quickControls=undefined;}
+  private diagramTargetAt(page:Page,x:number,y:number){
+    return [...page.items].reverse().find(o=>o.kind==='shape'&&!o.connector&&!o.resolved&&contains(o,x,y)&&diagramPorts(o).length);
+  }
+  private renderQuickDiagram(surface:Surface){
+    this.quickControls?.remove();this.quickControls=undefined;
+    const page=surface.page,state=this.quickTarget;
+    if(!this.quickMode||this.tool!=='shape'||this.reading||page.locked||state?.page!==page||page!==this.page)return;
+    const source=page.items.find(o=>o.id===state.id);if(!source)return;
+    const layer=surface.sheet.createDiv({cls:'pb-diagram-sides',attr:{role:'group','aria-label':'快速连接图形方向'}});
+    this.quickControls=layer;
+    layer.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();this.quickTarget=undefined;layer.remove();this.quickControls=undefined;}});
+    for(const port of diagramPorts(source)){
+      const b=layer.createEl('button',{cls:'pb-diagram-side',attr:{type:'button','aria-label':`从${port.label}连接新图形`,title:`从${port.label}连接新图形`,'data-pb-side':port.side}});
+      b.setCssProps({left:`${port.point[0]/page.width*100}%`,top:`${port.point[1]/page.height*100}%`});
+      b.createSpan({text:'+'});
+      b.addEventListener('pointerdown',e=>e.stopPropagation());
+      b.addEventListener('click',e=>{e.stopPropagation();const identity=this.quickTarget;popover(b,(panel,close)=>{
+        panelHeader(panel,`在${port.label}新建图形`,close);
+        for(const {type,label} of DIAGRAM_SHAPES)row(panel,label,()=>{close();if(this.quickTarget===identity)this.commitQuickDiagram(surface,source,port.side,type);});
+      });});
+    }
+  }
+  private commitQuickDiagram(surface:Surface,source:Item,side:DiagramSide,shape:DiagramShape){
+    const page=surface.page,state=this.quickTarget;
+    if(!this.quickMode||this.tool!=='shape'||this.reading||state?.page!==page||page!==this.page||state.id!==source.id||page.locked||!page.items.includes(source))return;
+    const plan=planQuickDiagram(page,source,side,shape);
+    if(!plan){new Notice('这一侧没有足够的空间，试试另一侧。');return;}
+    const next:Item={...item('shape',plan.x,plan.y,plan.w,plan.h,this.color),shape,width:this.width,strokeStyle:this.ink.style};
+    setShapeFill(next,this.shapeDraftFill());
+    const from=plan.port.end,to={...plan.to,itemId:next.id},axis=plan.port.vector[0]?'y':'x';
+    const link:Item={...item('shape',0,0,1,1,this.color),shape:'polyline',width:this.width,strokeStyle:this.ink.style,connector:{from,to,axis,offset:0}};
+    if(!refreshConnector(link,new Map([[source.id,source],[next.id,next]])))return;
+    const before=this.snapshot();page.items.push(next,link);this.quickTarget={page,id:next.id};this.changed(before);this.renderQuickDiagram(surface);this.repaint();this.drawSidebar();
   }
   private async adjustConnector(o:Item){
     const page=this.page,book=this.book,data=o.connector;if(!data||o.locked||page.locked)return;
@@ -1090,9 +1176,24 @@ export class PenbookView extends FileView {
     if(held){ctx.save();ctx.lineWidth=1.5/this.zoom;ctx.strokeStyle=accent;ctx.fillStyle=background;ctx.beginPath();ctx.arc(held[0],held[1],5/this.zoom,0,Math.PI*2);ctx.fill();ctx.stroke();ctx.restore();}
     const contour=s.page===this.page?this.currentContour():undefined;
     if(contour){ctx.save();ctx.strokeStyle=accent;ctx.fillStyle=background;ctx.lineWidth=1.5/this.zoom;for(const [x,y] of contourWorldNodes(contour)){ctx.beginPath();ctx.arc(x,y,5/this.zoom,0,Math.PI*2);ctx.fill();ctx.stroke();}ctx.restore();}
+    if(this.quickMode&&this.quickTarget?.page===s.page&&this.quickControls?.parentElement!==s.sheet)this.renderQuickDiagram(s);
     const attached=s.page===this.page&&this.tool==='lasso'?this.selectedConnector():undefined;
+    const bend=this.bendEdit;
+    if(attached&&bend?.id===attached.id&&!s.page.locked&&!attached.locked){
+      const nodes=connectorHandles(attached);
+      ctx.save();ctx.strokeStyle=accent;ctx.fillStyle=background;ctx.lineWidth=1.5/this.zoom;
+      nodes.forEach(([x,y],i)=>{ctx.beginPath();ctx.arc(x,y,5/this.zoom,0,Math.PI*2);ctx.fillStyle=i===bend.index?accent:background;ctx.fill();ctx.stroke();});
+      const path=connectorItemPath(attached),preview=this.gesture?.surface===s?this.gesture.connectorAnchor?.hit:undefined;
+      if(path){
+        ctx.fillStyle=background;
+        for(const [x,y] of [path[0],path.at(-1)!]){const h=5/this.zoom;ctx.beginPath();ctx.rect(x-h,y-h,h*2,h*2);ctx.fill();ctx.stroke();}
+      }
+      if(preview){ctx.fillStyle=accent;ctx.beginPath();ctx.arc(preview[0],preview[1],5/this.zoom,0,Math.PI*2);ctx.fill();}
+
+      ctx.restore();
+    }
     const attachedPath=attached&&connectorItemPath(attached);
-    if(attached?.connector&&!attached.locked&&!s.page.locked&&attachedPath){
+    if(attached?.connector&&bend?.id!==attached.id&&!attached.connector.bends?.length&&!attached.locked&&!s.page.locked&&attachedPath){
       const [x,y]=foldedHandle(attachedPath),wide=attached.connector.axis==='y';
       ctx.save();ctx.strokeStyle=accent;ctx.fillStyle=background;ctx.lineWidth=1.5/this.zoom;
       ctx.beginPath();ctx.roundRect(x-(wide?8:4)/this.zoom,y-(wide?4:8)/this.zoom,(wide?16:8)/this.zoom,(wide?8:16)/this.zoom,3/this.zoom);ctx.fill();ctx.stroke();ctx.restore();
@@ -1140,7 +1241,7 @@ export class PenbookView extends FileView {
     this.laserFrame=this.contentEl.win.requestAnimationFrame(tick);
   }
   private point(e:{clientX:number;clientY:number;pressure?:number},s:Surface,r:ZoomInput['rect']=s.sheet.getBoundingClientRect()):Point{return projectPoint(e,r,s.page.width,s.page.height,this.plugin.settings.pressure);}
-  private activate(s:Surface){if(s.page.id===this.page.id)return;this.externalScratch?.cancel();if(this.writingZoom){if(this.gesture?.zoomInput)return;this.destroyWritingZoom();this.drawContext();}this.connectorStart=undefined;const previous=this.surfaces.find(v=>v.page===this.page),hadSelection=this.selection.size>0;this.closePageAudio();this.cancelPolygon();this.index=this.book.pages.indexOf(s.page);this.syncRuler();this.selection.clear();if(hadSelection&&previous?.visible)this.paintUI(previous);this.drawSidebar();this.drawFooter();this.updateSelectionBar();this.surfaces.forEach(v=>v.sheet.toggleClass('is-active',v===s));}
+  private activate(s:Surface){if(s.page.id===this.page.id)return;this.externalScratch?.cancel();if(this.writingZoom){if(this.gesture?.zoomInput)return;this.destroyWritingZoom();this.drawContext();}this.connectorStart=undefined;this.bendEdit=undefined;this.quickTarget=undefined;this.quickControls?.remove();this.quickControls=undefined;const previous=this.surfaces.find(v=>v.page===this.page),hadSelection=this.selection.size>0;this.closePageAudio();this.cancelPolygon();this.index=this.book.pages.indexOf(s.page);this.syncRuler();this.selection.clear();if(hadSelection&&previous?.visible)this.paintUI(previous);this.drawSidebar();this.drawFooter();this.updateSelectionBar();this.surfaces.forEach(v=>v.sheet.toggleClass('is-active',v===s));}
   private scribbleSettings(anchor:HTMLElement){
     popover(anchor,(panel,close)=>{
       panelHeader(panel,'随手写 · 只在 Penbook 内',close);
@@ -1281,9 +1382,10 @@ export class PenbookView extends FileView {
     if(e.pointerType==='touch'&&(Date.now()-this.lastPen<700||this.gesture?.pointer!==undefined&&this.gesture.tool!=='hand'))return;
     let tool=this.reading?'hand':this.tool;
     if(e.pointerType==='pen'&&(e.button===5||(e.buttons&32)!==0||e.button===2))tool='eraser';
+    const quickTouch=e.pointerType==='touch'&&tool==='shape'&&this.quickMode&&!s.page.locked&&Boolean((()=>{const [x,y]=this.point(e,s);return this.diagramTargetAt(s.page,x,y);})());
     const connectorTouch=e.pointerType==='touch'&&tool==='shape'&&this.connectorMode&&!s.page.locked&&Boolean(this.connectorStart?.page===s.page||
       (()=>{const [x,y]=this.point(e,s);return snapConnector(s.page.items,[x,y],14/this.zoom);})());
-    const panning=!input&&e.pointerType==='touch'&&!connectorTouch&&(!this.fingerInk||this.reading||tool==='hand');
+    const panning=!input&&e.pointerType==='touch'&&!quickTouch&&!connectorTouch&&(!this.fingerInk||this.reading||tool==='hand');
     const textPlacement=!panning&&(tool==='sticky'||tool==='text');
     if(tool==='text'&&!input&&!this.reading&&this.scribbleProvider&&isScribblePen(e)){
       const route=scribbleRoute(this.app,this.contentEl.win,this.scribbleProvider);
@@ -1322,6 +1424,11 @@ export class PenbookView extends FileView {
       this.gesture={pointer:e.pointerId,surface:s,tool,points:[pt],start:pt,last:pt,before:this.snapshot(),refreshWires:watchConnectorGeometry(s.page.items,new Set([contour.id])),contour:{o:contour,origin:clone(contour),node:nearest}};
       return;
     }
+    if(tool==='shape'&&this.quickMode&&!input){
+      if(e.button!==0||s.page.locked)return;
+      const o=this.diagramTargetAt(s.page,pt[0],pt[1]);this.quickTarget=o?{page:s.page,id:o.id}:undefined;
+      this.renderQuickDiagram(s);return;
+    }
     if(tool==='shape'&&this.connectorMode&&!input){
       if(e.button!==0||s.page.locked)return;
       const start=this.connectorStart?.page===s.page?this.connectorStart.end:undefined;
@@ -1331,8 +1438,30 @@ export class PenbookView extends FileView {
       return;
     }
     const selected=tool==='lasso'?this.selectedConnector():undefined;
-    if(selected?.connector&&!s.page.locked&&!selected.locked){
-      const route=connectorItemPath(selected),h=route&&foldedHandle(route);
+    if(selected?.connector&&e.button===0&&!s.page.locked&&!selected.locked){
+      const bend=this.bendEdit;
+      if(bend?.id===selected.id){
+        const layout=this.currentConnectorLayout(selected);
+        if(layout){
+          const endpoints=[{which:'from',point:layout.points[0]},{which:'to',point:layout.points.at(-1)!}] as const;
+          const end=endpoints.find(({point:[x,y]})=>Math.hypot(x-pt[0],y-pt[1])<=8/this.zoom);
+          if(end){
+            this.gesture={pointer:e.pointerId,surface:s,tool,points:[pt],start:pt,last:pt,connectorAnchor:{item:selected,which:end.which}};
+            return;
+          }
+          const index=connectorBendAt(selected,layout,[pt[0],pt[1]],13/this.zoom);
+          if(index!==undefined){
+            bend.index=index;
+            this.gesture={pointer:e.pointerId,surface:s,tool,points:[pt],start:pt,last:pt,before:this.snapshot(),refreshWires:watchConnectorGeometry(s.page.items,new Set([selected.id])),
+              connectorBend:{item:selected,offset:selected.connector.offset,index,bends:selected.connector.bends?.slice()}};
+            this.updateSelectionBar();this.paintUI(s);return;
+          }
+          if(this.addConnectorBend(selected,[pt[0],pt[1]],12/this.zoom))return;
+        }
+        // Outside the line exits only the explicit bend editor, then normal lasso can take over.
+        this.bendEdit=undefined;this.updateSelectionBar();this.paintUI(s);
+      }
+      const route=selected.connector.bends?.length?undefined:connectorItemPath(selected),h=route&&foldedHandle(route);
       if(h&&Math.hypot(pt[0]-h[0],pt[1]-h[1])<=13/this.zoom){
         this.gesture={pointer:e.pointerId,surface:s,tool,points:[pt],start:pt,last:pt,before:this.snapshot(),refreshWires:watchConnectorGeometry(s.page.items,new Set([selected.id])),connectorBend:{item:selected,offset:selected.connector.offset}};
         return;
@@ -1349,7 +1478,7 @@ export class PenbookView extends FileView {
     }
     if(['link','table'].includes(tool)){void this.run(()=>this.insertObject(tool as 'text'|'link'|'table',pt));return;}
     if(tool==='lasso'&&this.lassoMode==='polygon'&&(this.polygon||!selectionHit)){this.polygonPoint(s,pt);return;}
-    const guide=this.rulerSnap&&(tool==='pen'||tool==='shape'&&!this.connectorMode&&!this.automaticShape&&this.shape==='line')?this.activeRuler(s):undefined;
+    const guide=this.rulerSnap&&(tool==='pen'||tool==='shape'&&!this.quickMode&&!this.connectorMode&&!this.automaticShape&&this.shape==='line')?this.activeRuler(s):undefined;
     // Use the maximum nominal pressure-sensitive radius, leaving a small visual gap.
     const radius=this.width*(tool==='pen'&&this.pen!=='ballpoint'&&this.pen!=='highlighter'?1:.5)+.8;
     const ruler=guide?latchRuler(pt,guide,input?.zoom??this.zoom,radius):undefined;
@@ -1489,9 +1618,22 @@ export class PenbookView extends FileView {
     const raw=packet?.latest??this.point(e,g.surface,r),pt=!packet&&mapPoint?mapPoint(raw):raw,last=g.last;
 
     if(g.connectorDraw){g.last=pt;this.queuePreview(()=>{if(this.gesture===g)this.paintUI(g.surface,undefined,undefined,pt);});return;}
+    if(g.connectorAnchor){
+      const moving=g.connectorAnchor,data=moving.item.connector;
+      if(!validConnector(data)||moving.item.locked||g.surface.page.locked||g.surface.page!==this.page)return;
+      const exclude=data[moving.which==='from'?'to':'from'].itemId;
+      moving.hit=snapConnector(g.surface.page.items,[pt[0],pt[1]],14/this.zoom,exclude)?.point;
+      g.last=pt;this.queuePreview(()=>{if(this.gesture===g)this.paintUI(g.surface);});return;
+    }
     if(g.connectorBend){
-      const {item,offset}=g.connectorBend,data=item.connector;
+      const {item,offset,index,bends}=g.connectorBend,data=item.connector;
       if(!data||item.locked||g.surface.page.locked||g.surface.page!==this.page)return;
+      if(index!==undefined&&bends){
+        const limit=Math.max(this.page.width,this.page.height)*2,delta:[number,number]=[pt[0]-g.start[0],pt[1]-g.start[1]];
+        const next=changedBend(data,index,delta,bends[index]);
+        if(!next||Math.max(Math.abs(next[index][0]),Math.abs(next[index][1]))>limit)return;
+        data.bends=next;g.edited=Math.hypot(...delta)>1e-7;g.refreshWires?.();this.repaint();return;
+      }
       const i=data.axis==='x'?0:1;
       const limit=Math.max(this.page.width,this.page.height)*2;data.offset=Math.max(-limit,Math.min(limit,offset+pt[i]-g.start[i]));g.edited=Math.abs(data.offset-offset)>1e-7;
       g.refreshWires?.();this.repaint();return;
@@ -1556,6 +1698,14 @@ export class PenbookView extends FileView {
     if(current?.tool==='eraser'&&!current.finalized&&commit){return current.ending??(current.ending=this.finishEraser(current));}
     if(current?.tool==='eraser'&&!commit)this.backgroundEraser.stop();
     if(this.shapeTimer!==undefined)this.contentEl.win.clearTimeout(this.shapeTimer);this.shapeTimer=undefined;const g=this.gesture;if(!g)return;this.gesture=undefined;if(g.zoomInput)this.writingZoom?.preview();
+    if(g.connectorAnchor){
+      const {item,which}=g.connectorAnchor,data=item.connector,page=g.surface.page;
+      if(commit&&g.surface.page===this.page&&!page.locked&&!item.locked&&page.items.includes(item)&&validConnector(data)&&Math.hypot(g.last[0]-g.start[0],g.last[1]-g.start[1])>3/this.zoom){
+        const exclude=data[which==='from'?'to':'from'].itemId,hit=snapConnector(page.items,[g.last[0],g.last[1]],14/this.zoom,exclude);
+        if(hit){const before=this.snapshot();data[which]=hit.end;this.changed(before);this.repaint();return;}
+      }
+      this.paintUI(g.surface);return;
+    }
     if(g.connectorDraw){
       if(commit&&g.surface.page===this.page&&!this.page.locked){
         const {end,tap}=g.connectorDraw;
@@ -1575,7 +1725,7 @@ export class PenbookView extends FileView {
     if(g.holdShape&&(!commit||!g.holdReleased||g.surface.page.locked)){if(g.zoomInput)this.writingZoom?.abortStrokeCapture(g.pointer);this.paintUI(g.surface);return;}
     if(g.tool==='laser'){if(this.laserTrail){if(commit){this.laserTrail.releasedAt=performance.now();this.animateLaser();}else this.laserTrail=undefined;}this.paintUI(g.surface);return;}
     if(!commit&&g.connectorBend){
-      const {item,offset}=g.connectorBend;if(item.connector){item.connector.offset=offset;refreshPageConnectors(g.surface.page.items);}
+      const {item,offset,bends}=g.connectorBend;if(item.connector){item.connector.offset=offset;item.connector.bends=bends;refreshPageConnectors(g.surface.page.items);}
       this.repaint();return;
     }
     if(!commit){if(!g.before||g.tool==='pen'){this.paintUI(g.surface);return;}Object.assign(this.book,clone(g.before));this.index=Math.min(this.index,this.book.pages.length-1);this.selection.clear();if(this.valid&&this.root)this.render();return;}
@@ -1828,6 +1978,20 @@ export class PenbookView extends FileView {
     if(editable.length===1&&objects.length===1&&canEditContour(editable[0])){
       const active=Boolean(this.currentContour());add(active?'完成轮廓':'编辑轮廓',active?UI_ICONS.check:ICONS.shape,b=>{if(!stable())return;this.contourEdit=active?undefined:editable[0].id;b.blur();this.updateSelectionBar();this.repaint();});
     }
+    const wire=objects.length===1?objects[0]:undefined;
+    if(wire&&editable.length&&validConnector(wire.connector)){
+      const mode=this.bendEdit?.id===wire.id?this.bendEdit:undefined;
+      add(mode?'完成折点编辑':'编辑连接线折点',mode?UI_ICONS.check:SHAPE_ICONS.line,()=>{
+        if(!stable())return;this.bendEdit=mode?undefined:{id:wire.id};this.updateSelectionBar();this.repaint();
+      });
+      if(mode){
+        if((wire.connector.bends?.length??0)<MAX_CONNECTOR_BENDS)add('添加折点',ICONS.plus,()=>{if(stable())this.addDefaultConnectorBend(wire);});
+        if(mode.index!==undefined)add('删除选中折点',ICONS.delete,()=>{if(stable())this.removeConnectorBend(wire);});
+      }
+    }
+    if(editable.length===1&&objects.length===1&&canLabelShape(editable[0])&&!editable[0].group){
+      const shape=editable[0];add(shapeLabelText(shape)?'编辑形状文字':'添加形状文字',ICONS.text,()=>{if(stable())this.editShapeLabel(shape);});
+    }
     if(editable.length)add('剪切选区','M32 50a35 35 0 1 0 58 26l36 46-36 46a35 35 0 1 0 13 15l44-56 52 64 13-10-56-69 56-69-13-10-52 64-44-56A35 35 0 0 0 32 50Zm28 12a19 19 0 1 1 0 38 19 19 0 0 1 0-38Zm0 94a19 19 0 1 1 0 38 19 19 0 0 1 0-38Z',()=>{if(stable())void this.executeShortcut('cut',false,this.root);},'pb-selection-divider');
     if(editable.length)add('复制选区副本',ICONS.copy,()=>{if(stable())void this.executeShortcut('duplicate',false,this.root);});
     if(editable.length)add('删除选区（可撤销）',ICONS.delete,()=>{if(stable())void this.executeShortcut('delete',false,this.root);},'pb-selection-danger');
@@ -1861,7 +2025,12 @@ export class PenbookView extends FileView {
     const colorable=editable.filter(o=>o.kind!=='image');if(colorable.length){const colorButton=this.button(host,'颜色','修改选区颜色',()=>inkPalette(colorButton,{title:'选区颜色',value:colorable[0]?.color??this.color,presets:this.plugin.settings.presetColors,history:this.plugin.settings.colorHistory,choose:color=>mutate(()=>colorable.filter(o=>!o.locked).forEach(o=>o.color=color)),save:()=>void this.plugin.saveSettings()}));}
     const attached=objects.length===1?objects[0]:undefined;
     if(validConnector(attached?.connector)&&attached&&!attached.locked&&!this.page.locked){
-      const adjust=this.button(host,'调整折段','调整连接线折段',()=>this.adjustConnector(attached));adjust.setText('调整折段');
+      const bend=this.bendEdit;
+      if(bend?.id===attached.id&&bend.index!==undefined){
+        const move=this.button(host,'移动折点','移动选定折点',()=>this.moveSelectedConnectorBend(attached));move.setText('移动折点');
+      }
+
+      if(!attached.connector.bends?.length){const adjust=this.button(host,'调整折段','调整连接线折段',()=>this.adjustConnector(attached));adjust.setText('调整折段');}
     }else if(editable.length)this.button(host,'变换','旋转、缩放与透明度',()=>this.transform());
     if(!this.page.locked&&selectedLocalShapes(this.page.items,this.selection).length){
       const style=this.button(host,'图形样式','图形填充与翻转',()=>this.selectedShapePanel(style));style.setText('图形样式');
@@ -1872,7 +2041,8 @@ export class PenbookView extends FileView {
     this.button(host,objects.every(o=>o.locked)?'解锁':'锁定','锁定或解锁选区',()=>mutate(()=>{const locked=!objects.every(o=>o.locked);objects.forEach(o=>o.locked=locked);}));
     if(editable.length>1)this.button(host,'组合','组合选区',()=>mutate(()=>{const group=uid();editable.forEach(o=>o.group=group);}));if(editable.some(o=>o.group))this.button(host,'解组','取消组合',()=>mutate(()=>editable.forEach(o=>delete o.group)));
     if(objects.length===1&&editable.length===1){
-      const object=objects[0];this.button(host,'编辑','编辑内容与样式',()=>this.editItem(object));
+      const object=objects[0],shape=canLabelShape(object)&&!object.group;
+      this.button(host,shape?'标签':'编辑',shape?(shapeLabelText(object)?'编辑形状文字':'添加形状文字'):'编辑内容与样式',()=>this.editItem(object));
       if(object.kind==='image'&&!object.pdfNative){
         this.button(host,'裁剪','裁剪图片',()=>this.cropImage(object));
         if(this.canCorrectPhoto(object))this.button(host,'','校正照片透视',()=>this.correctPhoto(object)).setText('校正透视');
@@ -1948,7 +2118,7 @@ export class PenbookView extends FileView {
     if(!original.length||page.locked||this.gesture)return;
     popover(anchor,(panel,close)=>{
       panel.setAttribute('aria-label','图形填充与翻转');panelHeader(panel,'图形样式',close);
-      const apply=(mode:ShapeFillStyle|FlipDirection)=>{
+      const apply=(mode:ShapeFillStyle|FlipDirection|{type:ShapeType})=>{
         if(!panel.isConnected)return;
         const all=selectedLocalShapes(page.items,ids);
         if(!this.valid||this.closed||this.gesture||this.book!==book||this.page!==page||page.locked||
@@ -1962,10 +2132,28 @@ export class PenbookView extends FileView {
           for(const [i,o] of all.entries()){const n=next[i];o.x=n.x;o.y=n.y;o.rotation=n.rotation;if(n.shapeMirror)o.shapeMirror=n.shapeMirror;else delete o.shapeMirror;}
           this.changed(before);this.repaint();this.drawSidebar();return;
         }
+        if('type' in mode){
+          if(ids.size!==1||all.length!==1)return;
+          const o=all[0],next=replaceOrdinaryShape(o,mode.type);if(!next)return;
+          const before=this.snapshot();
+          delete o.points;delete o.ellipseAxes;Object.assign(o,next);
+          this.contourEdit=undefined;this.changed(before);this.repaint();this.drawSidebar();return;
+        }
         if(!all.every(canFillShape)||all.every(o=>sameShapeFill(shapeFillStyle(o),mode)))return;
         const before=this.snapshot();for(const o of all)setShapeFill(o,mode);
         this.changed(before);this.repaint();this.drawSidebar();
       };
+      const type=ids.size===1&&original.length===1?ordinaryShapeType(original[0]):undefined;
+      if(type){
+        const block=section(panel,'外形'),label=block.createEl('label',{text:'图形类型'});
+        const choice=label.createEl('select',{attr:{'aria-label':'图形类型'}});
+        for(const [value,text] of Object.entries(SHAPE_TYPES))choice.createEl('option',{text,attr:{value}});
+        choice.value=type;
+        const commit=block.createEl('button',{text:'应用外形',attr:{type:'button'}});
+        commit.disabled=true;
+        choice.addEventListener('change',()=>{commit.disabled=!isShapeType(choice.value)||choice.value===type;});
+        commit.onclick=()=>{if(isShapeType(choice.value)&&choice.value!==type)apply({type:choice.value});};
+      }
       const flips=section(panel,'按页面方向翻转');
       row(flips,'水平翻转（左右）',()=>apply('horizontal'));row(flips,'垂直翻转（上下）',()=>apply('vertical'));
       if(original.every(canFillShape)){
@@ -1993,6 +2181,26 @@ export class PenbookView extends FileView {
     else{const v=await form(this.app,'插入链接',[{key:'text',name:'内容',value:''},{key:'target',name:'笔记路径、页面链接或 URL',value:''}]);if(!v||!v.text.trim())return;const{pinned,...style}=this.textStyle;o={...item('link',p[0],p[1],Math.min(320,Math.max(100,this.page.width-p[0]-20)),60,this.color),...style,text:v.text,target:v.target};}
     const before=this.snapshot();this.page.items.push(o);this.selection=new Set([o.id]);this.changed(before);this.setTool('lasso');this.repaint();this.drawSidebar();
   }
+  private inlineRenderedItem(o:Item){
+    // Editing a label hides only the prior lettering, not the shape itself.
+    return o.kind==='shape'&&o.id===this.inlineEditingId?{...o,shapeLabel:undefined}:o;
+  }
+  private editShapeLabel(o:Item){
+    this.inlineEditor?.finish(true,true);
+    const page=this.page,book=this.book,revision=this.selectionImageRevision;
+    if(!canLabelShape(o)||page.locked||o.locked||o.group||this.reading||this.closed||!page.items.includes(o))return;
+    const frame=shapeLabelFrame(o);if(!frame){new Notice('图形内部没有足够的文字区域，请先放大图形。');return;}
+    this.contourEdit=undefined;
+    this.inlineText(o,text=>{
+      if(this.closed||!this.valid||this.book!==book||this.page!==page||page.locked||o.locked||o.group||
+        !page.items.includes(o)||this.selectionImageRevision!==revision)return;
+      const next=sanitizeShapeLabel(text);
+      if(next===shapeLabelText(o))return;
+      const before=this.snapshot();
+      if(next||o.pdfAnnotationId)o.shapeLabel=next;else delete o.shapeLabel;
+      this.changed(before);this.repaint();this.drawSidebar();
+    },undefined,frame);
+  }
   private async editItem(o:Item,point?:Point,highlight?:[number,number]){
     if(o.pdfNative||o.pdfMarkup&&!['text','sticky'].includes(o.kind)){
       if(o.locked||this.page.locked){new Notice('请先解锁对象或页面');return;}
@@ -2004,7 +2212,7 @@ export class PenbookView extends FileView {
       const p=point&&localPoint(o,point[0],point[1]),cell=p?[Math.min((o.rows??4)-1,Math.max(0,Math.floor(p[1]/o.bh*(o.rows??4)))),Math.min((o.columns??3)-1,Math.max(0,Math.floor(p[0]/o.bw*(o.columns??3))))]as[number,number]:undefined;
       const value=await editTable(this.app,o,cell);if(value){const before=this.snapshot();Object.assign(o,value);this.changed(before);this.repaint();this.drawSidebar();}return;
     }
-    if(o.locked||this.page.locked){new Notice('请先解锁对象或页面');return;}if(!['text','sticky','link'].includes(o.kind))return this.transform();
+    if(o.locked||this.page.locked){new Notice('请先解锁对象或页面');return;}if(canLabelShape(o)&&!o.group){this.editShapeLabel(o);return;}if(!['text','sticky','link'].includes(o.kind))return this.transform();
     this.selection=new Set([o.id]);this.textStyle={...this.textStyle,fontSize:o.fontSize??22,font:o.font??'sans-serif',bold:o.bold??false,italic:o.italic??false,align:o.align??'left',lineHeight:o.lineHeight??1.4};this.setTool('text');rememberAnchor(this.penButtons.get('text')??null);
     const page=this.page,initialStyle={...this.textStyle};
     this.inlineText(o,(text,height)=>{
@@ -2015,21 +2223,42 @@ export class PenbookView extends FileView {
       this.changed(before);this.repaint();this.drawSidebar();
     },highlight);
   }
-  private inlineText(object:Item,commit:(text:string,height:number,handoff:boolean)=>void,highlight?:[number,number]){
+  private inlineText(object:Item,commit:(text:string,height:number,handoff:boolean)=>void,highlight?:[number,number],shapeLabel?:ShapeLabelFrame){
     this.inlineEditor?.finish(true,true);const surface=this.surfaces.find(s=>s.page.id===this.page.id);if(!surface)return;
     const doc=this.contentEl.doc,win=this.contentEl.win;
     // This is a real text input, not a proxy for canvas ink. Native Scribble,
     // IME, selection, and undo remain owned by the system/host here.
-    const textarea=doc.body.createEl('textarea',{cls:'pb-inline-text',attr:{'aria-label':object.kind==='sticky'?'便签文字':'文本框文字',placeholder:'输入文字',rows:'1'}});
-    textarea.value=object.text??'';
-    const position=()=>{const bounds=surface.sheet.getBoundingClientRect();textarea.style.left=`${bounds.left+object.x*this.zoom}px`;textarea.style.top=`${bounds.top+object.y*this.zoom}px`;textarea.style.width=`${object.w*this.zoom}px`;textarea.style.minHeight=`${object.h*this.zoom}px`;};position();textarea.style.transform=`rotate(${object.rotation}deg)`;
+    const labelClip=shapeLabel?doc.body.createDiv('pb-shape-label-clip'):undefined;
+    const textarea=(labelClip??doc.body).createEl('textarea',{cls:shapeLabel?'pb-inline-text pb-inline-shape-label':'pb-inline-text',attr:{'aria-label':shapeLabel?'形状文字':object.kind==='sticky'?'便签文字':'文本框文字',placeholder:'输入文字',rows:'1'}});
+    if(shapeLabel)textarea.maxLength=SHAPE_LABEL_LIMIT;
+    textarea.value=shapeLabel?shapeLabelText(object):object.text??'';
+    const position=()=>{
+      const bounds=surface.sheet.getBoundingClientRect();
+      if(shapeLabel){
+        const f=reflectedLabelFrame(object,shapeLabel),angle=object.rotation*Math.PI/180;
+        const w=f.w/object.bw*object.w,h=f.h/object.bh*object.h,
+          rx=(f.x+f.w/2)/object.bw*object.w-object.w/2,ry=(f.y+f.h/2)/object.bh*object.h-object.h/2;
+        const x=object.x+object.w/2+rx*Math.cos(angle)-ry*Math.sin(angle)-w/2,
+          y=object.y+object.h/2+rx*Math.sin(angle)+ry*Math.cos(angle)-h/2;
+        const stage=this.stage.getBoundingClientRect();
+        const left=stage.left+this.stage.clientLeft,top=stage.top+this.stage.clientTop;
+        labelClip?.setCssProps({left:`${left}px`,top:`${top}px`,width:`${this.stage.clientWidth}px`,height:`${this.stage.clientHeight}px`});
+        textarea.setCssProps({left:`${bounds.left+x*this.zoom-left}px`,top:`${bounds.top+y*this.zoom-top}px`,width:`${w*this.zoom}px`,height:`${h*this.zoom}px`});
+        return;
+      }
+      textarea.style.left=`${bounds.left+object.x*this.zoom}px`;textarea.style.top=`${bounds.top+object.y*this.zoom}px`;textarea.style.width=`${object.w*this.zoom}px`;textarea.style.minHeight=`${object.h*this.zoom}px`;
+    };position();textarea.style.transform=`rotate(${object.rotation}deg)`;
     textarea.style.backgroundColor=object.kind==='sticky'?object.backgroundColor??this.stickyColor:'transparent';
     if(object.kind==='sticky'){
       const shape=stickyShape(object.stickyShape),factor=this.zoom*Math.min(object.w/object.bw,object.h/object.bh),size=stickySize(shape,object.bw,object.bh)*factor;
       textarea.dataset.pbStickyShape=shape;textarea.setCssProps({'--pb-sticky-corner':size+'px'});
     }
-    const resize=()=>{textarea.style.removeProperty('height');textarea.setCssProps({height:`${Math.max(object.h*this.zoom,textarea.scrollHeight+2)}px`});};
-    const refresh=()=>{textarea.style.fontFamily=this.textStyle.font;textarea.style.fontSize=`${this.textStyle.fontSize*this.zoom}px`;textarea.style.fontWeight=this.textStyle.bold?'bold':'normal';textarea.style.fontStyle=this.textStyle.italic?'italic':'normal';textarea.style.lineHeight=String(this.textStyle.lineHeight);textarea.style.textAlign=this.textStyle.align;textarea.style.color=object.kind==='sticky'?this.contrast(object.backgroundColor??this.stickyColor):this.color;resize();};
+    const resize=()=>{if(shapeLabel){position();return;}textarea.style.removeProperty('height');textarea.setCssProps({height:`${Math.max(object.h*this.zoom,textarea.scrollHeight+2)}px`});};
+    const refresh=()=>{
+      if(shapeLabel){textarea.setCssProps({fontSize:`${Math.max(8,Math.min(16,shapeLabel.h*.6))*this.zoom}px`,color:object.color});}
+      else{textarea.style.fontFamily=this.textStyle.font;textarea.style.fontSize=`${this.textStyle.fontSize*this.zoom}px`;textarea.style.fontWeight=this.textStyle.bold?'bold':'normal';textarea.style.fontStyle=this.textStyle.italic?'italic':'normal';textarea.style.lineHeight=String(this.textStyle.lineHeight);textarea.style.textAlign=this.textStyle.align;textarea.style.color=object.kind==='sticky'?this.contrast(object.backgroundColor??this.stickyColor):this.color;}
+      resize();
+    };
     const events=new AbortController(),inputScope=new Scope();this.app.keymap.pushScope(inputScope);
     let finished=false,composing=false,committedText=textarea.value,lastCompositionEnd=-Infinity;
     const finish=(save:boolean,handoff=false)=>{
@@ -2037,7 +2266,7 @@ export class PenbookView extends FileView {
       if(doc.activeElement===textarea)textarea.blur(); // lets the host commit pending composition if it can
       const text=composing?committedText:textarea.value;
       const height=text===(object.text??'')?object.h:Math.max(object.h,(textarea.scrollHeight+2)/this.zoom);
-      events.abort();this.app.keymap.popScope(inputScope);textarea.remove();this.inlineEditor=undefined;this.inlineEditingId=undefined;
+      events.abort();this.app.keymap.popScope(inputScope);(labelClip??textarea).remove();this.inlineEditor=undefined;this.inlineEditingId=undefined;
       if(save)commit(text,height,handoff);this.repaint();
     };
     const scribble=object.kind==='text'?()=>{
@@ -2142,8 +2371,9 @@ export class PenbookView extends FileView {
   }
   async executeShortcut(action:ShortcutAction,shift=false,target:Element|null=this.contentEl.doc.activeElement){
     if(!this.canShortcut(action,target)||this.pageZoomLocked&&ZOOM_ACTIONS.has(action))return;
-    if(action==='deselect'){this.connectorStart=undefined;this.contourEdit=undefined;this.cancelPolygon();void this.run(()=>this.finishGesture(false));this.selection.clear();this.repaint();this.updateSelectionBar();return;}
+    if(action==='deselect'){this.connectorStart=undefined;this.quickTarget=undefined;this.quickControls?.remove();this.quickControls=undefined;this.bendEdit=undefined;this.contourEdit=undefined;this.cancelPolygon();void this.run(()=>this.finishGesture(false));this.selection.clear();this.repaint();this.updateSelectionBar();return;}
     await this.finishGesture(true);
+    if(action==='delete'&&this.bendEdit?.index!==undefined){const o=this.selectedConnector();if(o?.id===this.bendEdit.id){this.removeConnectorBend(o);return;}}
     if(!this.valid||this.closed||this.page.locked&&EDIT_ACTIONS.has(action))return;
     const tools:Partial<Record<ShortcutAction,Tool>>={pen:'pen',eraser:'eraser',lasso:'lasso',hand:'hand',text:'text',shape:'shape',sticky:'sticky',link:'link',table:'table',laser:'laser',tape:'tape'};
     const tool=tools[action];if(tool){this.setTool(tool);return;}

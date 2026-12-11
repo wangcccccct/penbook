@@ -17,7 +17,7 @@ export interface Item {
   points?: Point[]; pen?: Pen; width?: number; shape?: Shape; ellipseAxes?:true; smoothContour?:true;
   eraseMasks?: [number,number][][][];
   frozenInk?: [number,number][][];
-  text?: string; font?: string; fontSize?: number; bold?: boolean; italic?: boolean;
+  text?: string; shapeLabel?:string; font?: string; fontSize?: number; bold?: boolean; italic?: boolean;
   align?: CanvasTextAlign; resource?: string; target?: string; rows?: number; columns?: number;
   cells?: string[][];
   pdfAnnotationId?: string;

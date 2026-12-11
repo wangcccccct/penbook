@@ -79,3 +79,60 @@ for(const broken of [{points:'abcdef'},{points:{length:6}},{points:[null,[],[NaN
   assert(refreshConnector(o,new Map([[a.id,a],[b.id,b]])));assert(connectorItemPath(o));
 }
 console.log('PASS malformed connector records safely retain legacy geometry and do not block copy or edit');
+
+const q=await build({stdin:{contents:`export * from './src/connectors';export * from './src/quick-diagram';`,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node'});
+const {diagramPorts,planQuickDiagram,connectorLayout,connectorHandles,addBend,changedBend,MAX_CONNECTOR_BENDS,validConnector}=await import('data:text/javascript;base64,'+Buffer.from(q.outputFiles[0].contents).toString('base64'));
+const demo=newBook(),sheet=demo.pages[0];
+const original={...item('shape',100,160,70,50,'#104070'),shape:'rounded',rotation:28};
+sheet.items=[original];
+const ports=diagramPorts(original);
+assert.equal(ports.length,4);assert(ports.every(port=>near(port.point,pointAtConnector(original,port.end))));
+assert.equal(diagramPorts({...original,shape:'line'}).length,0);
+const blockers={...item('shape',243,170,60,40,'#104070'),shape:'rectangle'};
+sheet.items.push(blockers);
+const nextPlan=planQuickDiagram(sheet,original,'right','triangle');
+assert(nextPlan.x>blockers.x+blockers.w&&nextPlan.x+nextPlan.w<sheet.width);
+assert.equal(planQuickDiagram({...sheet,width:150},original,'right','rectangle'),undefined);
+assert.equal(planQuickDiagram({...sheet,locked:true},original,'right','rectangle'),undefined);
+const next={...item('shape',nextPlan.x,nextPlan.y,nextPlan.w,nextPlan.h,'#104070'),shape:'triangle'};
+const wire={...item('shape',0,0,1,1,'#123abc'),shape:'polyline',connector:{from:nextPlan.port.end,to:{...nextPlan.to,itemId:next.id},axis:'y',offset:9}};
+sheet.items.push(next,wire);
+const entries=new Map([[original.id,original],[next.id,next]]);
+refreshConnector(wire,entries);
+const base=connectorLayout(wire,entries);
+assert.equal(base.points.length,6);assert.equal(base.handles.length,0);
+for(let j=0;j<3;j++){
+  const layout=connectorLayout(wire,entries);
+  const segmentIndex=layout.points.slice(1).map((v,i)=>[i+1,Math.hypot(v[0]-layout.points[i][0],v[1]-layout.points[i][1])]).sort((a,b)=>b[1]-a[1])[0][0];
+  const first=layout.points[segmentIndex-1],last=layout.points[segmentIndex],where=[(first[0]+last[0])/2,(first[1]+last[1])/2];
+  const added=addBend(wire,layout,where,4);assert(added);
+  wire.connector.bends=added.bends;
+  wire.connector.bends=changedBend(wire.connector,added.index,[9+j,21-j]);
+  assert(refreshConnector(wire,entries));
+}
+assert(wire.connector.bends.length>=3);
+let laid=connectorLayout(wire,entries);
+assert.equal(connectorHandles(wire).length,laid.handles.length);
+assert(laid.points.every((q,i)=>!i||Math.abs(q[0]-laid.points[i-1][0])<1e-7||Math.abs(q[1]-laid.points[i-1][1])<1e-7));
+assert(near(laid.points[0],base.points[0])&&near(laid.points.at(-1),base.points.at(-1)));
+next.rotation+=44;next.x+=12;assert(refreshConnector(wire,entries));
+laid=connectorLayout(wire,entries);assert(near(laid.points.at(-1),pointAtConnector(next,wire.connector.to)));
+const copiedRoute=pasteItems(selectionClipboard([wire,next,original],demo),demo);
+assert.deepEqual(copiedRoute[0].connector.bends,wire.connector.bends);
+assert.equal(copiedRoute[0].connector.from.itemId,copiedRoute[2].id);
+assert.equal(pasteItems(selectionClipboard([wire,next],demo),demo)[0].connector,undefined);
+const retained=structuredClone(wire.points);wire.connector.bends?.splice(1,1);assert(refreshConnector(wire,entries));assert.notDeepEqual(wire.points,retained);
+assert.equal(validConnector({...wire.connector,bends:Array.from({length:MAX_CONNECTOR_BENDS+1},()=>[0,0])}),false);
+assert.equal(validConnector({...wire.connector,bends:[[Infinity,0]]}),false);
+assert.equal(validConnector({...wire.connector,bends:'bad'}),false);
+assert.equal(validConnector({...wire.connector,bends:[[1,2],[3,4]]}),true);
+console.log('PASS quick diagram ports, short of edge/overlap rejection, multiple orthogonal bends, layout after anchoring transform, route-limit and validation');
+
+const dirMany=await mkdtemp(join(tmpdir(),'penbook-custom-bends-v2-'));
+try {
+  const f=join(dirMany,'route.penbook');await createDoc(f,demo);const doc=await openDoc(f);
+  try{
+    const path=doc.book.pages[0].items.at(-1);assert.deepEqual(path.connector.bends,wire.connector.bends);assert.deepEqual(path.points,wire.points);
+    assert(near(connectorItemPath(path).at(-1),pointAtConnector(doc.book.pages[0].items[2],path.connector.to)));
+  }finally{await doc.close();}
+}finally{await rm(dirMany,{recursive:true,force:true});}

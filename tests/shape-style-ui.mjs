@@ -38,7 +38,7 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
- import {connectorItemPath,foldedHandle,pointAtConnector,snapConnector} from './src/connectors'; import {PenbookView} from './src/view'; import {contourWorldNodes} from './src/shape-contour'; import {DEFAULT_INK,newPage,item,stroke} from './src/model';
+ import {connectorHandles,connectorItemPath,foldedHandle,pointAtConnector,snapConnector} from './src/connectors'; import {PenbookView} from './src/view'; import {contourWorldNodes} from './src/shape-contour'; import {DEFAULT_INK,newPage,item,stroke} from './src/model';
  import PenbookPlugin from './src/main';
  const check=(ok,msg)=>{if(!ok)throw Error(msg);};
  const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
@@ -133,6 +133,39 @@ const source=`
    v.undoStack=[];v.selection.clear();v.setTool('shape');v.drawPages();await tick();
    modeButton().click();clickAt(66,...a);await tick();check(!wired(),'first click is provisional only');
    clickAt(67,...b);await tick();check(wired(),'two-click placement has same semantic result');
+   const editing=wired();
+   const editWire=()=>byLabel(v.selectionBar,'编辑连接线折点');
+   const addPoint=()=>byLabel(v.selectionBar,'添加折点');
+   check(editWire(),'dedicated bend editor available on selected wire');
+   editWire().click();await tick();
+   addPoint().click();await tick();addPoint().click();await tick();
+   check(editing.connector.bends.length>=2,'native action adds multiple independently addressable bends');
+   const nodes=connectorHandles(editing),i=0;
+   send('pointerdown',71,...nodes[i]);send('pointermove',71,nodes[i][0]+28,nodes[i][1]+35);send('pointerup',71,nodes[i][0]+28,nodes[i][1]+35);await tick();
+   const movedNode=connectorHandles(editing);
+   check(Math.hypot(movedNode[i][0]-nodes[i][0],movedNode[i][1]-nodes[i][1])>30&&movedNode.slice(1).every((p,i)=>Math.hypot(p[0]-nodes[i+1][0],p[1]-nodes[i+1][1])<1e-5),'drag one bend leaves other bends fixed');
+   const remove=byLabel(v.selectionBar,'删除选中折点');check(remove,'selected bend gets dedicated delete');remove.click();await tick();
+   check(editing.connector.bends.length===nodes.length-1&&wired()===editing,'delete removes one bend, not the wire');
+   const third={...item('shape',310,132,45,52,'#864480'),shape:'rectangle'};v.page.items.push(third);v.repaint();await tick();
+   const end=connectorItemPath(editing).at(-1),target=[310,150],wireUndo=v.undoStack.length;
+   send('pointerdown',72,...end);send('pointermove',72,...target);send('pointerup',72,...target);await tick();
+   check(editing.connector.to.itemId===third.id&&v.undoStack.length===wireUndo+1,'endpoint drag rebinds in one undo step');
+   expectAnchors('new target anchor resolves after rebind');
+   const wrong=connectorItemPath(editing).at(-1);send('pointerdown',73,...wrong);send('pointermove',73,370,390);send('pointerup',73,370,390);await tick();
+   check(editing.connector.to.itemId===third.id&&v.undoStack.length===wireUndo+1,'empty canvas drop keeps previous binding');
+   byLabel(v.selectionBar,'完成折点编辑').click();await tick();
+   const quickItems=v.page.items.length;
+   v.setTool('shape');await tick();byLabel(v.contextEl,'快速连接图形 · 选图形，再从边点新建').click();
+   clickAt(74,55,36);await tick();
+   const sideLayer=()=>v.surfaces[0].sheet.querySelector('.pb-diagram-sides');
+   check(sideLayer()?.querySelectorAll('button').length===4,'four native quick direction buttons on selected shape only');
+   byLabel(sideLayer(),'从右侧连接新图形').click();await tick();
+   button(panel(),'三角形').click();await tick();
+   const [newShape,newWire]=v.page.items.slice(-2);
+   check(v.page.items.length===quickItems+2&&newShape.shape==='triangle'&&newWire.connector.to.itemId===newShape.id&&newWire.connector.from.itemId===legacy.id&&sideLayer()?.querySelectorAll('button').length===4,'quick creates shape plus wire and follows newest shape');
+   const nativeRender=v.render;v.render=()=>{};await v.undo();v.render=nativeRender;
+   check(v.page.items.length===quickItems,'one undo removes both quick shape and wire');
+   v.setTool('lasso');await tick();check(!sideLayer(),'quick handles are not shown in normal shape transforms');
    Object.assign(legacy,legacySample);delete legacy.shapeMirror;v.book.pages=fixturePages;v.book.modified=oldModified;p.items=[legacy,otherBox];v.index=0;v.undoStack=[];v.redoStack=[];v.selection.clear();v.setTool('shape');v.drawPages();await tick();
 
    byLabel(v.contextEl,'图形设置').click();
@@ -256,6 +289,21 @@ const source=`
    const edge=v.selectionBar.getBoundingClientRect(),stage=v.stage.getBoundingClientRect();
    check(!v.selectionBar.hidden&&edge.left>=stage.left+5&&edge.right<=stage.right-4&&v.selectionBar.scrollWidth>=v.selectionBar.clientWidth,'narrow clamp '+JSON.stringify({hidden:v.selectionBar.hidden,edge,stage,scroll:v.selectionBar.scrollWidth,width:v.selectionBar.clientWidth}));
    button(openMore(),'取消选区').click();await tick();check(v.selectionBar.hidden&&v.selection.size===0,'cancel closes lower bar');
+   v.root.style.width='680px';v.root.removeClass('pb-sidebar-hidden');v.stage.scrollLeft=0;
+   const styled={...item('shape',170,250,110,60,'#224466'),shape:'rectangle',rotation:25,fill:true,fillColor:'#336699',shapeMirror:1,text:'原标签'};
+   v.page.items.push(styled);v.selection=new Set([styled.id]);v.repaint();v.updateSelectionBar();await tick();
+   const sizeHistory=v.undoStack.length,identity=styled.id;
+   let chosen=shapeMenu(),applyType=button(chosen,'应用外形');
+   check(byLabel(chosen,'图形类型').value==='rectangle'&&applyType.disabled,'unchanged type cannot write');
+   mode(chosen,'图形类型','rounded');check(!applyType.disabled&&styled.shape==='rectangle','select alone does not commit');applyType.click();await tick();
+   check(styled.shape==='rounded'&&styled.id===identity&&styled.rotation===25&&styled.fillColor==='#336699'&&styled.shapeMirror===1&&styled.text==='原标签'&&v.undoStack.length===sizeHistory+1,'explicit rounded transition preserves styles/label/id, one undo');
+   chosen=shapeMenu();mode(chosen,'图形类型','circle');button(chosen,'应用外形').click();await tick();
+   check(styled.shape==='ellipse'&&styled.w===styled.h&&!styled.ellipseAxes&&Math.abs(styled.x+styled.w/2-225)<1e-5&&Math.abs(styled.y+styled.h/2-280)<1e-5,'real circle locks dimensions around same centre');
+   chosen=shapeMenu();mode(chosen,'图形类型','triangle');styled.locked=true;button(chosen,'应用外形').click();await tick();delete styled.locked;
+   check(styled.shape==='ellipse'&&v.undoStack.length===sizeHistory+2,'late lock preserves actual object and undo');
+   v.selection.add(tracked.id);v.updateSelectionBar();await tick();chosen=shapeMenu();
+   check(!byLabel(chosen,'图形类型'),'multi-selection cannot convert type');byLabel(chosen,'关闭').click();
+   v.render=()=>{};await v.undo();check(v.page.items.some(o=>o.id===identity&&o.shape==='rounded'),'undo old geometry and id');v.render=realRender;
    v.releaseSurfaces();await v.pdfs.clear();
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
@@ -279,5 +327,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS shape-style UI: three fill modes, no pen-default rewrite, group mirror, stale locks/pages/selections, vector refresh and undo.');
+  console.log('PASS real shape toolbar: fill and contour legacy cases, semantic connectors, four quick-side buttons and paired undo, multiple draggable bends, endpoint rebind and invalid-drop cancellation.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}
