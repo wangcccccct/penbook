@@ -1,9 +1,8 @@
 import {readFile,readdir} from 'node:fs/promises';
-import {sparseWorker} from './src/storage-v2/pdf-sparse-worker.mjs';
+import {packWorkers} from './build-pdf-workers.mjs';
 
 const pdfRoot='node_modules/pdfjs-dist';
 const roots=['cmaps','standard_fonts','wasm'];
-const fallbackFiles=['jbig2_nowasm_fallback.js','openjpeg_nowasm_fallback.js'];
 const assetFiles=async dir=>(await readdir(`${pdfRoot}/${dir}`)).sort();
 const chunked=s=>'[\n'+(s.match(/[\s\S]{1,4096}/g)??[]).map(piece=>JSON.stringify(piece)).join(',\n')+'\n].join("")';
 export async function pdfAssetsPlugin(){
@@ -21,17 +20,12 @@ export async function pdfAssetsPlugin(){
   }};
 }
 export const pdfWorkerSourcePlugin={name:'pdf-worker-source',setup(builder){
-  builder.onLoad({filter:/[/\\]pdf\.worker\.mjs$/},async({path})=>{
-    const raw=await readFile(path,'utf8');
-    const needle='${WasmImage.#wasmUrl}${this._noWasmFilename}';
-    if(raw.split(needle).length!==2)throw Error('PDF.js software decoder fallback signature changed');
-    // Keep the exact bundled decoder sources available inside the PDF worker
-    // when evaluating a WASM decoder is unavailable. No external lookup.
-    const fallback=Object.fromEntries(await Promise.all(fallbackFiles.map(async file=>[file,await readFile(`${pdfRoot}/wasm/${file}`,'utf8')])));
-    const prelude='const localDecoderFiles = '+JSON.stringify(fallback)+';\n'+
-      'const localDecoderUrls = new Map();\n'+
-      'function localDecoderUrl(name) { if (!Object.hasOwn(localDecoderFiles, name)) throw Error("Missing packaged decoder"); const found = localDecoderUrls.get(name); if (found) return found; const url = URL.createObjectURL(new Blob([localDecoderFiles[name]], {type:"text/javascript"})); localDecoderUrls.set(name, url); return url; }\n';
-    return {loader:'js',contents:'export default '+chunked(prelude+sparseWorker(raw).replace('`'+needle+'`','localDecoderUrl(this._noWasmFilename)'))+';'};
+  builder.onResolve({filter:/^penbook:pdf-workers$/},()=>({path:'worker-pack',namespace:'penbook-pdf-workers'}));
+  builder.onLoad({filter:/^worker-pack$/,namespace:'penbook-pdf-workers'},async()=>{
+    const packed=await packWorkers();
+    const literal=JSON.stringify(packed);
+    return {loader:'js',contents:'const penbookPDFWorkerPack = '+literal+';\n'+
+      'export function createPDFWorkerBlob(kind){const {pieces,variants}=penbookPDFWorkerPack; return new Blob(variants[kind].indices.map(i=>pieces[i]),{type:"text/javascript"});}'};
   });
 }};
 export async function licenseBanner(){

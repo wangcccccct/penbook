@@ -1,5 +1,5 @@
-## Android temporary file validation
+## Android worker packaging
 
-- Fix two failure paths behind the temporary chunk error: file cleanup no longer deletes blocks while an earlier read is still in flight, and the primary chunk reader checks the actual bounded stream rather than trusting file metadata alone.
-- Every block must match both its expected byte length and its original SHA-256. An invalid or missing read cache can be rebuilt once, only against the same original bytes. Temporary save data that cannot verify is rejected; the notebook and V2 format are not changed by cache repair.
-- Verified with native Mac file and ZIP64 tests. No Android device or simulator was used.
+- Fix the PDF.js sparse worker signature changed error in the installed plugin. Earlier builds already contained the desktop sparse transform, and Android tried to apply a second transform expecting the unmodified worker.
+- Build and verify all PDF worker variants from the pinned PDF.js source. On-device code selects a packaged worker without patching its text. Android keeps its 32 MiB original-byte cache and the V2 notebook format is unchanged.
+- Tested the actual packaged Android display and indexing workers on Mac, including the raw-byte cache and equivalent PDF rendering. No Android device or simulator was used.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.63
+
+- Fix Android PDF worker startup by packaging separate, verified display and indexing workers. Preapply the low-memory transforms to the pinned PDF.js source at build time instead of applying them a second time in the installed plugin.
+
 ## 0.3.62
 
 - Validate Android cache chunks using the actual byte stream and a checksum, rather than rejecting a read on potentially stale temporary-file metadata. Drain pending reads before deleting the cache. Rebuild a damaged read cache once only if the source archive is still the same.

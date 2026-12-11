@@ -1,10 +1,12 @@
+import {constrainedWorker} from '../build-pdf-workers.mjs';
+import {pdfWorkersFromBundle} from '../scripts/check-pdf-worker-bundle.mjs';
 // Native Mac Node worker-code and format test, not a mobile host simulation.
 import assert from 'node:assert/strict';
 import {readFile,writeFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {androidPdfMemory,constrainedWorker,exceedsPdfBudget} from '../src/android-pdf-budget.mjs';
+import {androidPdfMemory,exceedsPdfBudget} from '../src/android-pdf-budget.mjs';
 import {rasterDimensions} from '../src/raster-header.mjs';
 import {PDFDocument,PDFName,PDFNumber} from 'pdf-lib';
 import {createCanvas} from '@napi-rs/canvas';
@@ -16,7 +18,8 @@ try{
  const originalPath=join(dir,'stock.mjs'),mobilePath=join(dir,'bounded.mjs');
  const expose='\nexport {ChunkedStream};\n';
  await writeFile(originalPath,stock+expose);
- await writeFile(mobilePath,constrainedWorker(stock)+expose);
+ const packaged=process.env.PENBOOK_BUNDLED_WORKERS?await pdfWorkersFromBundle(process.env.PENBOOK_BUNDLED_WORKERS):null;
+ await writeFile(mobilePath,(packaged?.['android-display']??constrainedWorker(stock))+expose);
  const {ChunkedStream:Plain}=await import(pathToFileURL(originalPath));
  const {ChunkedStream:Bounded}=await import(pathToFileURL(mobilePath));
  const length=256*1024*1024,block=65536;

@@ -1,4 +1,4 @@
-declare module 'pdfjs-dist/legacy/build/pdf.worker.mjs' {
-  const source: string;
-  export default source;
+declare module 'penbook:pdf-workers' {
+  export type WorkerAsset = 'display'|'indexed'|'android-display'|'android-indexed';
+  export function createPDFWorkerBlob(kind:WorkerAsset):Blob;
 }

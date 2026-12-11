@@ -1,13 +1,12 @@
 import {t} from './i18n';
 import {datedPlannerBackgroundKey} from './dated-planner';
-import {patchWorker} from './storage-v2/pdf-index-worker.mjs';
 import {rangedPDF} from './pdf-range.mjs';
-import {androidPdfMemory,androidPdfOptions,constrainedWorker} from './android-pdf-budget.mjs';
+import {androidPdfMemory,androidPdfOptions} from './android-pdf-budget.mjs';
 import {embeddedPdfOptions} from './pdf-assets';
 import {pdfVectorScene,pdfImageRGBA,type PdfVectorPlacement,type PdfVectorScene} from './pdf-vector.mjs';
 import {ranged} from './storage-v2/hooks';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
-import pdfWorkerSource from 'pdfjs-dist/legacy/build/pdf.worker.mjs';
+import {createPDFWorkerBlob} from 'penbook:pdf-workers';
 import { PDFDocument, PDFPage, PDFName, PDFRef, PDFDict, degrees } from 'pdf-lib';
 import { Notebook, Page, decode } from './model';
 import { Renderer } from './render';
@@ -18,8 +17,6 @@ import { NativeAnnotations } from './pdf-native-export';
 const opArgument=(args:unknown):unknown=>Array.isArray(args)?args[0] as unknown:undefined;
 async function pngBytes(canvas:HTMLCanvasElement){try{const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error(t("无法编码页面图片"))),'image/png'));return new Uint8Array(await blob.arrayBuffer());}finally{canvas.width=canvas.height=1;}}
 
-let androidSource:string|undefined;
-const sourceForAndroid=()=>androidSource??=constrainedWorker(pdfWorkerSource);
 interface DisplayPdf {promise:Promise<pdfjs.PDFDocumentProxy>;destroy:()=>Promise<void>}
 export class PDFs {
   private docs = new Map<string,DisplayPdf>();
@@ -47,7 +44,7 @@ export class PDFs {
     await Promise.allSettled([...old.map(doc=>doc.destroy()),...this.disposing]);worker?.destroy();port?.terminate();
   }
   private ensureWorker(){if(!this.worker){
-        const workerUrl=URL.createObjectURL(new Blob([this.constrained?sourceForAndroid():pdfWorkerSource],{type:'text/javascript'}));
+        const workerUrl=URL.createObjectURL(createPDFWorkerBlob(this.constrained?'android-display':'display'));
         try{this.port=new Worker(workerUrl,{type:'module',name:'penbook-pdf'});this.worker=pdfjs.PDFWorker.create({port:this.port});}catch(error){URL.revokeObjectURL(workerUrl);this.port?.terminate();throw error;}
         void Promise.resolve(this.worker.promise as Promise<unknown>).then(()=>{URL.revokeObjectURL(workerUrl)},()=>{URL.revokeObjectURL(workerUrl)});
       }
@@ -57,7 +54,7 @@ export class PDFs {
   // Render, edits, export and ordinary reads retain the stock worker.
   async importDocument<T>(key:string,book:Notebook,work:(pdf:pdfjs.PDFDocumentProxy)=>Promise<T>){
     const source=ranged(book.resources[key]);if(!source||source.size<64*1024*1024)return this.withDocument(key,book,work);
-    const url=URL.createObjectURL(new Blob([patchWorker(this.constrained?sourceForAndroid():pdfWorkerSource)],{type:'text/javascript'}));
+    const url=URL.createObjectURL(createPDFWorkerBlob(this.constrained?'android-indexed':'indexed'));
     let port:Worker|undefined,worker:pdfjs.PDFWorker|undefined,task:ReturnType<typeof pdfjs.getDocument>|undefined;
     try{port=new Worker(url,{type:'module',name:'penbook-pdf-index'});worker=pdfjs.PDFWorker.create({port});await worker.promise;const loading=rangedPDF(pdfjs,source,{worker,...embeddedPdfOptions,...(this.constrained?androidPdfOptions:{})},this.constrained?androidPdfMemory:undefined);task=loading.task;return await work(await loading.promise)}
     finally{try{await task?.destroy()}finally{worker?.destroy();port?.terminate();URL.revokeObjectURL(url)}}
@@ -151,7 +148,7 @@ export class PDFs {
       const again=this.vectorCache.get(key);if(again!==undefined)return again;
       // A private port isolates the optional probe from the live display worker
       // and prevents a cancelled task from disrupting normal page rendering.
-      const url=URL.createObjectURL(new Blob([pdfWorkerSource],{type:'text/javascript'}));
+      const url=URL.createObjectURL(createPDFWorkerBlob('display'));
       let port:Worker|undefined,worker:pdfjs.PDFWorker|undefined;
       const release=()=>{worker?.destroy();port?.terminate();URL.revokeObjectURL(url);};
       try{
