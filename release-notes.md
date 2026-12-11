@@ -1,5 +1,5 @@
-## Android PDF memory limits
+## Android temporary file validation
 
-- The Android display and import workers now use sparse PDF byte caching. Previously the bundled PDF.js range reader still allocated a typed array for the full PDF before processing the first page. Android now uses a 32 MiB per-document raw-byte cache, also limiting outstanding ranges and image decode work.
-- Android uses smaller page rasters and keeps fewer nearby page surfaces active. Large or unsupported embedded bitmaps can be withheld in the phone preview; complex pages may fall back rather than render at the cost of exhausting memory. The original PDF and ink remain intact. This is not a notebook size limit.
-- Mac-native codec tests compare the actual pinned workers, including equivalent output for JPEG/PNG and the oversized-image guard. No Android phone or simulator was used.
+- Fix two failure paths behind the temporary chunk error: file cleanup no longer deletes blocks while an earlier read is still in flight, and the primary chunk reader checks the actual bounded stream rather than trusting file metadata alone.
+- Every block must match both its expected byte length and its original SHA-256. An invalid or missing read cache can be rebuilt once, only against the same original bytes. Temporary save data that cannot verify is rejected; the notebook and V2 format are not changed by cache repair.
+- Verified with native Mac file and ZIP64 tests. No Android device or simulator was used.

@@ -1,8 +1,9 @@
 // All PDF and ZIP I/O is positional and bounded. Never overwrite an existing
 // notebook: pages and resources are appended before the verified commit footer.
 import {JSON_MAX,bytesSource,encodeDelta,sealDelta,openArchive,hex,ok} from './mobile-zip.mjs';
-import {openMobileRange,mobileStamp as stamp,verifyAndroidAppend,needsAndroidSequential} from './mobile-range.mjs';
+import {openMobileRange,mobileStamp as stamp,verifyAndroidAppend,needsAndroidSequential,readAndroidChunk} from './mobile-range.mjs';
 import {joinRanges,combineWrites} from './mobile-commit.mjs';
+import {checkedSnapshot,blockName,blockHash} from './mobile-cache.mjs';
 const M=1024*1024, WINDOW=M, SMALL=8*M, EDITOR_CACHE=48*M;
 const te=new TextEncoder(),td=new TextDecoder('utf-8',{fatal:true}),sources=new WeakMap(),pages=new WeakMap();
 export const mobileHooks={
@@ -101,24 +102,18 @@ export function mobileStore(adapter,realm=typeof window==='undefined'?testRealm:
  // Keep only newly appended bytes on disk; after a save the original
  // read session and already-open PDF ranges remain valid.
  async function createTemporaryParts(path){
-  const folder=pathOf(path,'.parts');await adapter.mkdir(folder);
-  let size=0,idx=-1,cache,closed=false;
-  return {
-   get size(){return size},
-   async add(bytes){ok(size%WINDOW===0&&bytes.length>0&&bytes.length<=WINDOW,'Invalid temporary chunk');
-    await adapter.writeBinary(folder+'/'+(size/WINDOW),ab(bytes));size+=bytes.length;
-   },
-   async read(a,n){
-    ok(!closed&&a>=0&&n>=0&&a+n<=size,'Invalid retained append range');const out=new Uint8Array(n);
-    for(let off=0;off<n;){const pos=a+off,i=Math.floor(pos/WINDOW),j=pos-i*WINDOW;
-     if(i!==idx){const p=folder+'/'+i,expected=Math.min(WINDOW,size-i*WINDOW);ok((await adapter.stat(p))?.size===expected,'Retained data changed');
-      const bytes=new Uint8Array(await adapter.readBinary(p));ok(bytes.length===expected,'Retained data incomplete');cache=bytes;idx=i;
-     }
-     const take=Math.min(cache.length-j,n-off);out.set(cache.subarray(j,j+take),off);off+=take;
-    }return out
-   },
-   async close(){if(!closed){closed=true;cache=undefined;await adapter.rmdir(folder,true)}}
-  };
+  const folder=pathOf(path,'.parts'),hashes=[];await adapter.mkdir(folder);
+  let size=0,scope,closed=false;
+  const cleanup=async()=>{await adapter.rmdir(folder,true)};
+  return {get size(){return size},async add(bytes){
+   ok(!scope&&!closed&&size%WINDOW===0&&bytes.length>0&&bytes.length<=WINDOW,'Invalid temporary chunk');
+   const sha=await blockHash(bytes);
+   await adapter.writeBinary(folder+'/'+blockName(hashes.length),ab(bytes));size+=bytes.length;hashes.push(sha)
+  },async read(a,n){
+   ok(!closed,'Android temporary archive has closed');
+   scope??=checkedSnapshot({size,hashes,load:(i,len)=>readAndroidChunk(adapter,folder+'/'+blockName(i),len,options.fetcher),close:cleanup},{onCleanupError:error=>console.warn('Penbook Android temporary archive cleanup',error)});
+   return scope.read(a,n)
+  },async close(){if(!closed){closed=true;await (scope?scope.close():cleanup())}}};
  }
  async function retainAppend(path,source,base){
   const parts=await createTemporaryParts(path);

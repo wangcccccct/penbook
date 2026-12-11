@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.62
+
+- Validate Android cache chunks using the actual byte stream and a checksum, rather than rejecting a read on potentially stale temporary-file metadata. Drain pending reads before deleting the cache. Rebuild a damaged read cache once only if the source archive is still the same.
+
 ## 0.3.61
 
 - Remove PDF.js's full-length range allocation from Android PDF display and indexing. Bound worker byte caches, requests, image decoding, and visible canvas memory without a notebook-size cap. Oversized content can fall back to partial pages while ink and original PDF bytes remain available.

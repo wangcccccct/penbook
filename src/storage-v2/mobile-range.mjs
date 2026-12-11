@@ -2,6 +2,7 @@
 // Older iOS Capacitor reads non-media URLs in one native allocation, even for
 // Range requests. Probe a 3-byte hidden file, never the user's large archive.
 import {checkStream} from './mobile-commit.mjs';
+import {blockName,blockHash,sameBlock,exactChunk,checkedSnapshot} from './mobile-cache.mjs';
 const MIB = 1024 * 1024;
 // The host bridge cannot stream a response through requestUrl.
 const nativeFetch=(...args)=>window.fetch(...args);
@@ -103,10 +104,10 @@ async function androidCanSeek(adapter,path,fetcher){
  }
  return probe
 }
-async function androidStream(adapter,path,size,fetcher){
+async function androidStream(adapter,path,size,fetcher,strictSize=true){
  const r=await fetcher(local(adapter.getResourcePath(path)),{cache:'no-store',redirect:'error',credentials:'omit'});
  const n=r.headers.get('content-length');
- if(r.status!==200||(n!==null&&Number(n)!==size)||!r.body?.getReader){
+ if(r.status!==200||(n!==null&&(strictSize?Number(n)!==size:Number(n)>MIB))||!r.body?.getReader){
   await r.body?.cancel().catch(()=>{});throw Error('Android did not expose a local file stream.');
  }
  return r.body
@@ -115,112 +116,56 @@ export async function verifyAndroidAppend(adapter,path,size,stamp,ranges,fetcher
  await checkStream(await androidStream(adapter,path,size,fetcher),size,ranges);
  demand(mobileStamp(await adapter.stat(path))===stamp,'File changed during Android append verification');
 }
-// Android Capacitor through 7.x may report 206 without seeking its stream.
-// Its normal local 200 response is a native file InputStream. Spill it to a
-// private temporary on-disk chunk cache, never to a whole ArrayBuffer.
-async function spoolAndroid(adapter, path, st, fetcher) {
-    demand(typeof adapter.rmdir === "function", "The Android adapter cannot clean up a temporary read cache.");
-    const folder = mobileStagingPath(path, "parts"),
-        stamp = mobileStamp(st);
-    const size = st.size;
-    let created = false,
-        reader,
-        closed = false;
-    try {
-        await adapter.mkdir(folder);
-        created = true;
-        reader = (await androidStream(adapter,path,size,fetcher)).getReader();
-        let block = new Uint8Array(MIB),
-            used = 0,
-            total = 0,
-            index = 0;
-        for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            demand(
-                value && value.byteLength <= 8 * MIB && total + value.byteLength <= size,
-                "Unexpected or unbounded Android stream"
-            );
-            for (let pos = 0; pos < value.length; ) {
-                const count = Math.min(MIB - used, value.length - pos);
-                block.set(value.subarray(pos, pos + count), used);
-                used += count;
-                pos += count;
-                total += count;
-                if (used === MIB) {
-                    await adapter.writeBinary(folder + "/" + index++, block.buffer);
-                    block = new Uint8Array(MIB);
-                    used = 0;
-                }
-            }
-        }
-        if (used) await adapter.writeBinary(folder + "/" + index, block.buffer.slice(0, used));
-        demand(
-            total === size && mobileStamp(await adapter.stat(path)) === stamp,
-            "Original file changed while reading"
-        );
-        let cacheIdx = -1,
-            cache;
-        return {
-            androidSequential:true,
-            size,
-            stamp,
-            async assertCurrent() {
-                demand(
-                    !closed && mobileStamp(await adapter.stat(path)) === stamp,
-                    "Original file changed while reading"
-                );
-            },
-            async read(at, n) {
-                demand(
-                    !closed &&
-                        Number.isSafeInteger(at) &&
-                        Number.isSafeInteger(n) &&
-                        at >= 0 &&
-                        n >= 0 &&
-                        n <= 32 * MIB &&
-                        at <= size &&
-                        n <= size - at,
-                    "Invalid mobile range"
-                );
-                const result = new Uint8Array(n);
-                for (let i = 0; i < n; ) {
-                    const pos = at + i,
-                        idx = Math.floor(pos / MIB);
-                    if (idx !== cacheIdx) {
-                        const file = folder + "/" + idx,
-                            s = await adapter.stat(file);
-                        const expected = Math.min(MIB, size - idx * MIB);
-                        demand(s?.size === expected, "Invalid Android chunk cache length");
-                        cache = new Uint8Array(await adapter.readBinary(file));
-                        demand(cache.length === expected, "Invalid Android chunk byte length");
-                        cacheIdx = idx;
-                    }
-                    const offset = pos - idx * MIB,
-                        c = Math.min(n - i, cache.length - offset);
-                    result.set(cache.subarray(offset, offset + c), i);
-                    i += c;
-                }
-                return result;
-            },
-            async close() {
-                if (closed) return;
-                closed = true;
-                cache = undefined;
-                await adapter.rmdir(folder, true);
-            },
-        };
-    } catch (e) {
-        if (created) await adapter.rmdir(folder, true);
-        throw e;
-    } finally {
-        if (reader) {
-            await reader.cancel().catch(() => {});
-            reader.releaseLock();
-        }
-    }
+// Old Capacitor Android may report 206 without seeking; its local 200
+// response streams. For a private chunk this route verifies actual bytes
+// without relying on the adapter's cached stat. The bridge fallback is bounded.
+export async function readAndroidChunk(adapter,path,expected,fetcher=nativeFetch){
+ try{return await exactChunk(await androidStream(adapter,path,expected,fetcher,false),expected)}
+ catch(first){
+  const info=await adapter.stat(path);
+  demand(info?.type==='file'&&info.size===expected,'Temporary Android block is missing or has the wrong size (expected '+expected+', metadata '+String(info?.size??'missing')+')');
+  const stored=new Uint8Array(await adapter.readBinary(path));
+  if(stored.length!==expected)throw new Error('Incomplete Android bridge block: expected '+expected+', received '+stored.length,{cause:first});
+  return stored
+ }
 }
-
+const logCleanup=error=>console.warn('Penbook Android temporary archive cleanup',error);
+async function spoolAndroid(adapter,path,st,fetcher){
+ demand(typeof adapter.rmdir==='function','The Android adapter cannot clean up a temporary read cache.');
+ const original=mobileStamp(st),size=st.size;
+ async function stage(prior,signal){
+  signal?.throwIfAborted();demand(mobileStamp(await adapter.stat(path))===original,'Original file changed; Android cache was not rebuilt');
+  const folder=mobileStagingPath(path,'parts'),hashes=[];
+  let created=false,reader;
+  const cleanup=async()=>{if(created){created=false;await adapter.rmdir(folder,true)}};
+  try{
+   await adapter.mkdir(folder);created=true;
+   reader=(await androidStream(adapter,path,size,fetcher)).getReader();
+   let block=new Uint8Array(MIB),used=0,total=0;
+   const write=async bytes=>{
+    const sha=await blockHash(bytes);if(prior)demand(prior[hashes.length]&&sameBlock(prior[hashes.length],sha),'Original bytes changed; Android cache was not rebuilt');
+    await adapter.writeBinary(folder+'/'+blockName(hashes.length),bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.slice().buffer);hashes.push(sha);
+   };
+   for(;;){
+    signal?.throwIfAborted();const {done,value}=await reader.read();if(done)break;
+    demand(value&&value.byteLength<=8*MIB&&total+value.byteLength<=size,'Unexpected or unbounded Android stream');
+    for(let pos=0;pos<value.length;){
+     const n=Math.min(MIB-used,value.length-pos);block.set(value.subarray(pos,pos+n),used);used+=n;pos+=n;total+=n;
+     if(used===MIB){signal?.throwIfAborted();await write(block);block=new Uint8Array(MIB);used=0}
+    }
+   }
+   signal?.throwIfAborted();if(used)await write(block.subarray(0,used));
+   demand(total===size&&hashes.length===Math.ceil(size/MIB)&&mobileStamp(await adapter.stat(path))===original,'Original file changed while reading');
+   return {size,hashes,load:(i,n)=>readAndroidChunk(adapter,folder+'/'+blockName(i),n,fetcher),close:cleanup};
+  }catch(e){await cleanup().catch(logCleanup);throw e}
+  finally{if(reader){await reader.cancel().catch(()=>{});reader.releaseLock()}}
+ }
+ const first=await stage();
+ const cache=checkedSnapshot(first,{repair:signal=>stage(first.hashes,signal),onCleanupError:logCleanup});
+ return {...cache,androidSequential:true,stamp:original,async assertCurrent(){
+  demand(mobileStamp(await adapter.stat(path))===original,'Original file changed while reading');
+ }};
+}
 export async function needsAndroidSequential(adapter,path,{android=false,fetcher=nativeFetch}={}){
  return android&&!(await androidCanSeek(adapter,path,fetcher))
 }
