@@ -1,0 +1,34 @@
+import type { Point } from './model';
+
+export interface Sample { clientX:number; clientY:number; pressure?:number; timeStamp?:number }
+interface PointerPacket extends Sample { getCoalescedEvents?:()=>readonly Sample[] }
+type SheetRect = Pick<DOMRectReadOnly,'left'|'top'|'width'|'height'>;
+
+export function projectPoint(e:Sample,r:SheetRect,width:number,height:number,pressureExponent:number):Point {
+  const pressure=e.pressure!==undefined && Number.isFinite(e.pressure)?e.pressure:.5;
+  return [(e.clientX-r.left)*width/r.width,(e.clientY-r.top)*height/r.height,
+    Math.pow(Math.min(1,Math.max(.05,pressure)),pressureExponent)];
+}
+
+// A pointermove either summarizes recorded samples or is the sample itself.
+// Never mix in the aggregate, predicted positions or a parallel rawupdate stream.
+export function appendInkPacket(event:PointerPacket,points:Point[],r:SheetRect,width:number,height:number,exponent:number){
+  const batch=event.getCoalescedEvents?.(),n=batch?.length??0,count=n||1;
+  let latest=points[points.length-1],latestTime=event.timeStamp??0;
+  for(let i=0;i<count;i++){
+    const sample=n?batch![i]:event;
+    const p=projectPoint(sample,r,width,height,exponent),prev=points[points.length-1];
+    // Keep pressure changes at nearly the same place. At exact rest update the
+    // tip sample rather than extending a phantom segment or erasing its peak.
+    const dx=p[0]-prev[0],dy=p[1]-prev[1];
+    if(dx===0&&dy===0){if(p[2]!==prev[2])points[points.length-1]=p;}
+    else if(Math.hypot(dx,dy)>.2||Math.abs(p[2]-prev[2])>=1/255)points.push(p);
+    latest=p;latestTime=sample.timeStamp??latestTime;
+  }
+  return {latest,latestTime,count};
+}
+export function appendRelease(points:Point[],point:Point,releasePressure:number):void {
+  const prev=points[points.length-1];if(Math.hypot(prev[0]-point[0],prev[1]-point[1])<=.2)return;
+  // pointerup normally reports zero contact pressure: don't give the tail a spurious spike.
+  points.push([point[0],point[1],releasePressure>0?point[2]:prev[2]]);
+}

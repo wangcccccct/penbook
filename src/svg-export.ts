@@ -1,6 +1,6 @@
 import { getStroke } from 'perfect-freehand';
 import { Item, Notebook, resourceUrl, nativeTextStyle } from './model';
-import { Renderer } from './render';
+import { Renderer, usesMultiply } from './render';
 import { erasureClipPath } from './erase';
 import { tableSize, wrapText } from './table';
 
@@ -61,5 +61,5 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
     content+=clipped(text(o.text??'',x,8,w-16,size,align));
     if(o.kind==='link')content+=`<path d="M8,${size+10} L${w-8},${size+10}" fill="none" ${stroke}/>`;
   }
-  return `<g transform="${transform}" opacity="${o.opacity*(o.kind==='tape'&&o.revealed?0.16:1)}"${o.pdfMarkup?.subtype==='Highlight'?' style="mix-blend-mode:multiply"':''}>${defs?`<defs>${defs}</defs>`:''}${content}</g>`;
+  return `<g transform="${transform}" opacity="${o.opacity*(o.kind==='tape'&&o.revealed?0.16:1)}"${usesMultiply(o)?' style="mix-blend-mode:multiply"':''}>${defs?`<defs>${defs}</defs>`:''}${content}</g>`;
 }

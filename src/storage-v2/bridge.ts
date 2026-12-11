@@ -20,7 +20,13 @@ export function backend(app:App){
 }
 export async function kind(app:App,f:TFile){if(desktop(app))return backend(app).formatOf(full(app,f.path));if(f.stat.size>32*1024*1024)throw Error('此设备没有可靠的随机读取接口，不整包打开超过 32 MiB 的笔记本。');const raw=new Uint8Array(await app.vault.readBinary(f));return raw[0]===80&&raw[1]===75?'v2':'v1'}
 export async function legacy(app:App,f:TFile){if(f.stat.size>48*1024*1024)throw Error('较大的 V1 笔记本请右键文件 → 升级为 V2 副本；原件保留。');return parseBook(await app.vault.read(f))}
-export async function metadata(app:App,f:TFile){if(await kind(app,f)!=='v2')return legacy(app,f);const s=await backend(app).openDoc(full(app,f.path));try{ // Library metadata only. No PDF, no ink read.
-return {...s.book,pages:s.book.pages.map(p=>({...Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(p)).filter(([key])=>key!=='items').map(([key,entry])=>[key,entry.value])),items:[],indexedText:searchText(p)} as unknown as Page)),resources:{}}}finally{await s.close()}}
+function libraryMetadata(book:Notebook):Notebook {
+  return {...book,pages:book.pages.map(p=>({...Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(p)).filter(([key])=>key!=='items').map(([key,entry])=>[key,entry.value])),items:[],indexedText:searchText(p)} as unknown as Page)),resources:{}};
+}
+export async function metadata(app:App,f:TFile){
+  if(await kind(app,f)!=='v2')return libraryMetadata(await legacy(app,f));
+  const s=await backend(app).openDoc(full(app,f.path));
+  try{return libraryMetadata(s.book);}finally{await s.close();}
+}
 
 export async function readNotebook<T>(app:App,file:TFile,fn:(b:Notebook)=>Promise<T>){if(await kind(app,file)!=='v2')return fn(await legacy(app,file));const store=await backend(app).openDoc(full(app,file.path));try{return await fn(store.book)}finally{await store.close()}}

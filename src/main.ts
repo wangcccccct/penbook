@@ -8,6 +8,7 @@ import { PenbookView, VIEW_TYPE } from './view';
 import { icon, registerIcons } from './icons';
 import { SHORTCUTS, shortcutHint } from './shortcuts';
 import { SelectionClipboard } from './selection-clipboard';
+import { indexNotebook, matchNotebook, normalizeQuery, type BookHit, type BookSearchIndex } from './search';
 
 export interface Preferences {
   folder:string; paper:Paper; penColor:string; penWidth:number; pressure:number; fingerInk:boolean;
@@ -32,6 +33,7 @@ export default class PenbookPlugin extends Plugin {
     this.addCommand({id:'new-notebook',name:'新建手写笔记本',callback:()=>void this.createNotebook()});
     this.addCommand({id:'library',name:'笔记本列表',callback:()=>new Library(this).open()});
     this.addCommand({id:'import-pdf',name:'从 PDF 创建手写笔记本',callback:()=>void this.fromPdf()});
+    this.addCommand({id:'toggle-ink-diagnostics',name:'切换本页笔迹性能统计',checkCallback:checking=>{const view=this.app.workspace.getActiveViewOfType(PenbookView);if(!view)return false;if(!checking)view.toggleInkDiagnostics();return true;}});
     for(const [id,label] of SHORTCUTS){
       const hint=shortcutHint(id),name=hint?`${label}（${hint}）`:label;
       this.addCommand({id,name,checkCallback:checking=>{const v=this.app.workspace.getActiveViewOfType(PenbookView),target=activeDocument.activeElement?.closest('.prompt')?null:activeDocument.activeElement;if(!v||!v.canShortcut(id,target))return false;if(!checking)void v.executeShortcut(id,false,target).catch(error=>{console.error('Penbook',error);new Notice(String(error));});return true;}});
@@ -81,14 +83,66 @@ export const PAPERS=PAPER_NAMES;
 
 class Library extends Modal {
   constructor(private plugin:PenbookPlugin){super(plugin.app);}
+  private epoch=0;
+  onClose(){this.epoch++;this.contentEl.empty();}
   async onOpen(){
-    this.titleEl.setText('Penbook · 笔记本');const search=this.contentEl.createEl('input',{attr:{placeholder:'搜索名称、标签、页面内容…',type:'search'}});search.addClass('pb-library-search');
-    const list=this.contentEl.createDiv('pb-library');const entries: {file:TFile;book:Notebook}[]=[];
-    for(const file of this.app.vault.getFiles().filter(f=>f.extension==='penbook').sort((a,b)=>b.stat.mtime-a.stat.mtime)){try{entries.push({file,book:await metadata(this.app,file)});}catch{/* Invalid files remain available in the vault. */}}
-    const draw=()=>{list.empty();const query=search.value.toLowerCase();for(const {file,book} of entries){if(query&&!`${book.title} ${book.tags.join(' ')} ${book.pages.map(p=>p.title+' '+p.tags.join(' ')+' '+p.pdfText+' '+p.ocr+' '+(p.indexedText??'')+' '+p.items.map(o=>o.text??'').join(' ')).join(' ')}`.toLowerCase().includes(query))continue;
-      const card=list.createEl('button',{cls:'pb-library-card'});const cover=card.createDiv({cls:'pb-book-cover'});if(book.hasCover!==false)coverPreview(cover,book);else cover.style.background=book.pages[0].color;card.createEl('strong',{text:book.title});card.createEl('small',{text:`${book.pages.length} 页 · ${file.path}`});card.onclick=async()=>{this.close();await this.app.workspace.getLeaf(false).openFile(file);};}
-      if(!list.children.length)list.createEl('p',{text:'没有匹配的笔记本。使用左侧钢笔按钮新建。'});
-    };search.oninput=draw;draw();
+    const epoch=++this.epoch;
+    this.titleEl.setText('Penbook · 笔记本');
+    const search=this.contentEl.createEl('search').createEl('input',{cls:'pb-library-search',attr:{placeholder:'搜索名称、标签、页面内容…','aria-label':'搜索名称、标签、页面内容',type:'search'}});
+    const status=this.contentEl.createEl('p',{cls:'pb-search-status',attr:{role:'status'}});
+    const list=this.contentEl.createDiv('pb-library');
+    const entries:{file:TFile;book:Notebook;index:BookSearchIndex}[]=[];
+    const files=this.app.vault.getFiles().filter(f=>f.extension==='penbook').sort((a,b)=>b.stat.mtime-a.stat.mtime);
+    let finished=0,skipped=0,limit=40,matches:{file:TFile;book:Notebook;hit:BookHit}[]=[];
+    let query='';
+    const draw=()=>{
+      list.empty();
+      for(const {file,book,hit} of matches.slice(0,limit)){
+        const card=list.createEl('button',{cls:'pb-library-card',attr:{type:'button'}});
+        const cover=card.createDiv({cls:'pb-book-cover'});
+        if(book.hasCover!==false)coverPreview(cover,book);else cover.setCssStyles({background:book.pages[0].color});
+        card.createEl('strong',{text:book.title});
+        const description=hit.kind==='book'?`${book.pages.length} 页 · ${file.path}`:
+          `第 ${hit.index+1} 页`+(book.pages[hit.index].title?' · '+book.pages[hit.index].title:'');
+        card.createEl('small',{text:description});
+        card.onclick=async()=>{
+          const selectedQuery=query;
+          try{
+            const leaf=this.app.workspace.getLeaf(false);
+            this.close();
+            await leaf.openFile(file);
+            if(hit.kind!=='book'&&leaf.view instanceof PenbookView)await leaf.view.goToSearchHit(hit,selectedQuery);
+          }catch(e){new Notice(`Penbook：${String(e)}`);}
+        };
+      }
+      if(matches.length>limit)list.createEl('button',{text:'显示更多结果',attr:{type:'button'}}).onclick=()=>{
+        limit+=40;draw();
+        list.querySelectorAll<HTMLButtonElement>('.pb-library-card')[limit-40]?.focus();
+      };
+      status.setText(finished<files.length?`正在读取笔记本索引（${finished}/${files.length}）`:matches.length?`${matches.length} 条结果${skipped?` · ${skipped} 本无法读取`:''}`:`没有匹配的笔记本${skipped?` · ${skipped} 本无法读取`:''}。`);
+    };
+    const append=({file,book,index}:typeof entries[number])=>{for(const hit of matchNotebook(index,query))matches.push({file,book,hit});};
+    const filter=()=>{
+      const next=normalizeQuery(search.value);
+      if(next===query)return;
+      query=next;limit=40;matches=[];entries.forEach(append);draw();
+    };
+    search.addEventListener('input',e=>{if(!('isComposing' in e&&e.isComposing))filter();});
+    search.addEventListener('compositionend',filter);
+    draw();
+    for(const file of files){
+      let book:Notebook;
+      try{book=await metadata(this.app,file);}catch{if(epoch!==this.epoch)return;finished++;skipped++;continue;}
+      if(epoch!==this.epoch)return;
+      const entry={file,book,index:indexNotebook(book,file.basename)};
+      entries.push(entry);append(entry);finished++;
+      if(finished%12===0){
+        draw();
+        await new Promise<void>(resolve=>search.win.setTimeout(resolve,0));
+        if(epoch!==this.epoch)return;
+      }
+    }
+    draw();
   }
 }
 class PenbookSettings extends PluginSettingTab {

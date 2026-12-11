@@ -1,8 +1,8 @@
-# Penbook 0.3.5
+# Penbook 0.3.6
 
-- The three standard Obsidian files are now a complete installation. Desktop notebook storage, the PDF worker, and its fonts, character maps and decoders are bundled.
-- Existing notebooks still open without conversion. Explicit V1-to-V2 conversion preserves the source, and V2 PDF pages remain readable on demand.
-- Removed shell-based font discovery, switched to native declarative settings, improved popout compatibility, and updated the streaming JSON dependency.
-- Each of the three attached files is built from this Git tag and verified with a GitHub artifact attestation.
+- Pen input consumes each coalesced sample once, keeps pressure when the tip pauses, and avoids a layout read per sample. Toggle the pen performance counter from the command palette for a local, temporary view of input-to-preview-submit time.
+- Ordinary highlighters use multiply over the actual page, including overlapping strokes. The on-page preview, saved vector ink and exports use the same blending rule.
+- The library and page sidebar now share search rules. Navigate to matching text objects; PDF and OCR text with no recorded bounds opens the matching page. An undo no longer loses the search summary of an unloaded V2 page.
+- No notebook migration or new disk format. Existing notes, original PDFs, and settings stay intact. The same three attested files install as before.
 
-Requires **Obsidian 1.13.0 or later**. For a manual install or update, place `main.js`, `manifest.json` and `styles.css` in your vault’s `.obsidian/plugins/penbook/` folder and leave existing `data.json` settings intact. No other runtime files are required. V2 continues to require desktop random-access storage.
+Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.

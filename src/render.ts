@@ -4,6 +4,8 @@ import { erasureClipPath } from './erase';
 import { BudgetCache } from './resources';
 import { tableSize, wrapText } from './table';
 
+export const usesMultiply=(item:Item)=>item.pen==='highlighter'||item.pdfMarkup?.subtype==='Highlight';
+
 export class Renderer {
   private outlines=new BudgetCache<Item,{points:Item['points'];key:string;outline:number[][]}>(24*1024*1024);
   private outlineKey(o:Item){return `${o.width}:${o.pen}:${JSON.stringify(o.ink)}`;}
@@ -78,7 +80,7 @@ export class Renderer {
     ctx.save(); ctx.translate(o.x+o.w/2,o.y+o.h/2); ctx.rotate(o.rotation*Math.PI/180); ctx.translate(-o.w/2,-o.h/2);
     ctx.scale(o.w/o.bw,o.h/o.bh); ctx.globalAlpha=o.opacity; ctx.fillStyle=o.color; ctx.strokeStyle=o.color;
     const w=o.bw,h=o.bh; ctx.lineWidth=o.width??2; ctx.lineCap='round'; ctx.lineJoin='round';
-    if(o.pdfMarkup?.subtype==='Highlight')ctx.globalCompositeOperation='multiply';
+    if(usesMultiply(o))ctx.globalCompositeOperation='multiply';
     if(o.pdfNative?.baselineStyle&&img&&o.pdfNative.baselineStyle===nativeTextStyle(o)){ctx.drawImage(img,0,0,w,h);ctx.restore();return;}
     if (o.kind==='stroke') {
       const profile=o.ink,style=o.strokeStyle??profile?.style??'solid';

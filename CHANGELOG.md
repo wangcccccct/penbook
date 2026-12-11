@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.6
+
+- Fix coalesced input sampling and pressure retention; add an opt-in local ink performance counter.
+- Apply multiply consistently to ordinary highlighters in preview, drawing and export.
+- Unify notebook and library searches, navigate to text matches, and preserve indexes when undo restores lazy V2 pages. No storage migration.
+
 ## 0.3.5
 
 - Install with only the three standard Obsidian assets, built and attested from a release tag.

@@ -8,4 +8,4 @@ export const stub=(p:Page)=>storage?.snapshotStub(p);
 export const unloaded=(p:Page)=>!!storage?.pendingPage(p);
 export const ranged=(r:Resource)=>storage?.sourceFor(r);
 export function sameResource(a:Resource,b:Resource){if(a===b)return true;if(ranged(a)||ranged(b))return false;return a.type===b.type&&a.data===b.data}
-export const searchText=(p:Page)=>unloaded(p)?storage!.pageSearchText(p):p.items.map(i=>i.text??'').join(' ');
+export const searchText=(p:Page)=>p.indexedText??(unloaded(p)?storage!.pageSearchText(p):p.items.map(i=>i.text??'').join(' '));

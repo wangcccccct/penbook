@@ -1,6 +1,6 @@
 import { PDFDocument, PDFPage, PDFName, PDFHexString, PDFString, PDFRef, PDFObject } from 'pdf-lib';
 import { Item, Page, Notebook } from './model';
-import { Renderer } from './render';
+import { Renderer, usesMultiply } from './render';
 import { getStroke } from 'perfect-freehand';
 import { erasureClipPath } from './erase';
 import type { AnnotationArchive } from './pdf-import';
@@ -27,7 +27,7 @@ const clipCommands=(d:string)=>d.replace(/[ML]\s*(-?[\d.]+(?:e[+-]?\d+)?)[, ]+(-
 function vectorAppearance(o:Item,renderer:Renderer):string|undefined{
   const w=o.bw,h=o.bh,width=o.width??2,color=rgb(o.color).join(' '),style=o.strokeStyle??o.ink?.style??'solid';
   let ops=`${color} rg ${color} RG ${width} w 1 J 1 j\n`;
-  if(o.pdfMarkup?.subtype==='Highlight')ops+='/Multiply gs\n';
+  if(usesMultiply(o))ops+='/Multiply gs\n';
   if(style!=='solid')ops+=`[${style==='dashed'?`${width*4} ${width*2}`:`0.1 ${width*2}`}] 0 d\n`;
   if(o.kind==='stroke'){
     if(o.eraseMasks?.length||o.frozenInk&&style!=='solid')ops+=clipCommands(erasureClipPath(o))+'W* n\n';

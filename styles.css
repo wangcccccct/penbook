@@ -152,6 +152,10 @@
 .pb-text-layer a{position:absolute;display:block;pointer-events:auto;cursor:pointer}
 .pb-text-layer a:hover{background:var(--text-accent);opacity:.15}
 
+/* Clip blending to the sheet, never the surrounding editor or another page. */
+.pb-sheet{isolation:isolate}
+.pb-sheet>.pb-highlight-preview{pointer-events:none;mix-blend-mode:multiply}
+
 /* The actual rendered paths and glyphs scale with the page; gestures and raster fallbacks use separate canvases. */
 .pb-sheet>.pb-vector-bg,.pb-sheet>.pb-vector-ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
 
@@ -163,3 +167,7 @@
   .pb-root .pb-stage{overflow:visible;padding:0}
   .pb-root .pb-sheet{box-shadow:none}
 }
+
+.pb-search-status{color:var(--text-muted);font-size:var(--font-ui-smaller)}
+.pb-sidebar .pb-search-result{height:auto;min-height:var(--input-height);max-width:100%;width:100%;white-space:normal;text-align:start}
+.pb-sheet>.pb-search-marker{position:absolute;z-index:7;left:var(--pb-marker-left);top:var(--pb-marker-top);width:var(--pb-marker-width);height:var(--pb-marker-height);transform:rotate(var(--pb-marker-angle));pointer-events:none;outline:2px solid var(--interactive-accent);outline-offset:2px;box-shadow:0 0 0 5px var(--background-primary)}
