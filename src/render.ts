@@ -1,4 +1,4 @@
-import {ballpointTap} from './ballpoint-tap';
+import {ballpointTap,shortBallpoint,ballpointCapsules} from './ballpoint-tap';
 import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
 import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
@@ -10,6 +10,7 @@ import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
 import { specializedOutline, normalizedNib } from './ink-nibs';
 import { getStroke } from 'perfect-freehand';
 import { Item, Page, Notebook, resourceUrl, nativeTextStyle } from './model';
+import {unionPolygons} from './ink-geometry';
 import { erasureClipPath } from './erase';
 import { BudgetCache } from './resources';
 import { tableSize, wrapText } from './table';
@@ -63,6 +64,11 @@ export class Renderer {
       // uses the analytic circle below and never shows approximation edges.
       const ring=Array.from({length:96},(_,i)=>[tap.x+tap.r*Math.cos(i*Math.PI/48),tap.y+tap.r*Math.sin(i*Math.PI/48)]);
       this.cacheOutline(o,ring);return ring;
+    }
+    const short=shortBallpoint(o);
+    if(short){
+      const capsules=ballpointCapsules(short),outline=capsules.length===1?capsules[0]:unionPolygons(capsules.map(ring=>[ring]))[0]?.[0]??capsules[0];
+      this.cacheOutline(o,outline);return outline;
     }
     const profile=o.ink;
     if(isGraphite(o)&&o.pencilDeposit&&o.points?.length){
@@ -159,6 +165,12 @@ export class Renderer {
         if(o.frozenInk){const cached=this.clip(o);ctx.fill(cached.inkPath??cached.path,'evenodd');}
         else{ctx.beginPath();ctx.arc(tap.x,tap.y,tap.r,0,Math.PI*2);ctx.fill();}
         ctx.restore();return;
+      }
+      const short=shortBallpoint(o);
+      if(short){
+        ctx.lineWidth=short.width;ctx.beginPath();ctx.moveTo(...short.vertices[0]);
+        for(let i=1;i<short.vertices.length;i++)ctx.lineTo(...short.vertices[i]);
+        ctx.stroke();ctx.restore();return;
       }
       if(style!=='solid'){ctx.setLineDash(style==='dashed'?[ctx.lineWidth*4,ctx.lineWidth*2]:[.1,ctx.lineWidth*2]);const points=o.points??[];if(points.length){ctx.beginPath();ctx.moveTo(points[0][0],points[0][1]);for(const p of points.slice(1))ctx.lineTo(p[0],p[1]);ctx.stroke();}ctx.restore();return;}
       if(o.frozenInk){const cached=this.clip(o);ctx.fill(cached.inkPath??cached.path,'evenodd');ctx.restore();return;}

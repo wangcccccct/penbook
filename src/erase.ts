@@ -1,4 +1,4 @@
-import {ballpointTap} from './ballpoint-tap';
+import {ballpointTap,shortBallpoint,ballpointCapsules} from './ballpoint-tap';
 import {issues} from './diagnostics';
 import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import { difference, intersection, union, unionPolygons, MultiPolygon, Pair } from './ink-geometry';
@@ -35,6 +35,7 @@ function standardMask(o:Item,center:Pair,r:number,half:number):MultiPolygon{
 export function eraserMayTouch(o:Item,point:Point,radius:number){const[x,y]=localPoint(o,point[0],point[1]),rx=radius*o.bw/Math.max(.001,o.w),ry=radius*o.bh/Math.max(.001,o.h);return x>=-rx&&y>=-ry&&x<=o.bw+rx&&y<=o.bh+ry;}
 function originalInk(o:Item,outline:number[][]):MultiPolygon{
   if(o.frozenInk)return frozenGeometry(o.frozenInk);
+  const short=shortBallpoint(o);if(short)return unionPolygons(ballpointCapsules(short).map(ring=>[ring]));
   return usesRectHighlighter(o)?unionPolygons(rectangularHighlighterRings(o).map(ring=>[ring])):union([outline.map(p=>[p[0],p[1]] as Pair)]);
 }
 function geometryFor(o:Item,outline:number[][]){
@@ -58,7 +59,7 @@ export function eraseStroke(o:Item,point:Point,radius:number,standard:boolean,wh
   if(!intersection(visible,[[disk]]).length)return false;
   if(whole)return true;
   let masks:MultiPolygon=[[disk]];
-  if(standard&&!usesRectHighlighter(o)&&!ballpointTap(o)){
+  if(standard&&!usesRectHighlighter(o)&&!ballpointTap(o)&&!shortBallpoint(o)){
     const center=localPoint(o,point[0],point[1]),r=radius*Math.max(o.bw/o.w,o.bh/o.h),half=(o.width??3)*2+2;
     // Segment selection cannot remove ink outside the cursor footprint.
     const chunks=standardMask(o,center,r,half);if(chunks.length)masks=intersection(chunks,[[disk]]);

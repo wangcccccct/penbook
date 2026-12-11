@@ -1,5 +1,5 @@
 import {t} from './i18n';
-import {audioMediaOptions,type AudioError,PageRecorder,readForLocalPlayback} from './page-audio';
+import {audioMediaOptions,type AudioError,type AudioWindow,PageRecorder,readForLocalPlayback} from './page-audio';
 import {PageAudioSession,pageRecordings,PAGE_AUDIO_MAX_RECORDINGS,type PageAudioTarget} from './page-audio-session';
 
 type Adapter = ConstructorParameters<typeof PageAudioSession>[1] & {
@@ -11,7 +11,7 @@ const failures:Record<AudioError,string>={unsupported:'此设备没有可用的�
 const elapsed=(ms:number)=>{const s=Math.floor(ms/1000);return `${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;};
 export class PageAudioPanel {
  readonly el:HTMLElement;
- private readonly win:Window & typeof globalThis;
+ private readonly win:AudioWindow;
  readonly owner:Document;
  private readonly recorder?:PageRecorder;
  private readonly session?:PageAudioSession;
@@ -26,8 +26,8 @@ export class PageAudioPanel {
  readonly page:PageAudioTarget;
  readonly body:HTMLElement;
  constructor(host:HTMLElement,page:PageAudioTarget,private readonly adapter:Adapter){
-  this.win=host.win as Window & typeof globalThis;
   this.owner=host.ownerDocument;
+  this.win=(this.owner.defaultView??host.win) as AudioWindow;
   this.page=page;
   this.el=host.createEl('section',{cls:'pb-local-audio',attr:{'aria-label':t("页面录音")}});
   const header=this.el.createDiv('pb-audio-head');

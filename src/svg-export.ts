@@ -1,4 +1,4 @@
-import {ballpointTap} from './ballpoint-tap';
+import {ballpointTap,shortBallpoint} from './ballpoint-tap';
 import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import {shapeLabelFrame,shapeLabelText,shapeLabelTextLayout} from './shape-label';
 import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
@@ -47,8 +47,9 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
       content=`<g clip-path="url(#erase-${id})">${content}</g>`;
     }
   }else if(o.kind==='stroke'){
-    const tap=ballpointTap(o),solid=dash==='solid'||Boolean(tap);
+    const tap=ballpointTap(o),short=shortBallpoint(o),solid=dash==='solid'||Boolean(tap);
     if(tap&&!o.frozenInk)content=`<ellipse cx="${number(tap.x)}" cy="${number(tap.y)}" rx="${number(tap.r)}" ry="${number(tap.r)}" fill="${color}"/>`;
+    else if(short)content=`<path d="${short.vertices.map((p,i)=>`${i?'L':'M'}${number(p[0])},${number(p[1])}`).join(' ')}" fill="none" stroke="${color}" stroke-width="${number(short.width)}" stroke-linecap="round" stroke-linejoin="round"/>`;
     else{
       const path=solid?ringPath(o.frozenInk??(rectangular?rectangularHighlighterRings(o):[renderer.strokeOutline(o)])):
         (o.points??[]).map((p,i)=>`${i?'L':'M'}${p[0]},${p[1]}`).join(' ');

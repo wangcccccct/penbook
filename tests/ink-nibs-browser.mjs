@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';import {mkdtemp,rm} from 'node:fs/promis
 const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip nib browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
 const pdf=await PDFDocument.create(),page=pdf.addPage([225,180]),f=await pdf.embedFont(StandardFonts.Helvetica);page.drawRectangle({x:0,y:0,width:225,height:180,color:rgb(.92,.85,.74)});page.drawText('Crop fixture',{x:38,y:124,font:f,size:13});
 const scans=createCanvas(180,126),sc=scans.getContext('2d');sc.fillStyle='#ac9262';sc.fillRect(0,0,180,126);sc.fillStyle='#807061';sc.fillRect(0,63,180,63);
-const source=String.raw`import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {importPdfPages} from './src/pdf-import';import {eraseStroke} from './src/erase';import {ballpointTap} from './src/ballpoint-tap';import {rectangularSweep,usesRectHighlighter} from './src/rectangle-highlighter';
+const source=String.raw`import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {importPdfPages} from './src/pdf-import';import {eraseStroke} from './src/erase';import {ballpointTap,shortBallpoint} from './src/ballpoint-tap';import {getStroke} from 'perfect-freehand';import {rectangularSweep,usesRectHighlighter} from './src/rectangle-highlighter';
 window.createEl=tag=>document.createElement(tag);window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
 const profile=(nib)=>({...DEFAULT_INK,nib});
@@ -77,6 +77,51 @@ const run=async()=>{
    check(JSON.stringify(restored.slice(0,3).map(ballpointTap))===JSON.stringify([a,jitter,dash].map(ballpointTap)),'V1 preserves exact classified centers and diameters');
    const archive=await graphics.withDocument('tapProof',b,d=>importPdfPages(d,'tapProof','taps.pdf',b));
    check(archive[0].items.length===5&&ballpointTap(archive[0].items[0]).r===5&&archive[0].items[4].frozenInk?.length,'PDF round-trip preserves circle input and erased region');
+   await graphics.clear();
+ }
+ {
+   const b=newBook('Short ballpoint'),p=b.pages[0],scale=10;
+   Object.assign(p,{width:42,height:29,paper:'blank',color:'#ffffff'});
+   const vectors=[
+     [[7,6,.15],[9.1,6,.85]],[[17,6,.18],[18,6,.92]],[[28,6,.9],[29,6,.1]],
+     [[9,17,.2],[10,17.95,.4],[9.5,18.8,.85],[10,17.95,.6],[9.82,17.78,.4]],
+     [[25,17,.1],[27.7,17,.7]], // very fine real strokes are the worst legacy blow-up
+   ];
+   const widths=[1.5,1.5,3,2,.5];
+   p.items=vectors.map((points,i)=>stroke(points,'#000000',widths[i],'ballpoint'));
+   check(p.items.every(o=>shortBallpoint(o)&&!ballpointTap(o)),'the fix does not swallow nonzero paths as dots');
+   const [sample]=p.items;
+   for(const o of [{...sample,pen:'pencil'},{...sample,pen:'fountain'},{...sample,pen:'highlighter'},
+     {...sample,ink:profile('gel')},{...sample,strokeStyle:'dashed'},{...sample,strokeStyle:'dotted'},stroke([[2,2,.5],[30,2,.5]],'#000000',1.5,'ballpoint')]){
+     check(!shortBallpoint(o),'other pens, patterns and normal-length outlines stay untouched');
+   }
+   const expected=document.createElement('canvas');expected.width=p.width*scale;expected.height=p.height*scale;
+   const cx=expected.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,expected.width,expected.height);cx.scale(scale,scale);
+   cx.strokeStyle='#000';cx.lineCap='round';cx.lineJoin='round';
+   for(let i=0;i<vectors.length;i++){cx.lineWidth=widths[i];cx.beginPath();vectors[i].forEach(([x,y],j)=>{if(j)cx.lineTo(x,y);else cx.moveTo(x,y);});cx.stroke();}
+   const baseline=document.createElement('canvas');baseline.width=expected.width;baseline.height=expected.height;
+   const bc=baseline.getContext('2d');bc.fillStyle='#fff';bc.fillRect(0,0,expected.width,expected.height);bc.scale(scale,scale);bc.fillStyle='#000';
+   bc.fill(makePath(getStroke(vectors[0],{size:1.5,thinning:0,smoothing:.45,streamline:0,simulatePressure:false,last:true,start:{taper:0,cap:true},end:{taper:0,cap:true}})));
+   const raw='<svg xmlns="http://www.w3.org/2000/svg" width="'+expected.width+'" height="'+expected.height+'" viewBox="0 0 '+p.width+' '+p.height+'"><rect width="100%" height="100%" fill="white"/>'+p.items.map((o,i)=>itemSvg(o,b,r,cx,'short-'+i)).join('')+'</svg>';
+   const svg=await decode('data:image/svg+xml,'+encodeURIComponent(raw),expected.width,expected.height);
+   const canvas=await graphics.canvas(p,b,r,scale),png=await decode(canvas.toDataURL('image/png'),expected.width,expected.height);
+   const bytes=await graphics.export(b,[p],r,'all');b.resources.shortProof={data:encode(bytes),name:'short.pdf',type:'pdf',mime:'application/pdf'};
+   const pdf=await graphics.canvas({...p,items:[],background:{resource:'shortProof',page:0}},b,r,scale);
+   const metrics=(ref,img,cutoff=expected.width,bottom=expected.height)=>{
+     const a=snapshot(ref,expected.width,expected.height),z=snapshot(img,expected.width,expected.height);let hit=0,total=0,first=0,second=0;
+     for(let i=0;i<a.length/4;i++){if(i%expected.width>=cutoff||i>=bottom*expected.width)continue;const u=1-a[i*4]/255,v=1-z[i*4]/255;hit+=Math.min(u,v);total+=Math.max(u,v);first+=u;second+=v;}return{IoU:hit/total,area:second/first};
+   };
+   const old=metrics(expected,baseline,130,110);
+   check(old.area>2&&old.IoU<.51,JSON.stringify({old}));
+   for(const [kind,c] of [['Canvas',canvas],['PNG',png],['SVG',svg],['PDF',pdf]]){
+     const measured=metrics(expected,c);check(measured.IoU>.91&&Math.abs(measured.area-1)<.06,JSON.stringify({kind,measured}));
+   }
+   const probe=structuredClone(p.items[3]),probeOutline=r.strokeOutline(probe);
+   check(!eraseStroke(probe,[10,17.92,.5],.62,true,false,probeOutline)&&probe.frozenInk?.length&&!shortBallpoint(probe),'bend/retrace partial erasure freezes the clipped plot without regenerating the path');
+   const reopened=parseBook(JSON.stringify(b)).pages[0].items;
+   check(JSON.stringify(reopened.map(shortBallpoint))===JSON.stringify(p.items.map(shortBallpoint)),'V1 keeps exact centerline, width and samples');
+   const archive=await graphics.withDocument('shortProof',b,d=>importPdfPages(d,'shortProof','short.pdf',b));
+   check(archive[0].items.length===vectors.length&&archive[0].items.every(shortBallpoint),'editable PDF retains the original short centerline');
    await graphics.clear();
  }
  const legacy=stroke([[28,35,.25],[115,35,.75]],'#20c040',18,'highlighter'),same=make([[28,35,.25],[115,35,.75]],'highlighter','round','#20c040',18);

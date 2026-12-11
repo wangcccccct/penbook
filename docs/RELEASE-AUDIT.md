@@ -21,3 +21,9 @@ This audit covers the current release; older GitHub releases remain available as
 Run `npm ci --ignore-scripts`, `npm run lint`, `npm run package`, and `node tests/three-assets.mjs release/current/penbook --large`. The latter creates a synthetic 2,000-page ~2.15 GB PDF and a corresponding legacy notebook; allow several GB of scratch disk space. `npm run test:vector` and `npm run test:vector-browser` check vector output; the headless browser check requires a locally installed Chromium binary in `PENBOOK_TEST_BROWSER`. The unbundled storage tests separately exercise last-page I/O, edits, and recovery after an interrupted writer.
 
 Once published, obtain each of the three attachments from the release and run `gh attestation verify FILE --repo wangcccccct/penbook --signer-workflow wangcccccct/penbook/.github/workflows/release.yml --source-ref refs/tags/0.3.5`. Attestations apply to exact bytes, not just a filename or checksum list.
+
+## Official Obsidian scan on each version
+
+From the repository root, `npm run lint` uses the [official Obsidian community ESLint plugin](https://github.com/obsidianmd/eslint-plugin) with its recommended configuration. It scans the shipped source plus `manifest.json`, `package.json`, and `LICENSE`. The generated release package, build/configuration scripts, fixtures, and tests are not plugin source and remain excluded. Desktop-only source is not excluded.
+
+The tagged release workflow installs the committed lockfile and runs the same scan once before building or publishing. The run shows totals grouped by rule and retains a versioned `obsidian-eslint-<version>` Actions artifact (source revision, versions, summary, and diagnostics; 90 days). Errors block the release. Warnings remain visible and do not block it. That report is not added to the three Obsidian release attachments. For the same local report: `npm run lint:release -- /path/outside/the/repo`.

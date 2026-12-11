@@ -32,11 +32,23 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test -z "$(git status --porcelain)"
           node -e 'const a=require("./manifest.json"), b=require("./package.json"), c=require("./package-lock.json"), d=require("./versions.json"); if(process.env.TAG!==a.version || a.version!==b.version || b.version!==c.version || d[a.version]!==a.minAppVersion) process.exit(1);'
-      - name: Install locked build dependencies and build
+      - name: Install locked build dependencies
+        run: npm ci --registry=https://registry.npmjs.org --ignore-scripts
+      - name: Scan this tag with official Obsidian ESLint
+        id: obsidian-lint
+        run: npm run lint:release -- "$RUNNER_TEMP/obsidian-lint"
+      - name: Retain Obsidian ESLint report
+        if: ${{ !cancelled() && steps.obsidian-lint.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: obsidian-eslint-${{ github.ref_name }}
+          path: ${{ runner.temp }}/obsidian-lint
+          if-no-files-found: error
+          retention-days: 90
+      - name: Build the scanned source
         env:
           PENBOOK_OUT: ${{ runner.temp }}/penbook-dist
         run: |
-          npm ci --registry=https://registry.npmjs.org --ignore-scripts
           npm run build
           test "$(ls -1 "$PENBOOK_OUT" | LC_ALL=C sort | paste -sd' ')" = "main.js manifest.json styles.css"
           test -z "$(git status --porcelain)"

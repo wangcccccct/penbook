@@ -26,7 +26,7 @@ async function run(){
  const stream=()=>{const dest=ctx.createMediaStreamDestination(),osc=ctx.createOscillator();osc.connect(dest);osc.start();track=dest.stream.getAudioTracks()[0];return dest.stream;};
  document.body.append(anchor);
  const notices=[];
- const mount=()=>{panel=new PageAudioPanel(anchor,page,{current:()=>active,id:()=>crypto.randomUUID(),
+ const mount=(host=anchor)=>{panel=new PageAudioPanel(host,page,{current:()=>active,id:()=>crypto.randomUUID(),
   close:()=>panel.dispose(),notice:v=>notices.push(v),create:async(path,bytes)=>attachments.set(path,bytes),
   read:async(path,bytes)=>{const buffer=attachments.get(path);return buffer?.byteLength===bytes?buffer:undefined},
   attach:(p,r)=>{(p.audio??=[]).push(r)},removeReference:(p,id)=>p.audio=p.audio.filter(r=>r.id!==id)});};
@@ -46,7 +46,30 @@ async function run(){
   check(panel.owner!==panel.el.ownerDocument,'test needs real owner document adoption');
   accept(stream());await until(()=>track.readyState==='ended');
   await until(()=>!panel.el.isConnected);check(attachments.size===1,'adopted panel committed unexpected audio');
-  adopted.remove();request=async()=>stream();mount();
+  adopted.remove();
+  const popout=document.createElement('iframe');document.body.append(popout);
+  const w=popout.contentWindow,doc=w.document;
+  Object.defineProperty(w.HTMLElement.prototype,'win',{get(){return this.ownerDocument.defaultView}});
+  for(const k of ['createEl','createDiv','createSpan','setText','empty'])w.HTMLElement.prototype[k]=HTMLElement.prototype[k];
+  const hostInPopup=doc.createElement('div');doc.body.append(hostInPopup);
+  let popupMic=0,popupUrls=0,popupRevoke=0,popupRecorder=0;
+  Object.defineProperty(w.navigator.mediaDevices,'getUserMedia',{configurable:true,value:async()=>{
+   popupMic++;return stream();
+  }});
+  const Original=w.MediaRecorder;
+  class LocalRecorder extends Original{constructor(...args){super(...args);popupRecorder++;}}
+  Object.defineProperty(w,'MediaRecorder',{configurable:true,value:LocalRecorder});
+  const makeUrl=w.URL.createObjectURL.bind(w.URL),revokeUrl=w.URL.revokeObjectURL.bind(w.URL);
+  w.URL.createObjectURL=blob=>{popupUrls++;return makeUrl(blob);};
+  w.URL.revokeObjectURL=url=>{popupRevoke++;revokeUrl(url);};
+  const popButton=text=>[...doc.querySelectorAll('button')].find(b=>b.textContent===text);
+  const mainRequests=micRequest;mount(hostInPopup);
+  check(panel.owner===doc&&!popupMic,'popup opens without mic request');
+  popButton('开始录音').click();await until(()=>popButton('停止录音'));await wait(500);
+  popButton('停止录音').click();await until(()=>popButton('预览录音'));
+  popButton('预览录音').click();check(doc.querySelector('audio')&&popupUrls===1&&popupRecorder===1&&popupMic===1&&micRequest===mainRequests,'capture, Blob URL, element and timer use popup owner, not main window');
+  panel.dispose();check(popupRevoke===1&&attachments.size===1,'popup releases URL without unsolicited save');popout.remove();
+  request=async()=>stream();mount();
   find('开始录音').click();await until(()=>find('停止录音'));active={id:'another-page'};window.dispatchEvent(new Event('pagehide'));await until(()=>track.readyState==='ended');check(attachments.size===1&&!document.querySelector('.pb-local-audio'),'detach leaked capture');
  }finally{panel?.dispose();await ctx.close();}
 }

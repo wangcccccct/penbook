@@ -79,17 +79,18 @@ const source=String.raw`
      if(reply==='math')return new Response('x^2 + <b>literal</b>',{headers:{'Content-Type':'application/x-latex'}});
      return new Response('中文 <img src=x onerror=alert(1)>',{headers:{'Content-Type':'text/plain'}});
    };
-   const device=new Map(),store={value:undefined,writes:0};let localWrites=0;
-   const app={scope:{},workspace:{on:()=>{}},vault:{on:()=>{}},loadLocalStorage:k=>device.get(k),
+   const device=new Map(),store={value:undefined,writes:0};let localWrites=0,raw;
+   const app={scope:{},workspace:{on:()=>{},getActiveViewOfType:()=>view},vault:{on:()=>{},process:async(file,write)=>{check(file===view.file,'synthetic iink fixture only');raw=write(raw);return raw;}},loadLocalStorage:k=>device.get(k),
      saveLocalStorage:(k,v)=>{device.set(k,structuredClone(v));localWrites++;},
      secretStorage:{getSecret:id=>{secrets++;return id==='dummy-bearer'?'FAKE_DO_NOT_PERSIST_TOKEN':null;}}};
    const content=el('div');content.style.cssText='width:680px;height:500px';document.body.append(content);
    const plugin=new PenbookPlugin(app,store);await plugin.onload();
    const view=new PenbookView({app,contentEl:content},plugin);
-   view.drawSidebar=()=>{};view.flush=async()=>{};view.valid=true;view.tool='lasso';
+   view.drawSidebar=()=>{};view.valid=true;view.tool='lasso';
    const page=view.book.pages[0];Object.assign(page,{width:880,height:1640,paper:'blank'});view.book.title='PERSONAL_NOTE_NOT_TO_SEND';
    const a=stroke([[90,120,.5],[130,130,.6]],'#121212',4,'fountain'),b=stroke([[110,140,.45],[190,145,.8]],'#101010',5,'fountain'),unselected=item('text',70,220,100,100,'#444444');
    unselected.text='PRIVATE_UNSELECTED';page.items=[a,unselected,b];
+   view.file={path:'iink-fixture.penbook',basename:'iink-fixture'};view.raw=raw=JSON.stringify(view.book);
    view.selection=new Set([a.id,b.id]);view.render();await tick();
    const command=name=>{view.selectionBar.querySelector('[aria-label="更多对象操作"]')?.click();document.querySelector('.pb-selection-more [aria-label="'+name+'"]')?.click();};
    const modal=()=>document.querySelector('.modal');

@@ -1,13 +1,13 @@
-## Penbook 0.3.54
+## Penbook 0.3.55
 
-- Stroke widths are shown and editable in mm without altering existing strokes or presets.
-- Draw and align opens inline. Tip choices show only their names; ballpoint uses its own icon. Lasso filters separate ink and highlights.
-- The new tape roll icon leads to a half-size default tape stamp, anchored at the pointer’s top-left. Preview and placement match.
-- A ballpoint tap is a true circle, including after reopening and export. V1 close can retry safely after a failed in-progress save.
+- Tap tape while using the Hand tool to reveal or cover it. Drag from the same spot to pan the page.
+- Keep very short solid ballpoint strokes round-ended and at the intended width.
+- Preserve preview and sticky-note clipping without CSS clip-path. Use the owning window for recording and for plugin UI and export elements.
+- Record a complete official Obsidian ESLint report for each tagged release in GitHub Actions.
 
 ## 简体中文
 
-- 笔宽统一用 mm 显示和输入，原预设和已画笔迹不变。
-- 「绘制并对齐」在原菜单展开；平头、圆头只显示名称。圆珠笔使用自己的图标，套索可独立筛选普通笔迹和荧光笔。
-- 胶带采用新卷筒图标，默认宽高各减半，预览左上角对准指针，贴下与预览一致。
-- 圆珠笔点一下得到正圆，重开和导出一致。旧版 V1 保存进行中若写入失败，仍可安全重试关闭。
+- 移动模式下点一下胶带才翻开或盖回，从胶带上拖动只移动页面。
+- 圆珠笔极短实线保持实际方向、线宽和圆头，不再鼓成帽沿。
+- 保留笔头和折角便签的裁剪效果，调整两处 CSS 兼容代码，并修正画布、录音和导出所属窗口。
+- 每个正式版本发布前运行 Obsidian 官方 ESLint，报告保存在 GitHub Actions。

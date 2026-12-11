@@ -1,3 +1,4 @@
+import {ownerElement} from './owner-element';
 import type {TextGestureTarget} from './penbook-text-gestures';
 import {localPoint,type Item} from './model';
 import {corners} from './selection-layout';
@@ -94,7 +95,7 @@ function runs(ctx:CanvasRenderingContext2D,o:Item,source:SVGTextElement|undefine
 /** Keep the same wrapping and glyph metrics as committed Penbook text. */
 export function scribbleTextGeometry(doc:Document,o:Item,source?:SVGTextElement):TextGestureTarget|undefined{
  if(!editableScratchText(o))return;
- const raw=o.text!,ctx=doc.createElement('canvas').getContext('2d');
+ const raw=o.text!,ctx=ownerElement(doc,'canvas').getContext('2d');
  if(!ctx)return;
  ctx.font=`${o.italic?'italic ':''}${o.bold?'bold ':''}${o.fontSize??22}px ${o.font??'sans-serif'}`;
  ctx.textAlign='left';ctx.direction='ltr';
@@ -130,7 +131,7 @@ export function scratchTextMatch(doc:Document,trace:ScratchTrace,items:readonly 
   const padding=trace.tolerance,scale=Math.max(.3,Math.min(4,2/padding)),left=trace.bounds.minX-padding,top=trace.bounds.minY-padding;
   const w=Math.ceil((trace.bounds.maxX-left+padding)*scale),h=Math.ceil((trace.bounds.maxY-top+padding)*scale);
   if(![w,h].every(Number.isFinite)||w<1||h<1||w*h>MAX_PIXELS)return 'ambiguous';
-  const canvas=doc.createElement('canvas');canvas.width=w;canvas.height=h;
+  const canvas=ownerElement(doc,'canvas');canvas.width=w;canvas.height=h;
   try{
     const ctx=canvas.getContext('2d',{willReadFrequently:true});if(!ctx)return 'ambiguous';
     const clip=()=>{ctx.setTransform(scale,0,0,scale,-left*scale,-top*scale);};

@@ -1,3 +1,4 @@
+import {ownerElement} from './owner-element';
 import {t as translate} from './i18n';
 import {shapeGeometry,shapeGeometryBounds} from './shape-path';
 import {shapeMirrorSigns} from './shape-style';
@@ -52,7 +53,7 @@ type PaintBackground=(canvas:HTMLCanvasElement,crop:Crop,signal:AbortSignal)=>Pr
 export async function paintSelectionPng(doc:Document,page:Page,book:Notebook,items:Item[],scale:number,renderer:Renderer,signal:AbortSignal,background?:PaintBackground){
   const crop=selectionCrop(page,items,scale,renderer);
   signal.throwIfAborted();
-  const canvas=doc.createElement('canvas');canvas.width=crop.pixelWidth;canvas.height=crop.pixelHeight;
+  const canvas=ownerElement(doc,'canvas');canvas.width=crop.pixelWidth;canvas.height=crop.pixelHeight;
   try{
     if(background)await background(canvas,crop,signal);
     signal.throwIfAborted();

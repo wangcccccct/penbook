@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.55
+
+- In the Hand tool, tap tape to reveal or cover it. Dragging pans the page, even if it starts on tape and returns to the start.
+- Very short solid ballpoint strokes follow the sampled path with round caps and even width instead of bulging or leaning to one side.
+- Use compatible clipping and owner-window APIs for the pen preview, folded notes, recording, and detached canvases. The minimum supported Obsidian version is unchanged.
+- Every tagged release checks the real source and metadata with official Obsidian ESLint before publishing and retains the report in Actions.
+
 ## 0.3.54
 
 - Edit or read stroke widths in mm in app settings, the toolbar, favorites, and selection. Existing widths and the look of saved ink are unchanged.

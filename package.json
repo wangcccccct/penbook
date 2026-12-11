@@ -1,6 +1,6 @@
 {
   "name": "obsidian-penbook",
-  "version": "0.3.54",
+  "version": "0.3.55",
   "license": "MIT",
   "description": "A Goodnotes-inspired handwriting experience for Obsidian, independently implemented from scratch.",
   "author": "Penbook contributors",
@@ -25,7 +25,8 @@
     "package": "npm run build && node scripts/package-release.mjs",
     "test:vector": "node tests/vector-render.mjs",
     "test:vector-browser": "node tests/vector-browser.mjs",
-    "lint": "eslint \"src/**/*.{ts,mts}\"",
+    "lint": "eslint .",
+    "lint:release": "node scripts/obsidian-release-scan.mjs",
     "test:ink-hover": "node tests/ink-hover-browser.mjs",
     "test:pen-input": "node tests/pen-input.mjs",
     "test:search": "node tests/search-parity.mjs",

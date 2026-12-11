@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {build} from 'esbuild';
+import {createCanvas,loadImage} from '@napi-rs/canvas';
 import {pdfAssetsPlugin,pdfWorkerSourcePlugin} from '../build-support.mjs';
 
 const browser=process.env.PENBOOK_TEST_BROWSER;
@@ -98,8 +99,37 @@ const source=`
   button(document.querySelector('.pb-popover'),'右下折角').click();await tick();
   await wait(()=>!!vector.querySelector('[fill-opacity]'),'fold style does not invalidate live SVG');
   check(created.stickyShape==='fold'&&v.undoStack.length===2,'explicit restyle not single undo');
-  await v.editItem(created);check(document.querySelector('textarea').dataset.pbStickyShape==='fold','fold editor style');
-  input('编辑 🐦');await tick();check(created.text==='编辑 🐦'&&created.stickyShape==='fold','text edit lost fold');
+  const folded=async(angle,zoom)=>{
+    created.rotation=angle;v.selection.clear();v.repaint();v.setZoom(zoom);await tick();await v.editItem(created);await tick();
+    const area=document.querySelector('textarea'),frame=area.closest('.pb-fold-editor');
+    check(area.dataset.pbStickyShape==='fold'&&frame&&document.activeElement===area,'fold uses focused native textarea');
+    check(getComputedStyle(area).clipPath==='none','fold editor does not depend on CSS clip-path');
+    const style=getComputedStyle(frame),w=parseFloat(style.width),h=parseFloat(style.height),
+      left=parseFloat(style.left),top=parseFloat(style.top),corner=parseFloat(getComputedStyle(area).getPropertyValue('--pb-sticky-corner'));
+    const project=(x,y)=>{
+      const a=angle*Math.PI/180,dx=x-w/2,dy=y-h/2;
+      return [left+w/2+dx*Math.cos(a)-dy*Math.sin(a),top+h/2+dx*Math.sin(a)+dy*Math.cos(a)];
+    };
+    const points={inside:project(w-20,h*.6),near:project(w-corner*.7,h-corner*.7),outside:project(w-4,h-4)};
+    check(document.elementFromPoint(...points.inside)===area&&document.elementFromPoint(...points.near)===area,'fold cutoff wrongly blocks ordinary text and fold faces');
+    const under=document.elementFromPoint(...points.outside);
+    check(under!==area&&under?.closest('.pb-stage'),'cutout must pass pointer through to the page: '+under?.outerHTML.slice(0,170));
+    const shot=await fetch('/fold-shot',{method:'POST',body:JSON.stringify(points)}).then(r=>r.json());
+    check(shot.inside[0]>=247&&shot.inside[1]>=230&&shot.inside[2]<205,'painted yellow inside: '+JSON.stringify(shot));
+    check(shot.near[0]<shot.inside[0]-12&&shot.near[2]<shot.inside[2]-8,'colored fold shade stays inside the diagonal');
+    frame.style.opacity='0';await tick();
+    const base=await fetch('/fold-shot',{method:'POST',body:JSON.stringify({outside:points.outside})}).then(r=>r.json());
+    frame.style.removeProperty('opacity');
+    check(shot.outside.every((v,i)=>Math.abs(v-base.outside[i])<=2),'cutout reveals identical underlying page pixels: '+JSON.stringify({shot,base}));
+    return area;
+  };
+  await folded(0,.8);input('不保存旋转',false);await tick();
+  check(!document.querySelector('.pb-fold-editor')&&created.text==='保存 🌱','cancel releases wrapper and leaves stored text');
+  const area=await folded(29,1.2);
+  area.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:''}));
+  area.value='编辑 🐦';area.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
+  area.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'编辑'}));await tick();
+  input('编辑 🐦');await tick();check(created.text==='编辑 🐦'&&created.stickyShape==='fold'&&!document.querySelector('.pb-fold-editor'),'native IME/commit keeps fold and removes wrapper');
   v.setTool('lasso');v.selection=new Set([created.id]);v.updateSelectionBar();await tick();byLabel(v.selectionBar,'更多对象操作').click();const resolveButton=byLabel(document.querySelector('.pb-popover'),'标记或取消已解决');check(resolveButton,'missing expanded Resolve');resolveButton.click();await tick();
   check(created.resolved===true&&created.stickyShape==='fold','resolved action changed appearance metadata');
   const beforeZoom=created.stickyShape;v.setZoom(1.2);await tick();
@@ -115,7 +145,26 @@ const source=`
 const {outputFiles:[bundle]}=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',external:['node:*','fs','path'],loader:{'.svg':'text'},plugins:[stub,pdfWorkerSourcePlugin,await pdfAssetsPlugin()]});
 const styles=await readFile('styles.css','utf8'),dir=await mkdtemp(join(tmpdir(),'penbook-sticky-ui-'));
 let result;const done=new Promise(ok=>result=ok);
+let testURL;
 const server=createServer(async(req,res)=>{
+  if(req.url==='/fold-shot'){
+    try{
+      const chunks=[];for await(const chunk of req)chunks.push(chunk);
+      const points=JSON.parse(Buffer.concat(chunks)),[port]=(await readFile(join(dir,'profile','DevToolsActivePort'),'utf8')).split('\n');
+      const tabs=await(await fetch('http://127.0.0.1:'+port+'/json/list')).json(),tab=tabs.find(t=>t.url===testURL);
+      const ws=new WebSocket(tab.webSocketDebuggerUrl);
+      const png=await new Promise((ok,fail)=>{
+        const timer=setTimeout(()=>fail(Error('Screenshot timed out')),5000);
+        ws.onopen=()=>ws.send(JSON.stringify({id:1,method:'Page.captureScreenshot',params:{format:'png'}}));
+        ws.onerror=()=>{clearTimeout(timer);fail(Error('Screenshot connection failed'));};
+        ws.onmessage=e=>{const r=JSON.parse(e.data);if(r.id===1){clearTimeout(timer);if(r.error)fail(Error(r.error.message));else ok(r.result.data);}};
+      }).finally(()=>ws.close());
+      const image=await loadImage(Buffer.from(png,'base64')),ctx=createCanvas(image.width,image.height).getContext('2d');ctx.drawImage(image,0,0);
+      res.setHeader('Content-Type','application/json');
+      res.end(JSON.stringify(Object.fromEntries(Object.entries(points).map(([name,[x,y]])=>[name,[...ctx.getImageData(Math.round(x),Math.round(y),1,1).data]]))));
+    }catch(e){res.writeHead(500).end(String(e));}
+    return;
+  }
   if(req.url==='/result'){const chunks=[];for await(const chunk of req)chunks.push(chunk);result(Buffer.concat(chunks).toString());res.end('ok');return;}
   if(req.url==='/test.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.contents);return;}
   if(req.url==='/style.css'){res.setHeader('Content-Type','text/css');res.end(styles);return;}
@@ -125,7 +174,7 @@ const server=createServer(async(req,res)=>{
 try{
   await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0.0.1',ok);});
   const url='http://127.0.0.1:'+server.address().port+'/';
-  const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
+  testURL=url;const proc=spawn(browser,['--headless','--remote-debugging-port=0','--force-device-scale-factor=1','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
   let log='';proc.stderr.setEncoding('utf8').on('data',s=>log+=s);
   const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});
   let stop;

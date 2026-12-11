@@ -43,6 +43,7 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
+ import {shortBallpoint} from './src/ballpoint-tap';
  import {PEN_ICONS} from './src/icons';
  import {PenbookView} from './src/view'; import {item,newPage} from './src/model';
  import {widthInMm,mmToDocumentWidth} from './src/pen-width';
@@ -299,6 +300,15 @@ const source=`
    const dab=s.page.items.at(-1),dabSVG=inkNode();
    function inkNode(){return s.vectorInk.el.querySelectorAll('ellipse').item(s.vectorInk.el.querySelectorAll('ellipse').length-1);}
    check(dab.pen==='ballpoint'&&dab.width===12&&dabSVG?.getAttribute('rx')==='6'&&dabSVG?.getAttribute('ry')==='6'&&compare(down,paintObject(dab,s.ui))>.998,'unchanged solid circle at release and exact SVG radius');
+   for(const [w,length,dx,dy] of [[1.5,2.1,1,.25],[1.5,1,.3,1],[3,1,-1,.2],[.5,2.7,1,1]]){
+     view.width=w;
+     const [x,y]=activeAt(343,215),factor=view.zoom*length/Math.hypot(dx,dy),end={x:x+dx*factor,y:y+dy*factor};
+     await native('mouseMoved',{x,y});await native('mousePressed',{x,y,button:'left',buttons:1,clickCount:1});await native('mouseMoved',{...end,buttons:1});
+     const preview=frameMask(s.ui);
+     await native('mouseReleased',{...end,button:'left',buttons:0,clickCount:1});
+     const o=s.page.items.at(-1),rounded=shortBallpoint(o),commit=paintObject(o,s.ui);
+     check(rounded&&Math.abs(Math.hypot(rounded.vertices.at(-1)[0]-rounded.vertices[0][0],rounded.vertices.at(-1)[1]-rounded.vertices[0][1])-length)<.13&&compare(preview,commit)>.98,'fractional native mouse short line keeps the real centers and rounded preview at '+JSON.stringify({zoom:view.zoom,w,length,dx,dy,rounded,preview:preview.total,commit:commit.total,iou:compare(preview,commit)}));
+   }
    await view.choosePenNib('fountain');view.drawToolbar();await tick();
    check(iconOf(top())===PEN_ICONS.fountain&&iconOf(bottom())===PEN_ICONS.fountain,'returning to fountain and full toolbar rebuild use the original icon');
    }
@@ -310,6 +320,13 @@ const source=`
    await native('mouseMoved',{x:tx,y:ty});
    const tip=tooltip(),overlay=frameMask(tip),tipBox=tip.getBoundingClientRect(),point=view.hover.point;
    check(!tip.hidden&&close(tipBox.left,tx,1)&&close(tipBox.top,ty,1),'visible upper-left corner at actual pointer');
+   check(getComputedStyle(tip).opacity==='1'&&getComputedStyle(tip.parentElement).overflow==='hidden','opaque tape preview clipped by standard overflow');
+   const pageBox=s.sheet.getBoundingClientRect(),port=view.stage.getBoundingClientRect();
+   const edgeX=Math.floor(Math.min(pageBox.right,port.left+view.stage.clientLeft+view.stage.clientWidth)-3);
+   await native('mouseMoved',{x:edgeX,y:ty});
+   const clipped=tip.parentElement.getBoundingClientRect();
+   check(!tip.hidden&&clipped.width<5&&tip.getBoundingClientRect().width>39&&clipped.right<=Math.min(pageBox.right,port.left+view.stage.clientLeft+view.stage.clientWidth)+1,'clipping retains canvas geometry while hiding pixels outside paper or port');
+   await native('mouseMoved',{x:tx,y:ty});
    check(close(overlay.w*tipBox.width/tip.width/view.zoom,40,1)&&close(overlay.h*tipBox.height/tip.height/view.zoom,12,1),'default tape half width and height in preview');
    const scroll=view.stage.scrollTop;
    await native('mouseWheel',{x:tx,y:ty,deltaX:0,deltaY:17});await wait(()=>view.stage.scrollTop!==scroll,'ordinary scroll updates shown page');await tick();

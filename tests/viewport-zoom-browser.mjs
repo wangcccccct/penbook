@@ -39,7 +39,7 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
- import {PenbookView} from './src/view'; import {newPage,stroke,encode} from './src/model';
+ import {PenbookView} from './src/view'; import {newPage,stroke,encode,item} from './src/model';
  import PenbookPlugin from './src/main';import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
  const check=(ok,msg)=>{if(!ok)throw Error(msg);};
  const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
@@ -106,6 +106,48 @@ const source=`
   const current=find(),u=current.ui.getBoundingClientRect(),p1={x:u.left+100,y:u.top+100},p2={x:u.left+210,y:u.top+190};
   const fire=(kind,id,q)=>pointer(current.ui,kind,id,q.x,q.y,.5,'touch');
   v.setTool('hand');
+  const tape=item('tape',34,35,105,105,'#ea9'),page=current.page;
+  page.items.push(tape);v.repaint();
+  const pdfLink={x:34,y:35,w:105,h:105,url:'https://example.invalid/'};
+  page.pdfLinks=[pdfLink,{...pdfLink,x:160}];let links=0,edits=0;
+  v.openLink=()=>{links++;};
+  const changed=v.changed.bind(v);v.changed=(...args)=>{edits++;return changed(...args);};
+  const point=(x=51,y=51)=>{const r=current.sheet.getBoundingClientRect();return {x:r.left+x*v.zoom,y:r.top+y*v.zoom};};
+  const event=(type,q,id=70,kind='mouse',primary=true,button=0)=>{
+    current.ui.dispatchEvent(new PointerEvent(type,{pointerId:id,clientX:q.x,clientY:q.y,button,buttons:type==='pointermove'||type==='pointerdown'?1:0,pointerType:kind,isPrimary:primary,bubbles:true,cancelable:true}));
+  };
+  const click=q=>event('click',q);
+  v.setTool("pen");const hand=content.querySelector('.pb-toolbar [data-pb-writing-tool="hand"]');
+  check(hand,'real toolbar hand button');hand.click();
+  let a=point();event('pointerdown',a);check(!tape.revealed&&edits===0,'mouse down alone does not reveal');
+  const y=stage.scrollTop;event('pointermove',{x:a.x+2,y:a.y+1});event('pointerup',a);click(a);
+  check(tape.revealed&&edits===1&&stage.scrollTop===y&&links===0,'mouse micro jitter is one tap, not pan/PDF link');
+  const drag=(kind='mouse',id=70)=>{
+    const start=point(),scroll=stage.scrollTop;event('pointerdown',start,id,kind);
+    event('pointermove',{x:start.x,y:start.y-45},id,kind);
+    check(stage.scrollTop>=scroll+40,kind+' actually pans when beginning on tape');
+    event('pointermove',start,id,kind);event('pointerup',start,id,kind);click(start);
+    check(edits===1&&tape.revealed&&links===0,kind+' drag-return neither reveals nor opens covered link');
+  };
+  drag();drag('touch',71);
+  for(const type of ['pointercancel','lostpointercapture']){
+    a=point();event('pointerdown',a,71,'touch');event(type,a,71,'touch');event('pointerup',a,71,'touch');click(a);
+    check(tape.revealed&&edits===1&&links===0,type+' cannot reveal or open covered link');
+  }
+  a=point();event('pointerdown',a,71,'touch');event('pointerdown',{x:a.x+25,y:a.y},72,'touch',false);event('pointerup',{x:a.x+25,y:a.y},72,'touch',false);event('pointerup',a,71,'touch');
+  check(tape.revealed&&edits===1,'one to two fingers and back does not reveal');
+  a=point();event('pointerdown',a,71,'touch');event('pointerup',a,71,'touch');click(a);
+  check(!tape.revealed&&edits===2&&links===0,'single touch toggles on release only');
+  a=point();event('pointerdown',a,70,'mouse',true,2);event('pointerup',a,70,'mouse',true,2);
+  event('pointerdown',a,72,'touch',false);event('pointerup',a,72,'touch',false);
+  check(!tape.revealed&&edits===2,'non-primary operations cannot flip tape');
+  a=point(165,51);event('pointerdown',a);event('pointerup',a);click(a);
+  check(links===1,'uncovered PDF link still opens');
+  const beforePan=stage.scrollTop;event('pointerdown',a);event('pointermove',{x:a.x,y:a.y-30});event('pointerup',{x:a.x,y:a.y-30});
+  check(stage.scrollTop>beforePan+20&&edits===2,'ordinary hand motion still pans');
+  v.setTool('lasso');a=point();event('pointerdown',a);event('pointerup',a);
+  check(!tape.revealed&&edits===2,'lasso does not flip tape');
+  page.items=page.items.filter(o=>o!==tape);page.pdfLinks=undefined;v.repaint();v.setTool('hand');
   fire('pointerdown',21,p1);fire('pointerdown',22,p2);
   const docBefore={x:(p1.x+p2.x)/2,y:(p1.y+p2.y)/2},bounds=current.sheet.getBoundingClientRect(),u0=(docBefore.x-bounds.left)/bounds.width,v0=(docBefore.y-bounds.top)/bounds.height;
   const q1={x:p1.x+5,y:p1.y-12},q2={x:p2.x+45,y:p2.y+22};

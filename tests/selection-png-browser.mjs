@@ -12,6 +12,7 @@ import {item,newBook,stroke} from './src/model';
 import {Renderer} from './src/render';
 import {flipSelectedShapes} from './src/shape-style';
 import {paintSelectionPng,selectionCrop} from './src/selection-png';
+import {ownerElement} from './src/owner-element';
 import {SelectionPngDialog} from './src/selection-png-dialog';
 window.createEl=tag=>document.createElement(tag);
 Object.defineProperty(HTMLElement.prototype,'win',{get(){return this.ownerDocument.defaultView;}});
@@ -19,6 +20,17 @@ Object.assign(HTMLElement.prototype,{setText(s){this.textContent=s;},empty(){thi
 const check=(yes,msg)=>{if(!yes)throw Error(msg);};
 const rejects=async (fn,pattern)=>{try{await fn();}catch(e){check(pattern.test(e.message),String(e));return;}throw Error('accepted unexpected export');};
 const pixels=(canvas,x=0,y=0,w=canvas.width,h=canvas.height)=>canvas.getContext('2d').getImageData(x,y,w,h).data;
+const popout=document.createElement('iframe');
+document.body.append(popout);
+let ownerCanvases=0;
+const popoutDoc=popout.contentDocument;
+popout.contentWindow.Node.prototype.createEl=function(tag){
+ const el=this.ownerDocument.createElement(tag);this.append(el);
+ if(tag==='canvas')ownerCanvases++;
+ return el;
+};
+const scratch=ownerElement(popoutDoc,'canvas');
+check(scratch.ownerDocument===popoutDoc&&!scratch.isConnected&&ownerCanvases===1,'detached scratch renderer created in its owning popup realm');
 const decode=async blob=>{const image=await createImageBitmap(blob),c=document.createElement('canvas');c.width=image.width;c.height=image.height;c.getContext('2d').drawImage(image,0,0);image.close();return c;};
 const difference=(a,b)=>{let total=0,severe=0;for(let i=0;i<a.length;i++) {let d=Math.abs(a[i]-b[i]);total+=d;if(d>10)severe++;}return [total/a.length,severe/a.length];};
 const wait=async predicate=>{for(let i=0;i<200;i++){if(predicate())return;await new Promise(ok=>setTimeout(ok,10));}throw Error('timed out');};
@@ -78,7 +90,8 @@ const run=async()=>{
  await rejects(()=>paintSelectionPng(document,page,book,[{...object,kind:'image'}],1,r,new AbortController().signal),/缺少图片资源/);
  const nativeImage={...object,kind:'image',resource:'native',pdfNative:{resource:'fixture'}};
  book.resources.native={type:'image',mime:'image/png',data:'__SCAN__'};
- const ap=await paintSelectionPng(document,page,book,[nativeImage],1,r,new AbortController().signal);
+ const ap=await paintSelectionPng(popoutDoc,page,book,[nativeImage],1,r,new AbortController().signal);
+ check(ownerCanvases===2&&!popoutDoc.querySelector('canvas'),'popup export used its own detached Canvas');popout.remove();
  check(pixels(await decode(ap.blob)).some((v,i)=>i%4===3&&v===255),'native annotation image representative rendered when present');
  let saveCount=0,copyCount=0;let valid=true;
  Object.defineProperty(navigator,'clipboard',{value:{write:async image=>{check((await image[0].getType('image/png')).type==='image/png','valid clipboard payload');copyCount++;}}});

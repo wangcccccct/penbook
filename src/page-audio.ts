@@ -28,9 +28,11 @@ export function draftAudioRecord(id: string, blob: Blob, durationMs: number, cre
  if (mime) return readAudioRecording({id,path:`Penbook Audio/${id}.${extensions[mime]}`,mime,durationMs,createdAt,bytes:blob.size});
 }
 /** A fresh host realm per view. Call start only as a direct Record command. */
-export function audioMediaOptions(w: Window & typeof globalThis): MediaOptions | undefined {
- if (!w.navigator.mediaDevices?.getUserMedia || !w.MediaRecorder) return;
- return { request: () => w.navigator.mediaDevices.getUserMedia({audio:true,video:false}), make: (s, mimeType) => new w.MediaRecorder(s,{mimeType,audioBitsPerSecond:64000}), supports: m => w.MediaRecorder.isTypeSupported(m), now: () => w.Date.now(), clock: () => w.performance.now(), timers:w };
+export type AudioWindow=Window & {MediaRecorder?:typeof MediaRecorder;Date:DateConstructor;URL:typeof URL};
+export function audioMediaOptions(w: AudioWindow): MediaOptions | undefined {
+ const Recorder=w.MediaRecorder;
+ if (!w.navigator.mediaDevices?.getUserMedia || !Recorder) return;
+ return { request: () => w.navigator.mediaDevices.getUserMedia({audio:true,video:false}), make: (s, mimeType) => new Recorder(s,{mimeType,audioBitsPerSecond:64000}), supports: m => Recorder.isTypeSupported(m), now: () => w.Date.now(), clock: () => w.performance.now(), timers:w };
 }
 export class PageRecorder {
  state: RecordingState = 'idle';

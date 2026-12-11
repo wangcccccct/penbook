@@ -1,3 +1,4 @@
+import {ownerElement} from './owner-element';
 import {errorText,t} from './i18n';
 import {Modal} from 'obsidian';
 import type {App} from 'obsidian';
@@ -6,14 +7,14 @@ import {checkedCrop,FULL_CROP,fullQuad,MAX_PHOTO_BYTES,perspectiveMap,perspectiv
 type Decoded={image:CanvasImageSource;width:number;height:number;release:()=>void};
 type Corrected={bytes:ArrayBuffer;width:number;height:number};
 async function decodePhoto(doc:Document,blob:Blob):Promise<Decoded>{
- const win=doc.defaultView!;
+ const win=doc.defaultView as Window & {URL:typeof URL};
  if(typeof win.createImageBitmap==='function'){
    const image=await win.createImageBitmap(blob);
    return {image,width:image.width,height:image.height,release:()=>image.close()};
  }
- const url=URL.createObjectURL(blob),image=doc.createElement('img');
- try{image.src=url;await image.decode();return{image,width:image.naturalWidth,height:image.naturalHeight,release:()=>{image.removeAttribute('src');URL.revokeObjectURL(url);}};}
- catch(error){URL.revokeObjectURL(url);throw error;}
+ const url=win.URL.createObjectURL(blob),image=ownerElement(doc,'img');
+ try{image.src=url;await image.decode();return{image,width:image.naturalWidth,height:image.naturalHeight,release:()=>{image.removeAttribute('src');win.URL.revokeObjectURL(url);}};}
+ catch(error){win.URL.revokeObjectURL(url);throw error;}
 }
 const clamp=(v:number)=>Math.max(0,Math.min(1,v));
 const NAMES=['左上','右上','右下','左下'];
@@ -30,8 +31,8 @@ export class PhotoPerspectiveDialog extends Modal{
    status.setText(t('正在读取图片…'));
    const stage=root.createDiv('pb-perspective-stage');stage.hidden=true;
    const sourceView=stage.createEl('canvas',{attr:{'aria-label':t('当前图片裁切')}});
-   const overlay=doc.createElementNS('http://www.w3.org/2000/svg','svg');overlay.setAttribute('viewBox','0 0 1000 1000');overlay.setAttribute('preserveAspectRatio','none');overlay.setAttribute('aria-hidden','true');
-   const polygon=doc.createElementNS(overlay.namespaceURI,'polygon');overlay.append(polygon);stage.append(overlay);
+   const overlay=stage.createSvg('svg',{attr:{viewBox:'0 0 1000 1000',preserveAspectRatio:'none','aria-hidden':'true'}});
+   const polygon=overlay.createSvg('polygon');
    const previewBox=root.createDiv('pb-perspective-preview');
    previewBox.createEl('h4',{text:t('校正预览')});
    const preview=previewBox.createEl('canvas',{attr:{'aria-label':t('透视校正后的预览')}});preview.hidden=true;
@@ -96,7 +97,7 @@ export class PhotoPerspectiveDialog extends Modal{
      const image=bitmap,m=perspectiveMap(quad),crop=checkedCrop(this.crop),size=perspectiveSize(quad,image.width,image.height,crop);
      suspend(true);status.setText(t('正在生成校正图片…'));
      void(async()=>{
-       const work=doc.createElement('canvas'),out=doc.createElement('canvas');
+       const work=ownerElement(doc,'canvas'),out=ownerElement(doc,'canvas');
        try{
          // Draw only the cropped source bounds plus one border pixel for bilinear reads.
          const left=Math.floor(crop.x*image.width),top=Math.floor(crop.y*image.height),right=Math.min(image.width,Math.ceil((crop.x+crop.w)*image.width)+1),bottom=Math.min(image.height,Math.ceil((crop.y+crop.h)*image.height)+1);

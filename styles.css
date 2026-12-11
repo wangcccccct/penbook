@@ -331,7 +331,11 @@
 .pb-dated-planner-actions{display:flex;justify-content:flex-end;align-items:center;gap:.5rem;flex-wrap:wrap}
 .pb-button.pb-sticky-shape{width:auto;min-width:36px;padding-inline:.5rem;white-space:nowrap}
 .pb-inline-text[data-pb-sticky-shape=round]{border-radius:var(--pb-sticky-corner)}
-.pb-inline-text[data-pb-sticky-shape=fold]{background-image:linear-gradient(135deg,#00000024 0 50%,transparent 50%);background-position:right bottom;background-repeat:no-repeat;background-size:var(--pb-sticky-corner) var(--pb-sticky-corner);clip-path:polygon(0 0,100% 0,100% calc(100% - var(--pb-sticky-corner)),calc(100% - var(--pb-sticky-corner)) 100%,0 100%)}
+.pb-inline-text[data-pb-sticky-shape=fold]{background-image:linear-gradient(135deg,#00000024 0 50%,transparent 50%);background-position:right bottom;background-repeat:no-repeat;background-size:var(--pb-sticky-corner) var(--pb-sticky-corner)}
+.pb-fold-editor{position:fixed;z-index:var(--layer-popover,100);overflow:hidden;pointer-events:none}
+.pb-fold-editor-clip{position:absolute;overflow:hidden;transform:rotate(-45deg);transform-origin:0 0;pointer-events:none}
+.pb-fold-editor-clip>.pb-inline-text{position:absolute;transform:rotate(45deg);transform-origin:0 0}
+
 
 .pb-library-folder{max-width:min(18rem,100%)}.pb-library-folder select{min-width:0;max-width:100%;text-overflow:ellipsis}.pb-library-folder-nested{display:flex;gap:.3rem;align-items:center;white-space:nowrap}
 
@@ -361,9 +365,11 @@
 .pb-pages.pb-zoom-preview>.pb-sheet.pb-zoom-gap-corrected{transform:translate(var(--pb-preview-gap-x,0px),var(--pb-preview-gap-y,0px))}
 
 /* Noninteractive idle brush tip sits alongside the scrolling paper, not on it. */
-.pb-workspace>.pb-ink-hover{position:absolute;inset:0 auto auto 0;z-index:7;width:var(--pb-hover-side);height:var(--pb-hover-side);transform:translate(var(--pb-hover-x),var(--pb-hover-y));clip-path:var(--pb-hover-clip);pointer-events:none;opacity:.8}
+.pb-ink-hover-clip{position:absolute;inset:0 auto auto 0;z-index:7;width:var(--pb-hover-frame-width,0px);height:var(--pb-hover-frame-height,0px);transform:translate(var(--pb-hover-frame-x,0px),var(--pb-hover-frame-y,0px));overflow:hidden;pointer-events:none}
+.pb-ink-hover{position:absolute;inset:0 auto auto 0;width:var(--pb-hover-side);height:var(--pb-hover-side);transform:translate(var(--pb-hover-x),var(--pb-hover-y));pointer-events:none;opacity:.8}
+.pb-ink-hover.pb-tape-hover{opacity:1}
 .pb-ink-hover[hidden]{display:none}
-@media print{.pb-workspace>.pb-ink-hover{display:none}}
+@media print{.pb-ink-hover-clip{display:none}}
 
 /* Keep brush disclosures inside the current popover and nib choices content-sized. */
 .pb-inline-section>summary{list-style:none;cursor:pointer}

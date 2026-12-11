@@ -58,7 +58,7 @@ const rendered=[],saved=[],counts={push:0};
 let rect,currentPreview=null;
 const configureZoom=z=>{view.zoom=z;rect={left:83,top:17,width:page.width*z,height:page.height*z};};
 const zoom=()=>view.zoom;
-const surface={page,ui:{style:{},setPointerCapture(){}},sheet:{getBoundingClientRect:()=>rect}};
+const surface={page,ui:{style:{cursor:''},setCssProps(props){Object.assign(this.style,props);},setPointerCapture(){}},sheet:{getBoundingClientRect:()=>rect}};
 const root={focus(){}};
 const settings={pressure:1,penEnabled:true,lassoFilters:lassoFiltersOf(undefined),lassoMode:'free'};
 Object.assign(view,{

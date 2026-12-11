@@ -66,11 +66,11 @@ const source=`
   el.dispatchEvent(e);
  };
  const run=async()=>{
-   const app={scope:{},workspace:{on:()=>{}},vault:{on:()=>{}},loadLocalStorage:()=>null},storage={value:undefined,writes:0};
+   let raw;const app={scope:{},workspace:{on:()=>{},getActiveViewOfType:()=>view},vault:{on:()=>{},process:async(file,write)=>{check(file===view.file,'synthetic photo fixture only');raw=write(raw);return raw;}},loadLocalStorage:()=>null},storage={value:undefined,writes:0};
    const content=el('div');content.style.cssText='width:700px;height:500px';document.body.append(content);
    const plugin=new PenbookPlugin(app,storage);await plugin.onload();
    const view=new PenbookView({app,contentEl:content},plugin);
-   view.drawSidebar=()=>{};view.flush=async()=>{};view.valid=true;
+   view.drawSidebar=()=>{};view.valid=true;
    const c=document.createElement('canvas');c.width=260;c.height=180;const ctx=c.getContext('2d');
    ctx.fillStyle='#fc8c39';ctx.fillRect(0,0,260,180);ctx.fillStyle='#1c8b9a';ctx.fillRect(100,10,150,150);
    ctx.strokeStyle='#344076';for(let k=20;k<260;k+=20){ctx.beginPath();ctx.moveTo(k,0);ctx.lineTo(k,180);ctx.stroke();}
@@ -79,6 +79,7 @@ const source=`
    const image={...item('image',40,50,265,215,'#000000'),resource:'original',rotation:22,crop:{x:.1,y:.06,w:.8,h:.8}};
    const peer={...item('image',300,90,100,110,'#000000'),resource:'original'};
    p.items=[image,peer];p.background={resource:'original'};view.book.pages.push(newPage());
+   view.file={path:'photo-fixture.penbook',basename:'photo-fixture'};view.raw=raw=JSON.stringify(view.book);
    view.setTool('lasso');view.selection=new Set([image.id]);view.render();await tick();
    const modal=()=>document.querySelector('.modal');
    const menu=()=>{const open=document.querySelector('.pb-popover');if(open)open.querySelector('[aria-label="关闭"]')?.click();
@@ -90,6 +91,7 @@ const source=`
    const open=async()=>{entry().click();await wait(()=>modal()?.querySelector('[role=status]')?.textContent.includes('尚未替换'),'decoded photo preview');return modal();};
    const start=JSON.stringify(view.book),trail=view.undoStack.length;
    await open();
+   check(modal().querySelector('svg polygon').ownerDocument===document,'SVG creation uses owner document');
    check(JSON.stringify(view.book)===start,'opening/preview never modifies notebook');
    const source=modal().querySelector('.pb-perspective-stage canvas'),corner=modal().querySelector('.pb-perspective-corner');
    corner.focus();key(corner,'ArrowRight',true);key(corner,'ArrowDown',true);await tick();
@@ -105,7 +107,8 @@ const source=`
    await open();view.goTo(1);button('替换为校正图片').click();await tick();
    check(modal().textContent.includes('已经改变')&&JSON.stringify(view.book)===start,'stale page cannot apply');button('取消').click();
    view.goTo(0);view.selection=new Set([image.id]);view.updateSelectionBar();
-   await open();const sw=modal().querySelector('.pb-perspective-stage canvas');
+   const bitmap=window.createImageBitmap;window.createImageBitmap=undefined;
+   await open();window.createImageBitmap=bitmap;const sw=modal().querySelector('.pb-perspective-stage canvas');
    const r=sw.getBoundingClientRect(),first=modal().querySelector('.pb-perspective-corner');
    pointer(first,'pointerdown',2,r.left,r.top,.5,'mouse');pointer(first,'pointerup',2,r.right,r.bottom,0,'mouse');await tick();
    check(button('替换为校正图片').disabled&&modal().textContent.includes('交叉'),'non-convex or overlapping handles visibly rejected');

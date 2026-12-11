@@ -1,4 +1,4 @@
-import {ballpointTap} from './ballpoint-tap';
+import {ballpointTap,shortBallpoint} from './ballpoint-tap';
 import {rectangularHighlighterRings,usesRectHighlighter} from './rectangle-highlighter';
 import {t as translate} from './i18n';
 import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
@@ -63,6 +63,8 @@ function vectorAppearance(o:Item,renderer:Renderer,geometry?:ReturnType<typeof s
       const circle=shapeCommands({kind:'ellipse',w:d,h:d,rx:tap.r,ry:tap.r});
       return ops+circle.map(([op,...coords])=>[...coords.map((v,i)=>number(v+(i%2?y:x))),op==='Z'?'h':op.toLowerCase()].join(' ')).join(' ')+'\nf';
     }
+    const short=shortBallpoint(o);
+    if(short)return ops+(o.eraseMasks?.length?graphiteClip(o)+'W* n\n':'')+number(short.width)+' w\n'+path(short.vertices)+'\nS';
     if(o.eraseMasks?.length||o.frozenInk&&style!=='solid')ops+=clipCommands(erasureClipPath(o))+'W* n\n';
     // New nib outlines use the same nonzero winding as the live Canvas/SVG.
     // Legacy and frozen outlines retain their historical evenodd appearance.

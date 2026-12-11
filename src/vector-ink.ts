@@ -1,3 +1,4 @@
+import {ownerElement} from './owner-element';
 import type { Item, Notebook } from './model';
 import {nativeTextStyle,uid} from './model';
 import type { Renderer } from './render';
@@ -34,7 +35,7 @@ export function parseVectorMarkup(markup:string):SVGSVGElement|null{
 const measuring=new WeakMap<Document,CanvasRenderingContext2D>();
 function measuringContext(doc:Document){
   let ctx=measuring.get(doc);
-  if(!ctx){const c=doc.createElement('canvas');c.width=c.height=1;ctx=c.getContext('2d')!;measuring.set(doc,ctx);}
+  if(!ctx){const c=ownerElement(doc,'canvas');c.width=c.height=1;ctx=c.getContext('2d')!;measuring.set(doc,ctx);}
   return ctx;
 }
 const rasterSrc=(url:string)=>/^data:image\/(?:png|jpe?g|gif|webp|bmp|avif|x-icon);base64,/i.test(url);
