@@ -1,0 +1,165 @@
+/* Mac headless Chromium only. Host DOM shims; real Penbook view/input/render and PDF.js. */
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
+import {build} from 'esbuild';
+import {pdfAssetsPlugin,pdfWorkerSourcePlugin} from '../build-support.mjs';
+
+const browser=process.env.PENBOOK_TEST_BROWSER;
+if(!browser){console.log('Skip writing toolbar browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
+const stub={name:'obsidian-test',setup:b=>{
+  b.onResolve({filter:/^penbook:erase-worker$/},()=>({path:'worker',namespace:'obsidian-test-worker'}));
+  b.onLoad({filter:/.*/,namespace:'obsidian-test-worker'},()=>({loader:'js',contents:'export default "";'}));
+  b.onResolve({filter:/^obsidian$/},()=>({path:'test',namespace:'obsidian-test'}));
+  b.onLoad({filter:/.*/,namespace:'obsidian-test'},()=>({loader:'js',contents:`
+    export class FileView {constructor(leaf){this.app=leaf.app;this.contentEl=leaf.contentEl;}}
+    export class Scope {register(){}}
+    export class Notice {constructor(s){throw Error(s)}}
+    export class Plugin {
+      constructor(app,storage){this.app=app;this.storage=storage;}
+      async loadData(){return structuredClone(this.storage.value);}
+      async saveData(value){this.storage.value=structuredClone(value);this.storage.writes++;}
+      registerView(){} registerExtensions(){} addRibbonIcon(){} addCommand(){} registerEvent(){}
+      registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(){}
+    }
+    export class Modal{constructor(app){this.app=app;this.titleEl=document.createElement('h2');this.contentEl=document.createElement('div');this.contentEl.className='modal';}
+      open(){document.body.append(this.titleEl,this.contentEl);this.onOpen();}close(){this.onClose();this.titleEl.remove();this.contentEl.remove();}} export class PluginSettingTab{}
+    export class Setting{
+      constructor(host){this.row=host.createDiv();}
+      setName(name){this.name=name;this.row.createSpan({text:name});return this;}
+      addDropdown(fn){const b={addOptions(){return b;},setValue(){return b;},onChange(){return b;}};fn(b);return this;}
+      addToggle(fn){const input=this.row.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
+        const field={setValue(value){input.checked=value;return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
+        fn(field);return this;}
+    }
+    export class SecretComponent{} export class FuzzySuggestModal{} export class Menu{} export class TFile{} export class FileSystemAdapter{}
+    export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
+  `}));
+}};
+const source=`
+ import {PenbookView} from './src/view';
+ import PenbookPlugin from './src/main';
+ const close=(a,b,tol=.01)=>Math.abs(a-b)<=tol,check=(ok,msg)=>{if(!ok)throw Error(msg);};
+ const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
+ const wait=async(condition,msg)=>{const end=performance.now()+7000;while(!condition()&&performance.now()<end)await new Promise(ok=>setTimeout(ok,10));check(condition(),msg);};
+ const set=(el,o={})=>{if(typeof o==='string')o={cls:o};if(o.cls)el.className=o.cls;if(o.text)el.textContent=o.text;for(const [k,v]of Object.entries(o.attr??{}))el.setAttribute(k,v);if(o.value!==undefined)el.value=o.value;return el;};
+ const el=(tag,o)=>set(document.createElement(tag),o);
+ window.activeDocument=document;Node.prototype.instanceOf=function(c){return this instanceof c;};
+ window.createEl=el;window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
+ Object.defineProperties(HTMLElement.prototype,{doc:{get(){return this.ownerDocument;}},win:{get(){return this.ownerDocument.defaultView;}}});
+ Element.prototype.createSvg=function(tag){const a=createSvg(tag);this.append(a);return a;};
+ Object.assign(HTMLElement.prototype,{
+   createEl(tag,o){const e=el(tag,o);this.append(e);return e;},createDiv(o){return this.createEl('div',o);},createSpan(o){return this.createEl('span',o);},
+   addClass(...names){this.classList.add(...names);},removeClass(...names){this.classList.remove(...names);},
+   hasClass(n){return this.classList.contains(n);},toggleClass(n,enabled){this.classList.toggle(n,enabled);},
+   setCssProps(props){for(const [k,v]of Object.entries(props))this.style.setProperty(k,v);},setText(s){this.textContent=s;},empty(){this.replaceChildren();}
+ });
+ // Synthetic pointer events do not establish a trusted pointer in Chromium.
+ // Only capture is replaced; all Penbook handlers, mapping and commits are real.
+ HTMLElement.prototype.setPointerCapture=function(){};
+ const pointer=(el,type,id,x,y,pressure=.5,kind='pen')=>{
+  const e=new PointerEvent(type,{pointerId:id,clientX:x,clientY:y,button:0,buttons:type==='pointerup'?0:1,pointerType:kind,bubbles:true,cancelable:true,pressure});
+  el.dispatchEvent(e);
+ };
+ const run=async()=>{
+   const app={scope:{},workspace:{on:()=>{}},vault:{on:()=>{}},loadLocalStorage:()=>null},content=el('div');
+   content.style.cssText='width:680px;height:480px';document.body.append(content);
+   const storage={value:{toolbarBottom:true,leftHanded:true,writingToolbar:{order:['lasso','future-feature','pen','eraser','text'],hidden:['future-feature','lasso']}},writes:0};
+   const plugin=new PenbookPlugin(app,storage);await plugin.onload();
+   const view=new PenbookView({app,contentEl:content},plugin);
+   view.drawSidebar=()=>{};
+   view.valid=true;
+   const page=view.book.pages[0];Object.assign(page,{width:880,height:1640,paper:'blank'});
+   const before=JSON.stringify(view.book);
+   view.render();
+   check(view.root.hasClass('pb-left')&&view.root.hasClass('pb-bottom'),'preserve existing layout preferences');
+   const center=()=>Array.from(view.toolbar.querySelectorAll('button')).map(b=>b.dataset.pbWritingTool);
+   const fixed=label=>view.root.querySelector('[aria-label="'+label+'"]');
+   const option=()=>fixed('笔记本与页面选项');
+   const openEditor=()=>{
+      option().click();const b=[...document.querySelectorAll('.pb-popover .pb-settings-row')].find(e=>e.textContent==='自定书写工具栏');
+      check(b,'fixed options expose editor');b.click();return document.querySelector('.modal');
+   };
+   const start=center();check(start[0]==='lasso'&&start.length===13&&new Set(start).size===13,'original order, no malformed/duplicate/pinned hide');
+   let editor=openEditor(),up=editor.querySelector('[aria-label="上移钢笔"]');
+   up.focus();up.click();
+   check(document.activeElement.getAttribute('aria-label')==='下移钢笔'&&editor.querySelector('[role=status]').textContent.includes('第 1 位'),'button-trigger reorder keeps keyboard focus');
+   check(editor.querySelector('[aria-label="显示钢笔"]').disabled,'recovery button cannot be hidden');
+   editor.querySelector('[aria-label="显示文本框"]').click();
+   [...editor.querySelectorAll('button')].find(b=>b.textContent==='应用').click();
+   await wait(()=>storage.writes===1,'one persisted change after explicit apply');
+   check(center()[0]==='pen'&&!center().includes('text')&&center().length===12&&document.activeElement===option(),'actual DOM and default tab order changed');
+   check(storage.value.writingToolbar.order[1]==='future-feature'&&storage.value.writingToolbar.hidden.includes('future-feature'),'newer unknown choices preserved');
+   const fresh=new PenbookPlugin(app,storage);await fresh.onload();
+   check(fresh.settings.writingToolbar.order[0]==='pen'&&fresh.settings.writingToolbar.hidden.includes('text'),'stored preference reload');
+   await view.executeShortcut('text',false,view.root);
+   check(center().includes('text')&&view.toolbar.querySelector('[data-pb-writing-tool="text"]').getAttribute('aria-pressed')==='true','hidden active tool temporarily reachable');
+   await view.executeShortcut('pen',false,view.root);
+   check(!center().includes('text')&&['pen','eraser','lasso','hand','reading'].every(id=>center().includes(id)),'transient tool re-hidden and recovery preserved');
+   editor=openEditor();[...editor.querySelectorAll('button')].find(b=>b.textContent==='恢复默认').click();
+   [...editor.querySelectorAll('button')].find(b=>b.textContent==='取消').click();
+   check(center()[0]==='pen'&&!center().includes('text')&&storage.writes===1,'cancel leaves no changes');
+   editor=openEditor();[...editor.querySelectorAll('button')].find(b=>b.textContent==='恢复默认').click();
+   [...editor.querySelectorAll('button')].find(b=>b.textContent==='应用').click();
+   await wait(()=>storage.writes===2,'reset persisted exactly once');
+   check(center().join(',')===start.join(',')&&storage.value.writingToolbar.hidden.includes('future-feature'),'default reset preserves newer entries');
+   check(fixed('撤销（Ctrl/Cmd+Z）')&&fixed('下一页')&&option(),'fixed controls unaffected');
+   option().click();check([...document.querySelectorAll('.pb-popover .pb-settings-row')].some(e=>e.textContent==='旋转页面'),'rotation remains in fixed options');document.querySelector('.pb-popover [aria-label="关闭"]').click();
+   const lock=()=>view.footer.querySelector('[data-pb-zoom-lock]');
+   check(lock().getAttribute('aria-pressed')==='false','default unlocked');
+   fixed('放大').click();await tick();const old=view.zoom;check(old>.8,'actual footer zoom works');
+   lock().click();check(document.activeElement===lock()&&lock().textContent==='缩放已锁定','persistent visible unlock and focus');
+   check(['放大','缩小','适合宽度'].every(s=>fixed(s).disabled),'explicit footer zoom actions disabled');
+   const wheel=new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:true,deltaY:-45});view.stage.dispatchEvent(wheel);
+   const mwheel=new WheelEvent('wheel',{bubbles:true,cancelable:true,metaKey:true,deltaY:-45});view.stage.dispatchEvent(mwheel);
+   check(wheel.defaultPrevented&&mwheel.defaultPrevented&&view.zoom===old,'modified wheel stays local and cannot zoom');
+   const k=new KeyboardEvent('keydown',{key:'=',code:'Equal',ctrlKey:true,bubbles:true,cancelable:true});
+   check(view.key(k)&&k.defaultPrevented&&view.zoom===old,'notebook key consumed while locked');
+   const outsider=el('button');document.body.append(outsider);outsider.focus();
+   const outside=new KeyboardEvent('keydown',{key:'=',code:'Equal',metaKey:true,bubbles:true,cancelable:true});
+   check(!view.key(outside)&&!outside.defaultPrevented,'no global/OS shortcut interference');view.root.focus();
+   await view.executeShortcut('zoom-reset',false,view.root);check(view.zoom===old,'direct notebook command gated');
+   const s=view.surfaces[0],surface=s.ui;
+   view.stage.scrollTop=140;
+   pointer(surface,'pointerdown',10,90,135,.5,'touch');pointer(surface,'pointermove',10,90,100,.5,'touch');
+   check(view.stage.scrollTop>165,'locked one-finger scroll remains');
+   pointer(surface,'pointerdown',11,180,150,.5,'touch');
+   const pan=view.stage.scrollTop;
+   pointer(surface,'pointermove',10,50,65,.5,'touch');pointer(surface,'pointermove',11,220,115,.5,'touch');
+   check(view.stage.scrollTop>pan+20&&view.zoom===old,'locked pinch pans centroid without accidental zoom');
+   pointer(surface,'pointerup',10,50,65,0,'touch');pointer(surface,'pointerup',11,220,115,0,'touch');await tick();
+   const magnifier=view.contextEl.querySelector('[aria-label="放大书写"]');magnifier.click();await tick();
+   const lens=view.root.querySelector('.pb-zoom-vector'),area=lens.getAttribute('viewBox');
+   view.root.querySelector('[aria-label="放大书写区域"]').click();await tick();
+   check(lens.getAttribute('viewBox')!==area&&view.zoom===old,'independent writing magnifier still zooms');
+   lock().click();check(lock().getAttribute('aria-pressed')==='false','unlock remains reachable');
+   const wheel2=new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:true,deltaY:-45});view.stage.dispatchEvent(wheel2);
+   check(view.zoom>old&&JSON.stringify(view.book)===before,'unlock restores zoom and nothing changed notebook/selection history');
+   await view.onClose();
+ };
+ run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
+`;
+const {outputFiles:[bundle]}=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',external:['node:*','fs','path'],loader:{'.svg':'text'},plugins:[stub,pdfWorkerSourcePlugin,await pdfAssetsPlugin()]});
+const styles=await readFile('styles.css','utf8'),dir=await mkdtemp(join(tmpdir(),'penbook-toolbar-'));
+let result;const done=new Promise(ok=>result=ok);
+const server=createServer(async(req,res)=>{
+  if(req.url==='/result'){const chunks=[];for await(const chunk of req)chunks.push(chunk);result(Buffer.concat(chunks).toString());res.end('ok');return;}
+  if(req.url==='/test.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.contents);return;}
+  if(req.url==='/style.css'){res.setHeader('Content-Type','text/css');res.end(styles);return;}
+  if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><script defer src="/test.js"></script>');return;}
+  res.writeHead(404).end();
+});
+try{
+  await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0.0.1',ok);});
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
+  let log='';proc.stderr.setEncoding('utf8').on('data',s=>log+=s);
+  const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});
+  let stop;
+  try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
+  finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
+  console.log('PASS real Penbook toolbar: center DOM/tab order, keyboard reordering, active recovery, persisted preferences; page zoom isolation, pan, shortcuts and writing magnifier.');
+}finally{server.close();await rm(dir,{recursive:true,force:true});}

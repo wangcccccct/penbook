@@ -1,6 +1,6 @@
 {
   "name": "obsidian-penbook",
-  "version": "0.3.20",
+  "version": "0.3.21",
   "license": "MIT",
   "description": "A Goodnotes-inspired handwriting experience for Obsidian, independently implemented from scratch.",
   "author": "Penbook contributors",
@@ -43,7 +43,8 @@
     "test:page-audio": "node tests/page-audio-core.mjs && node tests/page-audio-storage.mjs && node tests/page-audio-browser.mjs",
     "test:shape-style": "node tests/shape-style.mjs && node tests/shape-style-ui.mjs && node tests/shape-style-browser.mjs && node tests/pdf-line-source.mjs",
     "test:text-input": "node tests/text-input-browser.mjs",
-    "test:optional-ink": "node tests/iink-core.mjs && node tests/android-ink-core.mjs && node tests/external-scratch-host.mjs && node tests/text-scratch-store.mjs && node tests/iink-ui-browser.mjs && node tests/android-ink-browser.mjs && node tests/text-scratch-browser.mjs"
+    "test:optional-ink": "node tests/iink-core.mjs && node tests/android-ink-core.mjs && node tests/external-scratch-host.mjs && node tests/text-scratch-store.mjs && node tests/iink-ui-browser.mjs && node tests/android-ink-browser.mjs && node tests/text-scratch-browser.mjs",
+    "test:writing-toolbar": "node tests/writing-toolbar-browser.mjs"
   },
   "dependencies": {
     "@phosphor-icons/core": "^2.1.1",

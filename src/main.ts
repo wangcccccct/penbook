@@ -1,5 +1,6 @@
 import {normalizeShapeFillStyle,type ShapeFillStyle} from './shape-style';
 import {copyInkProfile,readInkPresets,type InkPreset} from './ink-presets';
+import {normalizeToolbar,type ToolbarPreferences} from './writing-toolbar';
 import {normalizeWritingLines,type WritingLineSettings} from './writing-zoom';
 import {defaultLassoFilters,lassoFiltersOf,lassoModeOf,type LassoFilters,type LassoMode} from './lasso-options';
 import {issues,issueLabels,type Issue} from './diagnostics';
@@ -28,6 +29,7 @@ export interface Preferences {
   penFavorites:InkPreset[]; inkNibProfiles:Partial<Record<'flat'|'gel',InkProfile>>;
   lassoMode:LassoMode; lassoFilters:LassoFilters;
   writingLines?:WritingLineSettings;
+  writingToolbar?:ToolbarPreferences;
   shapeFill?:ShapeFillStyle;
   library?:LibraryState;
   penEnabled:boolean;scratchErase:boolean;scratchText:boolean; scrollDirection:'vertical'|'horizontal'; showResolved:boolean;
@@ -50,6 +52,7 @@ export default class PenbookPlugin extends Plugin {
     this.settings.presetColors=[...new Set([...this.settings.presetColors,...this.settings.customColors])];this.settings.inkProfiles={...this.settings.inkProfiles};this.settings.colorHistory=[...this.settings.colorHistory];
     this.settings.lassoMode=lassoModeOf(this.settings.lassoMode);this.settings.lassoFilters=lassoFiltersOf(this.settings.lassoFilters);
     this.settings.writingLines=normalizeWritingLines(this.settings.writingLines);
+    this.settings.writingToolbar=normalizeToolbar(this.settings.writingToolbar);
     this.settings.library=normalizeLibraryState(this.settings.library);
     this.registerEvent(this.app.workspace.on('file-open',file=>{
       const s=this.settings.library;if(s?.keepHistory&&file?.extension==='penbook')this.updateLibrary(recordLibraryOpen(s,file.path));

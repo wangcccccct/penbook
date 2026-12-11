@@ -51,12 +51,15 @@ import {androidInkClassifyGesture,androidGestureTrajectory,canUseAndroidInk} fro
 import {androidInkDevice,browserAndroidInkRuntime,loadAndroidInkPrefs} from './android-ink-device';
 import {classifyExternalScratch,useExternalScratch,eligibleDevice,IinkIssue,snapshotSelectedInk,type IinkTask} from './iink-core';
 import {browserIinkRuntime,iinkDevice,loadIinkPrefs} from './iink-device';
+import {lockedTouchPan,normalizeToolbar,toolbarLayout,WRITING_TOOLS,type ToolbarPreferences} from './writing-toolbar';
+import {WritingToolbarDialog} from './writing-toolbar-dialog';
 import { SelectionClipboard, selectionClipboard, pasteItems } from './selection-clipboard';
 import { importPdfPages } from './pdf-import';
 import { cropPage, rotateCrop } from './page-crop';
 
 export const VIEW_TYPE='penbook-view';
 const AUTO_SHAPE_MOVE_THRESHOLD=8;
+const ZOOM_ACTIONS=new Set<ShortcutAction>(['zoom-in','zoom-out','zoom-reset','fit']);
 type Tool='pen'|'eraser'|'lasso'|'shape'|'text'|'sticky'|'link'|'table'|'hand'|'laser'|'tape';
 interface Surface {page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;vectorInk:VectorInk;highlightPreview?:HTMLCanvasElement;blendBackdrop?:Promise<HTMLCanvasElement>;blendPixels?:HTMLCanvasElement;usesInkBackdrop?:boolean;w:number;h:number;ui:HTMLCanvasElement;text:HTMLElement;epoch:number;visible?:boolean;backgroundReady?:boolean;controller?:AbortController;paintVersion?:number;images?:Map<string,HTMLImageElement>;}
 interface SelectionFrame {cx:number;cy:number;w:number;h:number;angle:number;}
@@ -70,7 +73,7 @@ export class PenbookView extends FileView {
   root!:HTMLElement;toolbar!:HTMLElement;toolbarWrap!:HTMLElement;contextWrap!:HTMLElement;contextEl!:HTMLElement;sidebar!:HTMLElement;stage!:HTMLElement;pagesEl!:HTMLElement;footer!:HTMLElement;selectionBar!:HTMLElement;
   renderer=new Renderer();pdfs:PDFs;surfaces:Surface[]=[];
   tool:Tool='pen';pen:Pen='fountain';shape:Shape='rectangle';color:string;width:number;eraserSize=22;
-  zoom=0.8;layout:'single'|'continuous'|'spread'='continuous';reading=false;fingerInk=false;selection=new Set<string>();
+  zoom=0.8;private pageZoomLocked=false;layout:'single'|'continuous'|'spread'='continuous';reading=false;fingerInk=false;selection=new Set<string>();
   undoStack:Snapshot[]=[];redoStack:Snapshot[]=[];gesture?:Gesture;
   get clipboard(){return this.plugin.selectionClipboard;}
   set clipboard(value:SelectionClipboard|null){this.plugin.selectionClipboard=value;}
@@ -133,7 +136,7 @@ export class PenbookView extends FileView {
     try{this.book=parseBook(data);this.valid=true;this.index=Math.min(this.index,this.book.pages.length-1);this.selection.clear();this.renderer.clear();void this.pdfs.clear();this.render();}
     catch(error){this.valid=false;this.contentEl.empty();this.contentEl.createDiv({cls:'pb-error',text:String(error)});}
   }
-  clear(){this.externalScratch?.cancel();this.inlineEditor?.finish(false);this.closePageAudio();void this.run(()=>this.finishGesture(false));this.restoreOrdinaryPen();this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.snapshots.clear();this.undoStack=[];this.redoStack=[];this.selection.clear();this.index=0;this.valid=false;this.renderer.clear();void this.pdfs.clear();if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.dirty=false;this.lastWritten=undefined;}
+  clear(){this.externalScratch?.cancel();this.inlineEditor?.finish(false);this.closePageAudio();void this.run(()=>this.finishGesture(false));this.restoreOrdinaryPen();this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.snapshots.clear();this.undoStack=[];this.redoStack=[];this.selection.clear();this.index=0;this.pageZoomLocked=false;this.valid=false;this.renderer.clear();void this.pdfs.clear();if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.dirty=false;this.lastWritten=undefined;}
   async onOpen(){this.closed=false;this.contentEl.addClass('pb-view-content');
     this.wasActive=this.app.workspace.getActiveViewOfType(PenbookView)===this;
     this.registerEvent(this.app.workspace.on('active-leaf-change',leaf=>{const active=leaf?.view===this;if(!active){this.externalScratch?.cancel();this.closePageAudio();if(this.wasActive)void this.run(()=>this.savePendingEdits());}this.wasActive=active;}));
@@ -225,16 +228,30 @@ export class PenbookView extends FileView {
     this.button(this.toolbarLeft,'☰','显示或隐藏页面列表',()=>{this.root.toggleClass('pb-sidebar-hidden',!this.root.hasClass('pb-sidebar-hidden'));this.drawSidebar();this.drawToolbar();},!this.root.hasClass('pb-sidebar-hidden')&&!this.root.hasClass('pb-immersive'));
     this.button(this.toolbarLeft,'搜索','搜索页面与内容',()=>{this.root.removeClass('pb-sidebar-hidden');this.root.removeClass('pb-immersive');this.drawSidebar();this.drawToolbar();this.sidebar.querySelector('input')?.focus();});
     this.button(this.toolbarLeft,'⛶','沉浸模式',()=>{this.root.toggleClass('pb-immersive',!this.root.hasClass('pb-immersive'));this.drawSidebar();this.drawToolbar();},this.root.hasClass('pb-immersive'));
-    for(const [t,name]of [['lasso','套索选择'],['pen','钢笔'],['eraser','橡皮擦'],['text','文本框']] as [Tool,string][]){const b=this.button(this.toolbar,name,name,()=>{if(this.tool===t&&t==='pen')this.penPanel(b);else if(this.tool===t&&t==='eraser')this.eraserPanel(b);else this.setTool(t);},this.tool===t);this.penButtons.set(t,b);if(t==='lasso')this.toolbar.createDiv('pb-separator');}
-    const imageButton=this.button(this.toolbar,'图像','插入图片',async()=>{const f=await localFile('image/png,image/jpeg,image/webp,image/gif');if(f)await this.importFile(f);});imageButton.empty();icon(imageButton,'image');
-    for(const [t,name]of [['shape','形状'],['sticky','便签'],['laser','激光笔']] as [Tool,string][]){const b=this.button(this.toolbar,t==='laser'?'':name,name,()=>{if(this.tool===t&&t==='laser')this.laserPanel(b);else if(this.tool===t&&t==='shape')this.shapePanel(b);else this.setTool(t);},this.tool===t);if(t==='laser')pathIcon(b,LASER_ICON,22);this.penButtons.set(t,b);}
-    for(const[t,name]of[['tape','胶带'],['link','链接'],['table','表格'],['hand','平移']]as[Tool,string][]){const b=this.button(this.toolbar,t==='tape'?'':name,name,()=>{if(t==='tape'&&this.tool===t)this.tapePanel(b);else this.setTool(t);},this.tool===t);if(t==='tape')pathIcon(b,UI_ICONS.tape,22);this.penButtons.set(t,b);}
-    this.button(this.toolbar,'阅读','阅读模式',()=>{void this.run(()=>this.finishGesture(true));this.inlineEditor?.finish(true,true);this.reading=!this.reading;this.drawPages();this.drawToolbar();},this.reading);
+    const layout=toolbarLayout(normalizeToolbar(this.plugin.settings.writingToolbar),this.tool);
+    for(const t of layout){
+      const name=WRITING_TOOLS.find(([id])=>id===t)![1];
+      if(t==='image'){const b=this.button(this.toolbar,'',name,async()=>{const f=await localFile('image/png,image/jpeg,image/webp,image/gif');if(f)await this.importFile(f);});icon(b,'image');b.dataset.pbWritingTool=t;continue;}
+      if(t==='reading'){const b=this.button(this.toolbar,'阅读',name,()=>{void this.run(()=>this.finishGesture(true));this.inlineEditor?.finish(true,true);this.reading=!this.reading;this.drawPages();this.drawToolbar();},this.reading);b.dataset.pbWritingTool=t;continue;}
+      const b=this.button(this.toolbar,t==='laser'||t==='tape'?'':name,name,()=>{
+        if(this.tool!==t){this.setTool(t);return;}
+        if(t==='pen')this.penPanel(b);else if(t==='eraser')this.eraserPanel(b);else if(t==='laser')this.laserPanel(b);else if(t==='shape')this.shapePanel(b);else if(t==='tape')this.tapePanel(b);else this.setTool(t);
+      },this.tool===t);
+      if(t==='laser')pathIcon(b,LASER_ICON,22);else if(t==='tape')pathIcon(b,UI_ICONS.tape,22);
+      b.dataset.pbWritingTool=t;this.penButtons.set(t,b);
+      if(t==='lasso'&&layout[0]==='lasso')this.toolbar.createDiv('pb-separator');
+    }
     this.button(this.historyEl,'↶','撤销（Ctrl/Cmd+Z）',()=>this.undo());this.button(this.historyEl,'↷','重做（Ctrl/Cmd+Shift+Z）',()=>this.redo());this.updateHistory();
     this.button(this.toolbarRight,'＋','插入页面',()=>this.addPage());this.button(this.toolbarRight,'导出','导出 PDF、PNG、SVG 或 Markdown 索引',()=>this.exportMenu());
     this.button(this.toolbarRight,'⋯','笔记本与页面选项',()=>this.moreMenu());
     this.drawContext();
     this.contentEl.win.requestAnimationFrame(()=>{if(!this.toolbar.isConnected)return;this.toolbar.scrollLeft=scroll;this.updateToolbarEdges();});
+  }
+  private applyWritingToolbar(settings:ToolbarPreferences){
+    if(this.closed)return;
+    this.plugin.settings.writingToolbar=settings;this.drawToolbar();
+    this.toolbarRight.querySelector<HTMLElement>('[aria-label="笔记本与页面选项"]')?.focus({preventScroll:true});
+    void this.run(()=>this.plugin.saveSettings());
   }
   private updateToolbarEdges(){for(const[strip,wrap]of[[this.toolbar,this.toolbarScrollWrap],[this.contextEl,this.contextWrap]]){if(!strip?.isConnected||!wrap)continue;const max=strip.scrollWidth-strip.clientWidth;wrap.toggleClass('pb-overflow-left',strip.scrollLeft>1);wrap.toggleClass('pb-overflow-right',max-strip.scrollLeft>1);}}
   private updateHistory(){const buttons=this.historyEl?.querySelectorAll('button');if(buttons?.length===2){buttons[0].disabled=!this.undoStack.length;buttons[1].disabled=!this.redoStack.length;}}
@@ -616,7 +633,7 @@ export class PenbookView extends FileView {
     control('行距',UI_ICONS.lineHeight,false,b=>popover(b,(panel,close)=>{panelHeader(panel,'行距',close);slider(panel,'行距',this.textStyle.lineHeight,1,3,.1,n=>{this.textStyle.lineHeight=n;this.applyTextStyle();},n=>n.toFixed(1));}));control('固定文本工具',UI_ICONS.pin,this.textStyle.pinned,()=>{this.textStyle.pinned=!this.textStyle.pinned;this.drawContext();});separator();
   }
   private contrast(hex:string){const n=parseInt(hex.replace('#',''),16);return(((n>>16)&255)*.299+((n>>8)&255)*.587+(n&255)*.114)>150?'#000000':'#ffffff';}
-  private setTool(tool:Tool){if(tool!==this.tool){this.externalScratch?.cancel();this.inlineEditor?.finish(true,true);}if(tool!=='lasso')this.cancelPolygon();void this.run(()=>this.finishGesture(true));if(tool==='eraser'&&this.tool!=='eraser')this.previousTool=this.tool;if(tool!=='lasso'&&tool!=='text')this.selection.clear();this.tool=tool;this.reading=false;this.syncRuler();for(const[t,b]of this.penButtons){b.toggleClass('is-active',t===tool);b.setAttribute('aria-pressed',String(t===tool));}for(const s of this.surfaces)s.sheet.toggleClass('is-reading',tool==='hand');this.drawContext();this.drawFooter();this.updateSelectionBar();this.repaint();}
+  private setTool(tool:Tool){const refresh=this.tool!==tool&&normalizeToolbar(this.plugin.settings.writingToolbar).hidden.some(t=>t===this.tool||t===tool);if(tool!==this.tool){this.externalScratch?.cancel();this.inlineEditor?.finish(true,true);}if(tool!=='lasso')this.cancelPolygon();void this.run(()=>this.finishGesture(true));if(tool==='eraser'&&this.tool!=='eraser')this.previousTool=this.tool;if(tool!=='lasso'&&tool!=='text')this.selection.clear();this.tool=tool;this.reading=false;this.syncRuler();for(const[t,b]of this.penButtons){b.toggleClass('is-active',t===tool);b.setAttribute('aria-pressed',String(t===tool));}for(const s of this.surfaces)s.sheet.toggleClass('is-reading',tool==='hand');if(refresh)this.drawToolbar();else this.drawContext();this.drawFooter();this.updateSelectionBar();this.repaint();}
   private drawSidebar(){
     const structure=JSON.stringify([this.sidebarQuery,this.book.pages.map(p=>[p.id,p.title,p.locked,p.bookmark,p.width,p.height,p.tags,p.paper,p.color,p.spacing,p.background,p.backgroundRotation])]);
     if(!this.sidebarQuery&&this.sidebar===this.sidebarElement&&structure===this.sidebarStructure){for(const[id,card]of this.pageCards)card.toggleClass('is-active',id===this.page.id);this.pendingThumbs.add(this.page.id);for(const p of this.book.pages){if(this.store||unloaded(p))continue;const old=this.sidebarItems.get(p.id);if(!old||old.items!==p.items||old.length!==p.items.length){this.pendingThumbs.add(p.id);this.sidebarItems.set(p.id,{items:p.items,length:p.items.length});}}if(this.thumbFrame===undefined)this.thumbFrame=this.contentEl.win.requestAnimationFrame(()=>{this.thumbFrame=undefined;for(const id of this.pendingThumbs)this.thumbPainters.get(id)?.();this.pendingThumbs.clear();});return;}
@@ -680,10 +697,18 @@ export class PenbookView extends FileView {
     const page=this.footer.createEl('input',{attr:{type:'number',min:'1',max:String(this.book.pages.length),value:String(this.index+1),title:'跳转到页码'}});page.onchange=()=>this.goTo(Math.max(0,Math.min(this.book.pages.length-1,Number(page.value)-1||0)));
     this.footer.createSpan({text:`/ ${this.book.pages.length}`});this.button(this.footer,'›','下一页',()=>this.navigate(1));
     this.select(this.footer,{single:'单页',continuous:'连续滚动',spread:'双页'},this.layout,v=>{this.layout=v;this.drawPages();});
-    this.button(this.footer,'−','缩小',()=>this.setZoom(this.zoom/1.2));this.footer.createSpan({text:`${Math.round(this.zoom*100)}%`});this.button(this.footer,'＋','放大',()=>this.setZoom(this.zoom*1.2));this.button(this.footer,'适宽','适合宽度',()=>this.fit());this.metricsEl=this.inkMetrics?this.footer.createSpan({text:this.inkMetrics.summary(),attr:{title:'最近 120 个预览帧；提交并非屏幕实际发光时间。关闭后丢弃本次统计。'}}):undefined;
+    const lock=this.pageZoomLocked;
+    this.button(this.footer,'−','缩小',()=>this.setZoom(this.zoom/1.2)).disabled=lock;
+    this.footer.createSpan({text:`${Math.round(this.zoom*100)}%`});
+    this.button(this.footer,'＋','放大',()=>this.setZoom(this.zoom*1.2)).disabled=lock;
+    this.button(this.footer,'适宽','适合宽度',()=>this.fit()).disabled=lock;
+    const lockButton=this.button(this.footer,'', '锁定页面缩放',()=>{this.setPageZoomLocked(!lock);this.footer.querySelector<HTMLElement>('[data-pb-zoom-lock]')?.focus({preventScroll:true});},lock);
+    lockButton.dataset.pbZoomLock='';lockButton.setText(lock?'缩放已锁定':'锁定缩放');
+    this.metricsEl=this.inkMetrics?this.footer.createSpan({text:this.inkMetrics.summary(),attr:{title:'最近 120 个预览帧；提交并非屏幕实际发光时间。关闭后丢弃本次统计。'}}):undefined;
   }
   private fit(){if(!this.stage)return;this.setZoom(Math.max(.1,(this.stage.clientWidth-48)/(this.layout==='spread'?this.page.width*2+24:this.page.width)));}
-  private setZoom(value:number){void this.run(()=>this.finishGesture(true));const old=this.zoom;this.zoom=Math.max(.15,Math.min(4,value));if(Math.abs(this.zoom-old)<.001)return;
+  private setPageZoomLocked(locked:boolean){this.pageZoomLocked=locked;this.pinch=undefined;this.drawFooter();}
+  private setZoom(value:number){if(this.pageZoomLocked||!Number.isFinite(value))return;void this.run(()=>this.finishGesture(true));const old=this.zoom;this.zoom=Math.max(.15,Math.min(4,value));if(Math.abs(this.zoom-old)<.001)return;
     const cx=(this.stage.scrollLeft+this.stage.clientWidth/2)/old,cy=(this.stage.scrollTop+this.stage.clientHeight/2)/old;this.drawPages();this.stage.scrollLeft=cx*this.zoom-this.stage.clientWidth/2;this.stage.scrollTop=cy*this.zoom-this.stage.clientHeight/2;this.drawFooter();}
   private drawPages(){
     this.inlineEditor?.finish(true,true);this.releaseSurfaces();
@@ -1023,7 +1048,7 @@ export class PenbookView extends FileView {
       if(textPlacement){this.inlineClosedByPointer=performance.now();return;}
     }
     if(!textPlacement)e.preventDefault();(input?.capture??s.ui).setPointerCapture(e.pointerId);this.activate(s);if(!textPlacement)(input?.capture??this.root).focus({preventScroll:true});
-    if(panning){this.touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(this.touches.size===2){const[a,b]=[...this.touches.values()];this.pinch={distance:Math.hypot(a.x-b.x,a.y-b.y),zoom:this.zoom,cx:(a.x+b.x)/2,cy:(a.y+b.y)/2};}return;}
+    if(panning){this.touches.set(e.pointerId,{x:e.clientX,y:e.clientY});if(this.touches.size===2&&!this.pageZoomLocked){const[a,b]=[...this.touches.values()];this.pinch={distance:Math.hypot(a.x-b.x,a.y-b.y),zoom:this.zoom,cx:(a.x+b.x)/2,cy:(a.y+b.y)/2};}return;}
     if(this.gesture)return;let pt=this.point(e,s,input?.rect);
     if(this.sampleColor){
       this.sampleColor=false;
@@ -1084,7 +1109,7 @@ export class PenbookView extends FileView {
     if(e.pointerType!=='touch'&&!penDrawing){this.hover={surface:s,point:this.point(e,s)};const f=this.tool==='lasso'&&s.page===this.page?this.selectionFrame():null,hit=f?this.selectionHit(this.hover.point,f):undefined;s.ui.style.cursor=this.tool==='lasso'?(hit==='resize'?'nwse-resize':hit==='rotate'?'grab':hit==='move'?'move':'default'):'';if(!this.gesture)this.queuePreview(()=>{if(!this.gesture&&this.hover?.surface===s)this.paintUI(s,undefined,undefined,this.hover.point);});}
     if(this.touches.has(e.pointerId)){
       e.preventDefault();const old=this.touches.get(e.pointerId)!;this.touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
-      if(this.touches.size===1){this.stage.scrollLeft-=e.clientX-old.x;this.stage.scrollTop-=e.clientY-old.y;}
+      if(this.touches.size===1||this.pageZoomLocked){const [x,y]=lockedTouchPan(this.touches.size,e.clientX-old.x,e.clientY-old.y);this.stage.scrollLeft-=x;this.stage.scrollTop-=y;}
       else if(this.pinch){const[a,b]=[...this.touches.values()];const next=Math.max(.15,Math.min(4,this.pinch.zoom*Math.hypot(a.x-b.x,a.y-b.y)/Math.max(1,this.pinch.distance)));const ratio=next/this.zoom;this.zoom=next;for(const surface of this.surfaces){surface.sheet.style.width=`${surface.page.width*next}px`;surface.sheet.style.height=`${surface.page.height*next}px`;}this.stage.scrollLeft=(this.stage.scrollLeft+this.stage.clientWidth/2)*ratio-this.stage.clientWidth/2;this.stage.scrollTop=(this.stage.scrollTop+this.stage.clientHeight/2)*ratio-this.stage.clientHeight/2;}
       return;
     }
@@ -1531,12 +1556,13 @@ export class PenbookView extends FileView {
     if(e.defaultPrevented||e.isComposing||this.contentEl.doc.activeElement?.closest('.pb-local-audio')||this.contentEl.doc.activeElement?.closest('.pb-ruler-handle,.pb-ruler-body')&&e.key.startsWith('Arrow'))return false;
     const action=shortcutAction(e),target=e.target&&'instanceOf' in e.target&&(e.target as Node).instanceOf(Element)?e.target as Element:null;
     if(!action||!this.canShortcut(action,target))return false;
+    if(ZOOM_ACTIONS.has(action)&&!this.contentEl.contains(target??this.contentEl.doc.activeElement))return false;
     e.preventDefault();e.stopPropagation();
     if(!e.repeat||['left','right','up','down','zoom-in','zoom-out','thinner','thicker','next-page','previous-page'].includes(action))void this.run(()=>this.executeShortcut(action,e.shiftKey));
     return true;
   }
   async executeShortcut(action:ShortcutAction,shift=false,target:Element|null=this.contentEl.doc.activeElement){
-    if(!this.canShortcut(action,target))return;
+    if(!this.canShortcut(action,target)||this.pageZoomLocked&&ZOOM_ACTIONS.has(action))return;
     if(action==='deselect'){this.cancelPolygon();void this.run(()=>this.finishGesture(false));this.selection.clear();this.repaint();this.updateSelectionBar();return;}
     await this.finishGesture(true);
     if(!this.valid||this.closed||this.page.locked&&EDIT_ACTIONS.has(action))return;
@@ -1588,7 +1614,10 @@ export class PenbookView extends FileView {
     row(g,'页面录音…',act(()=>this.openPageAudio()),'','file');
     row(g,'更改模板',()=>templatePicker(anchor,this.page,draft=>{const before=this.snapshot();this.page.paper=draft.paper;this.page.color=draft.color;this.page.width=draft.width;this.page.height=draft.height;this.changed(before);this.render();}),'','palette');row(g,'前往页面',act(()=>this.contents()),`1–${this.book.pages.length}`,'next');
     const remove=section(panel,'清空页面或删除页面');row(remove,'删除特定项目',act(()=>this.removeItems(anchor)),'','delete');row(remove,'清除页面',act(()=>this.clearPage()),'',undefined,true);row(remove,'删除当前页',act(()=>this.deletePage()),'','delete',true);
-    const settings=section(panel,'设置');row(settings,this.page.locked?'解锁页面':'锁定页面',()=>{const before=this.snapshot();this.page.locked=!this.page.locked;this.changed(before);this.drawSidebar();this.drawPages();close();},'',this.page.locked?'unlock':'lock');toggle(settings,'显示已解决的便签',this.plugin.settings.showResolved,v=>{this.plugin.settings.showResolved=v;void this.plugin.saveSettings();this.repaint();});
+    const settings=section(panel,'设置');
+    row(settings,'自定书写工具栏',act(()=>new WritingToolbarDialog(this.app,this.plugin.settings.writingToolbar,value=>this.applyWritingToolbar(value)).open()),'','settings');
+    row(settings,this.pageZoomLocked?'解锁页面缩放':'锁定页面缩放',act(()=>this.setPageZoomLocked(!this.pageZoomLocked)),'',this.pageZoomLocked?'unlock':'lock');
+    row(settings,this.page.locked?'解锁页面':'锁定页面',()=>{const before=this.snapshot();this.page.locked=!this.page.locked;this.changed(before);this.drawSidebar();this.drawPages();close();},'',this.page.locked?'unlock':'lock');toggle(settings,'显示已解决的便签',this.plugin.settings.showResolved,v=>{this.plugin.settings.showResolved=v;void this.plugin.saveSettings();this.repaint();});
     new Setting(settings).setName('滚动方向').addDropdown(d=>d.addOptions({vertical:'垂直',horizontal:'水平'}).setValue(this.plugin.settings.scrollDirection).onChange(v=>{this.plugin.settings.scrollDirection=v as 'vertical'|'horizontal';void this.plugin.saveSettings();this.layout='continuous';this.drawPages();this.drawFooter();}));new Setting(settings).setName('边栏').addDropdown(d=>d.addOptions({left:'左边',right:'右边'}).setValue(this.plugin.settings.leftHanded?'right':'left').onChange(v=>{this.plugin.settings.leftHanded=v==='right';this.root.toggleClass('pb-left',v==='right');void this.plugin.saveSettings();}));row(settings,'触控笔和防误触',()=>this.inputPanel(anchor),'','pen');
     const extra=section(panel,'笔记本');row(extra,'笔记本属性',act(()=>this.bookProperties()),'','notebook');row(extra,'页面设置',act(()=>this.pageProperties()),'','settings');row(extra,'导入 PDF、图片或模板',act(()=>this.importMenu()),'','import');row(extra,'更多页面操作',act(()=>this.pageMenu()));row(extra,'将文本笔记插入页面',act(()=>this.insertMarkdown()),'','text');row(extra,'保存 Markdown 索引',act(()=>this.exportIndex()),'','file');
   });}

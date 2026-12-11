@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.21
+
+- Reorder or hide optional writing tools, reset to the default layout, and keep essential tools available.
+- Lock the notebook's main-page zoom without blocking pan, page navigation or the independent writing magnifier.
+
 ## 0.3.20
 
 - Add optional scratch-to-delete for editable text and selected-ink recognition through a user-supplied iink endpoint.
