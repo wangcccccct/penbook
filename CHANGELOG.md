@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.65
+
+- Restore the original first toolbar. On phones and in narrow mobile panes, give the pen settings toolbar (writing zoom, pen, pencil, highlighter, and other pen options) the full width of the second row. Move its undo and redo buttons beneath it without relocating the color palette.
+
 ## 0.3.64
 
 - Keep the writing toolbar full width on phones and in narrow mobile panes. Move navigation and file actions to a second row, leaving the desktop toolbar unchanged.
