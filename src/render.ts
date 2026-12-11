@@ -2,7 +2,7 @@ import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
 import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
 import { drawDatedPlanner } from './dated-planner';
 import {GRAPHITE_ALPHA,graphiteTexture,isGraphite,type GraphiteTexture} from './graphite';
-import {closedCubics,hasSmoothContour} from './shape-contour';
+import {shapeDash,shapeGeometry,shapeCommands} from './shape-path';
 import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
 import { specializedOutline, normalizedNib } from './ink-nibs';
 import { getStroke } from 'perfect-freehand';
@@ -103,10 +103,12 @@ export class Renderer {
     ctx.save(); ctx.translate(o.x+o.w/2,o.y+o.h/2); ctx.rotate(o.rotation*Math.PI/180); ctx.translate(-o.w/2,-o.h/2);
     const [mx,my]=shapeMirrorSigns(o);
     if(mx<0||my<0){ctx.translate(mx<0?o.w:0,my<0?o.h:0);ctx.scale(mx,my);}
-    ctx.scale(o.w/o.bw,o.h/o.bh); ctx.globalAlpha=o.opacity; ctx.fillStyle=o.color; ctx.strokeStyle=o.color;
+    const nativeImage=!!(o.pdfNative?.baselineStyle&&img&&o.pdfNative.baselineStyle===nativeTextStyle(o));
+    if(o.kind!=='shape'||nativeImage)ctx.scale(o.w/o.bw,o.h/o.bh);
+    ctx.globalAlpha=o.opacity; ctx.fillStyle=o.color; ctx.strokeStyle=o.color;
     const w=o.bw,h=o.bh; ctx.lineWidth=o.width??2; ctx.lineCap='round'; ctx.lineJoin='round';
     if(usesMultiply(o))ctx.globalCompositeOperation='multiply';
-    if(o.pdfNative?.baselineStyle&&img&&o.pdfNative.baselineStyle===nativeTextStyle(o)){ctx.drawImage(img,0,0,w,h);ctx.restore();return;}
+    if(nativeImage&&img){ctx.drawImage(img,0,0,w,h);ctx.restore();return;}
     if (o.kind==='stroke') {
       const profile=o.ink,style=o.strokeStyle??profile?.style??'solid';
       if(isGraphite(o)&&o.points?.length){
@@ -129,19 +131,24 @@ export class Renderer {
       const c=o.crop; if(c) ctx.drawImage(img,c.x*img.width,c.y*img.height,c.w*img.width,c.h*img.height,0,0,w,h); else ctx.drawImage(img,0,0,w,h);
     } else if(o.kind==='shape') {
       ctx.beginPath();
-      ctx.setLineDash(o.strokeStyle==='dashed'?[ctx.lineWidth*4,ctx.lineWidth*2]:o.strokeStyle==='dotted'?[.1,ctx.lineWidth*2]:[]);
-      if(o.shape==='rectangle') ctx.rect(0,0,w,h);
-      else if(o.shape==='rounded')ctx.roundRect(0,0,w,h,Math.min(20,w/4,h/4));
-      else if(o.shape==='diamond'){ctx.moveTo(w/2,0);ctx.lineTo(w,h/2);ctx.lineTo(w/2,h);ctx.lineTo(0,h/2);ctx.closePath();}
-      else if(o.shape==='ellipse') ctx.ellipse(w/2,h/2,w/2,h/2,0,0,Math.PI*2);
-      else if(hasSmoothContour(o)){const pts=o.points!;ctx.moveTo(pts[0][0],pts[0][1]);for(const curve of closedCubics(pts))ctx.bezierCurveTo(...curve);ctx.closePath();}
-      else if(o.shape==='triangle'||o.shape==='polygon'||o.shape==='polyline') { const supplied=o.shape==='triangle'?o.points?.length===3:!!o.points?.length;const vertices=supplied?o.points!:[[w/2,0],[w,h],[0,h]];ctx.moveTo(vertices[0][0],vertices[0][1]);for(const p of vertices.slice(1))ctx.lineTo(p[0],p[1]);if(o.shape!=='polyline')ctx.closePath(); }
-      else { const a=o.points?.[0]??[0,0], b=o.points?.[1]??[w,h]; ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]); if(o.shape==='arrow') { const angle=Math.atan2(b[1]-a[1],b[0]-a[0]),l=16; ctx.moveTo(b[0]-l*Math.cos(angle-.45),b[1]-l*Math.sin(angle-.45)); ctx.lineTo(b[0],b[1]); ctx.lineTo(b[0]-l*Math.cos(angle+.45),b[1]-l*Math.sin(angle+.45)); } }
+      const geometry=shapeGeometry(o);
+      ctx.setLineDash(shapeDash(o));
+      if(geometry.kind==='rectangle')ctx.rect(0,0,geometry.w,geometry.h);
+      else if(geometry.kind==='ellipse'){const {rx,ry}=geometry;ctx.ellipse(rx,ry,rx,ry,0,0,Math.PI*2);ctx.closePath();}
+      else if(geometry.kind==='rounded')ctx.roundRect(0,0,geometry.w,geometry.h,{x:geometry.rx,y:geometry.ry});
+      else for(const command of shapeCommands(geometry)){
+        switch(command[0]){
+          case 'M':ctx.moveTo(command[1],command[2]);break;
+          case 'L':ctx.lineTo(command[1],command[2]);break;
+          case 'C':ctx.bezierCurveTo(command[1],command[2],command[3],command[4],command[5],command[6]);break;
+          case 'Z':ctx.closePath();break;
+        }
+      }
       const fill=shapeFill(o);if(fill!==undefined){ctx.save();ctx.fillStyle=fill;ctx.globalAlpha*=SHAPE_FILL_ALPHA;ctx.fill();ctx.restore();}
       ctx.stroke();
       if(shapeLabelText(o)){
         const label=shapeLabelFrame(o);
-        if(label){ctx.save();ctx.clip();
+        if(label){ctx.save();ctx.clip();ctx.scale(o.w/w,o.h/h);
           ctx.translate(mx<0?label.x*2+label.w:0,my<0?label.y*2+label.h:0);ctx.scale(mx,my);
           paintShapeLabel(ctx,o,label);ctx.restore();}
       }

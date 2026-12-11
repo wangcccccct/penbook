@@ -1,7 +1,7 @@
 import {shapeLabelFrame,shapeLabelText,shapeLabelTextLayout} from './shape-label';
 import { stickyPath,STICKY_DEFAULT_COLOR } from './sticky-appearance';
 import {GRAPHITE_ALPHA,isGraphite} from './graphite';
-import {closedCubics,hasSmoothContour} from './shape-contour';
+import {shapeGeometry,shapeCommands} from './shape-path';
 import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
 import { getStroke } from 'perfect-freehand';
 import { Item, Notebook, resourceUrl, nativeTextStyle } from './model';
@@ -16,7 +16,9 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
   const w=o.bw,h=o.bh,color=escapeXml(o.color),width=o.width??2;
   const [mx,my]=shapeMirrorSigns(o);
   const mirror=mx<0||my<0?`translate(${mx<0?o.w:0} ${my<0?o.h:0}) scale(${mx} ${my}) `:'';
-  const transform=`translate(${o.x+o.w/2} ${o.y+o.h/2}) rotate(${o.rotation}) translate(${-o.w/2} ${-o.h/2}) ${mirror}scale(${o.w/w} ${o.h/h})`;
+  const nativeImage=!!(displayImage&&o.pdfNative?.baselineStyle&&o.pdfNative.baselineStyle===nativeTextStyle(o));
+  const stretch=`scale(${o.w/w} ${o.h/h})`;
+  const transform=`translate(${o.x+o.w/2} ${o.y+o.h/2}) rotate(${o.rotation}) translate(${-o.w/2} ${-o.h/2}) ${mirror}${o.kind!=='shape'||nativeImage?stretch:''}`.trimEnd();
   const dash=o.strokeStyle??o.ink?.style??'solid',stroke=`stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${dash==='solid'?'':` stroke-dasharray="${dash==='dashed'?`${width*4} ${width*2}`:`0.1 ${width*2}`}"`}`;
   const graphite=isGraphite(o)&&!!o.points?.length;
   let content='',defs='';
@@ -29,7 +31,7 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
     const lines=wrapText(value,Math.max(1,cw),v=>ctx.measureText(v).width),anchor=align==='center'?'middle':align==='right'?'end':'start';
     return `<text x="${x}" y="${y}" dominant-baseline="hanging" text-anchor="${anchor}" fill="${color}" font-family="${escapeXml(o.font??'sans-serif')}" font-size="${size}"${o.bold?' font-weight="bold"':''}${o.italic?' font-style="italic"':''}>${lines.map((line,i)=>`<tspan x="${x}" dy="${i?size*(o.lineHeight??(o.kind==='table'?1.25:1.4)):0}">${escapeXml(line)}</tspan>`).join('')}</text>`;
   };
-  if(displayImage&&o.pdfNative?.baselineStyle&&o.pdfNative.baselineStyle===nativeTextStyle(o)){
+  if(nativeImage&&displayImage){
     content=`<image width="${w}" height="${h}" preserveAspectRatio="none" href="${escapeXml(displayImage)}"/>`;
   }else if(graphite){
     content=renderer.graphite(o).texture.paths.map((d,i)=>d?'<path d="'+d+'" fill="'+color+'" fill-opacity="'+GRAPHITE_ALPHA[i]*o.opacity+'"/>':'').join('');
@@ -55,15 +57,11 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
     const c=o.crop??{x:0,y:0,w:1,h:1};
     content=`<svg width="${w}" height="${h}" viewBox="${c.x} ${c.y} ${c.w} ${c.h}" preserveAspectRatio="none" overflow="hidden"><image width="1" height="1" preserveAspectRatio="none" href="${escapeXml(displayImage??resourceUrl(resource))}"/></svg>`;
   }else if(o.kind==='shape'){
-    let d='';const fill=shapeFill(o),paint=`fill="${fill===undefined?'none':escapeXml(fill)}"${fill===undefined?'':` fill-opacity="${SHAPE_FILL_ALPHA}"`} ${stroke}`;
-    if(o.shape==='rectangle'||o.shape==='rounded')content=`<rect width="${w}" height="${h}"${o.shape==='rounded'?` rx="${Math.min(20,w/4,h/4)}"`:''} ${paint}/>`;
-    else if(o.shape==='ellipse')content=`<ellipse cx="${w/2}" cy="${h/2}" rx="${w/2}" ry="${h/2}" ${paint}/>`;
-    else {
-      if(hasSmoothContour(o)){const pts=o.points!;d='M'+pts[0].slice(0,2).map(number).join(',')+' '+closedCubics(pts).map(c=>'C'+c.map(number).join(',')).join(' ')+' Z';}
-      else if(o.shape==='polygon'||o.shape==='polyline')d=(o.points??[]).map((p,i)=>`${i?'L':'M'}${number(p[0])},${number(p[1])}`).join(' ')+(o.shape==='polygon'?' Z':'');
-      else if(o.shape==='triangle')d=ringPath([o.points?.length===3?o.points:[[w/2,0],[w,h],[0,h]]]);
-      else if(o.shape==='diamond')d=`M${w/2},0 L${w},${h/2} L${w/2},${h} L0,${h/2} Z`;
-      else{const a=o.points?.[0]??[0,0],b=o.points?.[1]??[w,h],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);d=`M${a[0]},${a[1]} L${b[0]},${b[1]}`;if(o.shape==='arrow')d+=` M${b[0]-16*Math.cos(angle-.45)},${b[1]-16*Math.sin(angle-.45)} L${b[0]},${b[1]} L${b[0]-16*Math.cos(angle+.45)},${b[1]-16*Math.sin(angle+.45)}`;}
+    const fill=shapeFill(o),paint=`fill="${fill===undefined?'none':escapeXml(fill)}"${fill===undefined?'':` fill-opacity="${SHAPE_FILL_ALPHA}"`} ${stroke}`,g=shapeGeometry(o);
+    if(g.kind==='rectangle'||g.kind==='rounded')content=`<rect width="${g.w}" height="${g.h}"${g.kind==='rounded'?` rx="${g.rx}" ry="${g.ry}"`:''} ${paint}/>`;
+    else if(g.kind==='ellipse')content=`<ellipse cx="${g.rx}" cy="${g.ry}" rx="${g.rx}" ry="${g.ry}" ${paint}/>`;
+    else{
+      const d=shapeCommands(g).map(([op,...coords])=>op+coords.map(number).join(',')).join(' ').replace(/ Z/g,'Z');
       content=`<path d="${d}" ${paint}/>`;
     }
     if(shapeLabelText(o)){
@@ -72,7 +70,7 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
         const cy=label.y+label.h/2-(layout.lines.length-1)*layout.lh/2,cx=label.x+label.w/2;
         const reflection=mx<0||my<0?`transform="translate(${mx<0?2*label.x+label.w:0} ${my<0?2*label.y+label.h:0}) scale(${mx} ${my})"`:'';
         const glyphs=`<text x="${cx}" y="${cy}" dominant-baseline="central" text-anchor="middle" fill="${color}" font-family="${layout.font}" font-size="${layout.size}">${layout.lines.map((line,i)=>`<tspan x="${cx}" dy="${i?layout.lh:0}">${escapeXml(line)}</tspan>`).join('')}</text>`;
-        content+=`<g ${reflection}>${clipped(glyphs,label.x,label.y,label.w,label.h,id+'-text')}</g>`;
+        content+=`<g transform="${stretch}"><g ${reflection}>${clipped(glyphs,label.x,label.y,label.w,label.h,id+'-text')}</g></g>`;
       }
     }
   }else if(o.kind==='tape'){

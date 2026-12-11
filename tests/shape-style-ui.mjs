@@ -240,6 +240,11 @@ const source=`
    f=v.selectionFrame();
    drag(103,xy(f,-f.w/2,0),xy(f,-f.w*.75,0));await tick();
    check(near(oval.w,144)&&near(oval.h,59)&&near(oval.rotation,60)&&centerNear(oval,cx,cy),'rotated left-side handle widens only local x around center');
+   const svgOval=v.surfaces[0].vectorInk.el.querySelector('ellipse');
+   const box=svgOval?.getCTM();
+   check(svgOval?.getAttribute('stroke-width')==='2'&&near(Number(svgOval.getAttribute('rx')),72)&&box&&
+    Math.abs(Math.hypot(box.a,box.b)-Math.hypot(box.c,box.d))<.002,'live selected oval changes its path but no longer stretches the actual SVG pen');
+
    f=v.selectionFrame();
    send('pointerdown',104,...xy(f,0,-f.h/2));send('pointerup',104,...xy(f,0,-f.h*.75));await tick();
    check(near(oval.w,144)&&near(oval.h,88.5)&&near(oval.rotation,60)&&centerNear(oval,cx,cy)&&v.undoStack.length===undoStart+3,'rotated top side elongates local height; each drag one undo');
@@ -424,5 +429,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);client?.close();proc.kill();await closed.catch(()=>{});}
-  console.log('PASS accessible selection glyphs, native light/dark hover and narrow touch; real shape toolbar: fill and contour legacy cases, semantic connectors, four quick-side buttons and paired undo, multiple draggable bends, endpoint rebind and invalid-drop cancellation.');
+  console.log('PASS accessible selection glyphs, native light/dark hover and narrow touch; real shape toolbar: fill and contour legacy cases, semantic connectors, constant-width resized oval, four quick-side buttons and paired undo, multiple draggable bends, endpoint rebind and invalid-drop cancellation.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.33
+
+- Keep a shape’s pen width and dash spacing in document units while resizing, rotating, or editing its outline. The same outline is used for the held preview, canvas, SVG, PNG, and PDF.
+
 ## 0.3.32
 
 - Rotate and resize a recognized Auto Shape continuously before releasing the mouse or lifting the pen.

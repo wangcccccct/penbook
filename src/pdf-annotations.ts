@@ -1,6 +1,6 @@
 import {shapeLabelFrame,shapeLabelText,paintShapeLabel} from './shape-label';
 import {GRAPHITE_ALPHA,isGraphite} from './graphite';
-import {closedCubics,hasSmoothContour} from './shape-contour';
+import {shapeGeometry,shapeCommands,shapeGeometryBounds} from './shape-path';
 import {shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA} from './shape-style';
 import { specializedNibWidth } from './ink-nibs';
 import { PDFDocument, PDFPage, PDFName, PDFHexString, PDFString, PDFRef, PDFObject } from 'pdf-lib';
@@ -24,7 +24,8 @@ export function applyPdfCrop(out:PDFPage,page:Page){
   const c=page.backgroundCrop;if(!c)return;const box=out.getCropBox(),r=out.getRotation().angle,a=unitToPdf(c.x,c.y,box,r),b=unitToPdf(c.x+c.w,c.y+c.h,box,r);
   out.setCropBox(Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.abs(b[0]-a[0]),Math.abs(b[1]-a[1]));
 }
-const world=(o:Item,x:number,y:number):[number,number]=>{const a=o.rotation*Math.PI/180,[mx,my]=shapeMirrorSigns(o),dx=(x*o.w/o.bw-o.w/2)*mx,dy=(y*o.h/o.bh-o.h/2)*my;return[o.x+o.w/2+dx*Math.cos(a)-dy*Math.sin(a),o.y+o.h/2+dx*Math.sin(a)+dy*Math.cos(a)];};
+const shapeWorld=(o:Item,x:number,y:number):[number,number]=>{const a=o.rotation*Math.PI/180,[mx,my]=shapeMirrorSigns(o),dx=(x-o.w/2)*mx,dy=(y-o.h/2)*my;return[o.x+o.w/2+dx*Math.cos(a)-dy*Math.sin(a),o.y+o.h/2+dx*Math.sin(a)+dy*Math.cos(a)];};
+const world=(o:Item,x:number,y:number)=>shapeWorld(o,x*o.w/o.bw,y*o.h/o.bh);
 const rgb=(color:string)=>/^#[0-9a-f]{6}$/i.test(color)?[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255):[0,0,0];
 const number=(value:number)=>Math.abs(value)<.000001?'0':value.toFixed(6).replace(/\.?0+$/,'');
 const path=(points:number[][],close=false)=>points.map((p,i)=>`${number(p[0])} ${number(p[1])} ${i?'l':'m'}`).join('\n')+(close?'\nh':'');
@@ -39,7 +40,7 @@ function graphiteClip(o:Item){
   return `${number(x)} ${number(y)} ${number(right-x)} ${number(bottom-y)} re
 `+clipCommands(clip.slice(outer[0].length));
 }
-function vectorAppearance(o:Item,renderer:Renderer):string|undefined{
+function vectorAppearance(o:Item,renderer:Renderer,geometry?:ReturnType<typeof shapeGeometry>):string|undefined{
   const w=o.bw,h=o.bh,width=specializedSolidNib(o)?specializedNibWidth(o.width):o.width??2,color=rgb(o.color).join(' '),style=o.strokeStyle??o.ink?.style??'solid';
   let ops=`${color} rg ${color} RG ${width} w 1 J 1 j\n`;
   if(usesMultiply(o))ops+='/Multiply gs\n';
@@ -56,28 +57,23 @@ function vectorAppearance(o:Item,renderer:Renderer):string|undefined{
     return ops+(style==='solid'?(o.frozenInk??[renderer.strokeOutline(o)]).map(r=>path(r,true)).join('\n')+(o.frozenInk||!specializedSolidNib(o)?'\nf*':'\nf'):path(o.points??[])+'\nS');
   }
   if(o.kind==='tape')return ops+(o.points?path(getStroke(o.points,{size:o.width??24,thinning:0,simulatePressure:false}),true):`0 0 ${w} ${h} re`)+'\nf';
-  if(o.kind!=='shape')return;
-  let d='';
-  if(o.shape==='ellipse'){
-    const k=.552284749831,cx=w/2,cy=h/2;d=`${w} ${cy} m ${w} ${cy+k*cy} ${cx+k*cx} ${h} ${cx} ${h} c ${cx-k*cx} ${h} 0 ${cy+k*cy} 0 ${cy} c 0 ${cy-k*cy} ${cx-k*cx} 0 ${cx} 0 c ${cx+k*cx} 0 ${w} ${cy-k*cy} ${w} ${cy} c h`;
-  }else if(o.shape==='rounded'){
-    const r=Math.min(20,w/4,h/4),k=r*.552284749831;
-    d=`${r} 0 m ${w-r} 0 l ${w-r+k} 0 ${w} ${r-k} ${w} ${r} c ${w} ${h-r} l ${w} ${h-r+k} ${w-r+k} ${h} ${w-r} ${h} c ${r} ${h} l ${r-k} ${h} 0 ${h-r+k} 0 ${h-r} c 0 ${r} l 0 ${r-k} ${r-k} 0 ${r} 0 c h`;
-  }else if(o.shape==='rectangle')d=`0 0 ${w} ${h} re`;
-  else if(o.shape==='triangle')d=path(o.points?.length===3?o.points:[[w/2,0],[w,h],[0,h]],true);
-  else if(hasSmoothContour(o)){const pts=o.points!;d=pts[0].slice(0,2).map(number).join(' ')+' m '+closedCubics(pts).map(c=>c.map(number).join(' ')+' c').join(' ')+' h';}
-  else if(o.shape==='polygon'||o.shape==='polyline')d=path(o.points??[],o.shape==='polygon');
-  else if(o.shape==='diamond')d=path([[w/2,0],[w,h/2],[w/2,h],[0,h/2]],true);
-  else{const a=o.points?.[0]??[0,0],b=o.points?.[1]??[w,h],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);d=path([a,b]);if(o.shape==='arrow')d+='\n'+path([[b[0]-16*Math.cos(angle-.45),b[1]-16*Math.sin(angle-.45)],b,[b[0]-16*Math.cos(angle+.45),b[1]-16*Math.sin(angle+.45)]]);}
+  if(!geometry)return;
+  const d=geometry.kind==='rectangle'?`0 0 ${number(geometry.w)} ${number(geometry.h)} re`:
+    shapeCommands(geometry).map(([op,...coords])=>[...coords.map(number),op==='Z'?'h':op.toLowerCase()].join(' ')).join(' ');
   const fill=shapeFill(o),paint=fill!==undefined&&fill!==o.color?`${rgb(fill).join(' ')} rg `:'';
   return ops+(fill!==undefined?`q /Fill gs ${paint}${d} f Q\n`:'')+d+'\nS';
 }
 export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Page,o:Item,book:Notebook,renderer:Renderer):Promise<AnnotationArchive['pages'][number]['annotations'][number]>{
   const map=(x:number,y:number)=>unitToPdf(x/page.width,y/page.height,target.getCropBox(),target.getRotation().angle);
   const local=(x:number,y:number)=>{const p=world(o,x,y);return map(p[0],p[1]);};
-  const width=specializedSolidNib(o)?specializedNibWidth(o.width):o.width??2,pad=Math.max(2,width),corners=[local(-pad,-pad),local(o.bw+pad,-pad),local(o.bw+pad,o.bh+pad),local(-pad,o.bh+pad)],rect=[Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1])),Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))];
-  const origin=local(0,0),a=local(1,0),b=local(0,1),matrix=[a[0]-origin[0],a[1]-origin[1],b[0]-origin[0],b[1]-origin[1],...origin];
-  const opacity=o.opacity*(o.kind==='tape'&&o.revealed?0.16:1),vector=vectorAppearance(o,renderer);let stream='',resources:PdfDictionary={ExtGState:{Opacity:{Type:'ExtGState',ca:opacity,CA:opacity},Fill:{Type:'ExtGState',ca:opacity*SHAPE_FILL_ALPHA,CA:opacity},Multiply:{Type:'ExtGState',BM:'Multiply'}}};
+  const geometry=o.kind==='shape'?shapeGeometry(o):undefined;
+  const mapPaint=geometry?(x:number,y:number)=>{const p=shapeWorld(o,x,y);return map(p[0],p[1]);}:local;
+  const width=specializedSolidNib(o)?specializedNibWidth(o.width):o.width??2,pad=Math.max(2,width);
+  const [l,t,r,bottom]=geometry?shapeGeometryBounds(geometry,o.w,o.h):[0,0,o.bw,o.bh];
+  const corners=[mapPaint(l-pad,t-pad),mapPaint(r+pad,t-pad),mapPaint(r+pad,bottom+pad),mapPaint(l-pad,bottom+pad)];
+  const rect=[Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1])),Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))];
+  const origin=mapPaint(0,0),a=mapPaint(1,0),b=mapPaint(0,1),matrix=[a[0]-origin[0],a[1]-origin[1],b[0]-origin[0],b[1]-origin[1],...origin];
+  const opacity=o.opacity*(o.kind==='tape'&&o.revealed?0.16:1),vector=vectorAppearance(o,renderer,geometry);let stream='',resources:PdfDictionary={ExtGState:{Opacity:{Type:'ExtGState',ca:opacity,CA:opacity},Fill:{Type:'ExtGState',ca:opacity*SHAPE_FILL_ALPHA,CA:opacity},Multiply:{Type:'ExtGState',BM:'Multiply'}}};
   if(isGraphite(o))Object.assign(resources.ExtGState as PdfDictionary,Object.fromEntries(GRAPHITE_ALPHA.map((a,i)=>['G'+i,{Type:'ExtGState',ca:opacity*a,CA:opacity*a}])));
   if(vector!==undefined)stream=`q /Opacity gs ${matrix.map(number).join(' ')} cm\n${vector}\nQ`;
   else{

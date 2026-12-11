@@ -4,7 +4,7 @@ const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip ni
 const pdf=await PDFDocument.create(),page=pdf.addPage([225,180]),f=await pdf.embedFont(StandardFonts.Helvetica);page.drawRectangle({x:0,y:0,width:225,height:180,color:rgb(.92,.85,.74)});page.drawText('Crop fixture',{x:38,y:124,font:f,size:13});
 const scans=createCanvas(180,126),sc=scans.getContext('2d');sc.fillStyle='#ac9262';sc.fillRect(0,0,180,126);sc.fillStyle='#807061';sc.fillRect(0,63,180,63);
 const source=String.raw`import {moveContourNode} from './src/shape-contour';
-import {snapConnector,refreshPageConnectors} from './src/connectors';import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,PDFNumber,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {flipSelectedShapes} from './src/shape-style';import {item} from './src/model';import {ANNOTATION_ATTACHMENT,importPdfPages} from './src/pdf-import';import {addObjectAnnotation} from './src/pdf-annotations';import {eraseStroke} from './src/erase';
+import {snapConnector,refreshPageConnectors} from './src/connectors';import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,PDFNumber,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {flipSelectedShapes} from './src/shape-style';import {item} from './src/model';import {ANNOTATION_ATTACHMENT,importPdfPages} from './src/pdf-import';import {addObjectAnnotation} from './src/pdf-annotations';import {eraseStroke} from './src/erase';import {paintSelectionPng} from './src/selection-png';
 window.createEl=tag=>document.createElement(tag);window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
 const snapshot=(c,w,h)=>c.getContext('2d').getImageData(0,0,w,h).data;
@@ -18,8 +18,65 @@ const renderSvg=async(p,bg,book,r)=>{
  const raw='<svg xmlns="http://www.w3.org/2000/svg" width="'+p.width+'" height="'+p.height+'"><image width="'+p.width+'" height="'+p.height+'" href="'+bg.toDataURL()+'"/>'+nodes.join('')+'</svg>';
  return decode('data:image/svg+xml,'+encodeURIComponent(raw),p.width,p.height);
 };
+// Estimate normal coverage continuously rather than counting only solid pixels at
+// one orientation. Black on transparency and black on white give the same metric.
+function measure(c,[x,y,nx,ny,width],z,offsetX=0,offsetY=0){
+ const w=c.width,h=c.height,rgba=snapshot(c,w,h);
+ const at=(u,v)=>{
+   u=(u-offsetX)*z-.5;v=(v-offsetY)*z-.5;
+   const a=Math.floor(u),b=Math.floor(v),fx=u-a,fy=v-b;
+   const ink=(i,j)=>{if(i<0||i>=w||j<0||j>=h)return 0;const k=(i+j*w)*4;return (1-rgba[k]/255)*rgba[k+3]/255;};
+   return (1-fy)*((1-fx)*ink(a,b)+fx*ink(a+1,b))+fy*((1-fx)*ink(a,b+1)+fx*ink(a+1,b+1));
+ };
+ let sum=0;for(let d=-width*2;d<=width*2;d+=.125/z)sum+=at(x+d*nx,y+d*ny)*.125;
+ return sum;
+}
+const fixedWidth=async(r,graphics)=>{
+ const book=newBook(),p=book.pages[0];p.width=560;p.height=385;p.paper='blank';p.color='#ffffff';
+ const shape=(kind,x,y,w,h,bw,bh,rotation,width,strokeStyle)=>({...item('shape',x,y,w,h,'#000000'),shape:kind,bw,bh,rotation,width,strokeStyle});
+ const a=shape('rectangle',24,26,100,70,100,70,0,5),
+  b=shape('rectangle',216,42,210,40,70,80,29,5),
+  c=shape('ellipse',42,220,160,48,64,96,-22,5),
+  d=shape('rectangle',319,240,187,60,63,25,-24,5,'dashed'),
+  e=shape('ellipse',451,46,21,19,84,76,16,5);
+ p.items=[a,b,c,d,e];
+ const local=(o,x,y,nx,ny)=>{
+   const a=o.rotation*Math.PI/180,c=Math.cos(a),s=Math.sin(a),dx=x-o.w/2,dy=y-o.h/2;
+   return [o.x+o.w/2+dx*c-dy*s,o.y+o.h/2+dx*s+dy*c,nx*c-ny*s,nx*s+ny*c,o.width];
+ };
+ const probes=[local(a,41,0,0,1),local(a,a.w,39,1,0),local(b,61,0,0,1),local(b,b.w,22,1,0),
+  local(c,c.w/2,0,0,1),local(c,c.w,c.h/2,1,0),local(d,10,0,0,1),local(e,e.w/2,0,0,1)];
+ const scaled=async(z)=>graphics.canvas(p,book,r,z);
+ for(const z of [1,2]){
+   const canvas=await scaled(z);
+   const widths=probes.map(probe=>measure(canvas,probe,z));
+   check(widths.every(value=>Math.abs(value-5*z)<.8),'document width and page zoom '+z+': '+JSON.stringify(widths));
+   check(measure(canvas,local(d,25,0,0,1),z)<.3,'dash gap measured in document units');
+ }
+ const bg=await graphics.canvas(p,book,r,1,'background'),svg=await renderSvg(p,bg,book,r);
+ const png=await paintSelectionPng(document,p,book,[c],2,r,new AbortController().signal);
+ const u=URL.createObjectURL(png.blob);
+ try{
+   const image=await decode(u,png.crop.pixelWidth,png.crop.pixelHeight);
+   const widths=probes.slice(4,6).map(probe=>measure(image,probe,2,png.crop.left,png.crop.top));
+   check(widths.every(n=>Math.abs(n-10)<.8),'selection PNG keeps both document-space widths unclipped: '+widths);
+ }finally{URL.revokeObjectURL(u);}
+ const saved=await graphics.export(book,[p],r,'all');
+ book.resources.fixture={data:encode(saved),name:'uniform-shapes.pdf',type:'pdf',mime:'application/pdf'};
+ const pdf=await graphics.canvas({...p,items:[],background:{resource:'fixture',page:0}},book,r,1);
+ for(const [name,image] of [['SVG',svg],['PDF',pdf]]){
+   const widths=probes.map(probe=>measure(image,probe,1));check(widths.every(n=>Math.abs(n-5)<.9),name+' uniform outline '+JSON.stringify(widths));
+   check(measure(image,local(d,25,0,0,1),1)<.4,name+' preserves dash lengths');
+ }
+ const back=await graphics.withDocument('fixture',book,doc=>importPdfPages(doc,'fixture','uniform-shapes.pdf',book));
+ const status=back[0].items.map(o=>[o.shape,o.w,o.h,o.bw,o.bh,o.rotation,o.width,o.strokeStyle]);
+ const want=p.items.map(o=>[o.shape,o.w,o.h,o.bw,o.bh,o.rotation,o.width,o.strokeStyle]);
+ const restored=parseBook(JSON.stringify(book)).pages[0].items.map(o=>[o.shape,o.w,o.h,o.bw,o.bh,o.rotation,o.width,o.strokeStyle]);
+ check(JSON.stringify(status)===JSON.stringify(want)&&JSON.stringify(restored)===JSON.stringify(want),'fixed width shape wire stays editable in PDF re-import and V1 JSON');
+};
 const run=async()=>{
  const r=new Renderer(),graphics=new PDFs(),w=180,h=126;
+ await fixedWidth(r,graphics);await graphics.clear();
  const shape=(shape,x,y,w,h,rotation,points,fillColor)=>Object.assign(item('shape',x,y,w,h,'#1b3d64'),{shape,rotation,points,fill:true,fillColor,width:2});
  const regular=shape('rectangle',12,17,25,13,15);
  const ellipse=shape('ellipse',62,13,32,18,44,undefined,'#21b055');
@@ -142,6 +199,6 @@ try{await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0
 const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
 let log='';proc.stderr.setEncoding('utf8').on('data',d=>log+=d);
 const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});let stop;
-try{const output=await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),45000))]);let summary;try{summary=JSON.parse(output)}catch{throw new Error(output);}assert.ok(summary.ok);console.log('PASS mirrored shape and fill Canvas/SVG/PNG/PDF across backgrounds, editable PDF and V1:',JSON.stringify(summary.times));}
+try{const output=await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),45000))]);let summary;try{summary=JSON.parse(output)}catch{throw new Error(output);}assert.ok(summary.ok);console.log('PASS fixed document strokes at 1×/2×, mirrored shape and fill Canvas/SVG/PNG/PDF across backgrounds, editable PDF and V1:',JSON.stringify(summary.times));}
 finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}}
 finally{server.close();await rm(dir,{recursive:true,force:true});}

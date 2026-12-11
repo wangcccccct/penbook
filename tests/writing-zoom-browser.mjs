@@ -367,6 +367,22 @@ const source=`
    const beforeDrag=f.gesture.points.length,initial=f.gesture.snapped;
    send('pointermove',76,151,221);await tick();
    check(f.gesture.snapped.shape==='line'&&f.gesture.points.length===beforeDrag&&f.gesture.snapped.w>initial.w&&close(f.gesture.snapped.w/f.gesture.snapped.h,initial.w/initial.h),'active drag scales a line without sampling ink or scratch');
+   // Read the preview's alpha coverage normal to the line, away from the marker.
+   const previewWidth=(o,s)=>{
+     const angle=o.rotation*Math.PI/180,cr=Math.cos(angle),sn=Math.sin(angle),factor=s.ui.width/fp.width;
+     const p=([x,y])=>[(o.x+o.w/2+(x*o.w/o.bw-o.w/2)*cr-(y*o.h/o.bh-o.h/2)*sn)*factor,
+       (o.y+o.h/2+(x*o.w/o.bw-o.w/2)*sn+(y*o.h/o.bh-o.h/2)*cr)*factor];
+     const [a,b]=o.points.map(p),length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+     const [x,y,nx,ny]=[(a[0]+b[0])/2,(a[1]+b[1])/2,(a[1]-b[1])/length,(b[0]-a[0])/length];
+     const ctx=s.ui.getContext('2d'),alpha=(x,y)=>ctx.getImageData(x,y,1,1).data[3]/255;
+     let total=0;
+     for(let k=-12;k<=12;k+=.125){
+       const u=x+k*nx-.5,v=y+k*ny-.5,i=Math.floor(u),j=Math.floor(v),fx=u-i,fy=v-j;
+       total+=((1-fy)*((1-fx)*alpha(i,j)+fx*alpha(i+1,j))+fy*((1-fx)*alpha(i,j+1)+fx*alpha(i+1,j+1)))*.125;
+     }
+     return total/factor;
+   };
+   check(close(previewWidth(f.gesture.snapped,f.surfaces[0]),f.gesture.snapped.width,.35),'resized and rotated AutoShape stays at the pen width while still held');
    const shown=f.gesture.snapped,stagePosition=[f.stage.scrollLeft,f.stage.scrollTop,f.zoom],captureNode=f.surfaces[0].ui;
    check(shown.rotation>12&&shown.rotation<50,'tangential pen movement visibly rotates the recognized line before release');
    check(close(f.gesture.holdMarker[0],151)&&close(f.gesture.holdMarker[1],221),'the on-canvas pointer follows the event rather than jumping to a geometric handle');
@@ -374,7 +390,7 @@ const source=`
    send('pointermove',76,156,231); // This move has not painted yet.
    send('pointerup',76,167,236);await tick();
    const adjusted=fp.items.at(-1);
-   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted===shown&&!adjusted.fill&&close(adjusted.x+adjusted.w/2,initial.x+initial.w/2)&&close(adjusted.y+adjusted.h/2,initial.y+initial.h/2),'release commits exactly the displayed shape, with one undo');
+   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted===shown&&adjusted.width===initial.width&&!adjusted.fill&&close(adjusted.x+adjusted.w/2,initial.x+initial.w/2)&&close(adjusted.y+adjusted.h/2,initial.y+initial.h/2),'release commits exactly the displayed shape, with one undo');
    check(events.length===1&&close(events[0][0],pt(167,236)[0])&&close(events[0][1],pt(167,236)[1])&&close(f.hover.point[0],167)&&close(f.hover.point[1],236),'release retains the actual cursor event coordinates and fresh canvas cursor');
    check(stagePosition.every((value,i)=>value===[f.stage.scrollLeft,f.stage.scrollTop,f.zoom][i]),'release does not shift the stage or zoom');
    send('pointerdown',77,44,237);send('pointermove',77,147,237);
@@ -553,5 +569,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),60000))]),'pass');}
   finally{clearTimeout(stop);client?.close();proc.kill();await closed.catch(()=>{});}
-  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, body and angle controls, plus actual named-pen favorite toolbar, IME, palette nib previews, scoped profiles/settings, one-stroke isolation, and painted AutoShape rotation with real mouse capture and synthetic pen, unchanged release coordinates/projection across zooms, timed hold and cancellation on page and lens.');
+  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, body and angle controls, plus actual named-pen favorite toolbar, IME, palette nib previews, scoped profiles/settings, one-stroke isolation, and painted AutoShape fixed stroke width and rotation with real mouse capture and synthetic pen, unchanged release coordinates/projection across zooms, timed hold and cancellation on page and lens.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}
