@@ -59,6 +59,8 @@ export class WritingZoom{
   private pdf:SVGUseElement;
   private ink:SVGUseElement;
   private rulerShape:SVGRectElement;
+  private heldMarker:SVGCircleElement;
+  private heldPoint?:[number,number];
   private previewCanvas:HTMLCanvasElement;
   private guide:SVGSVGElement;
   private guideLines:SVGLineElement[];
@@ -126,7 +128,13 @@ export class WritingZoom{
     this.rulerShape=this.pane.doc.createElementNS(ns,'rect');
     this.rulerShape.setAttribute('height',String(RULER_DEPTH));
     this.rulerShape.classList.add('pb-zoom-hidden');
-    guide.append(this.rulerShape);this.pane.append(guide);
+    this.heldMarker=this.pane.doc.createElementNS(ns,'circle');
+    this.heldMarker.setAttribute('fill','var(--background-primary)');
+    this.heldMarker.setAttribute('stroke','var(--interactive-accent)');
+    this.heldMarker.setAttribute('stroke-width','1.5');
+    this.heldMarker.setAttribute('vector-effect','non-scaling-stroke');
+    this.heldMarker.classList.add('pb-held-shape-marker','pb-zoom-hidden');
+    guide.append(this.rulerShape,this.heldMarker);this.pane.append(guide);
     this.bg.width=this.bg.height=this.rasterInk.width=this.rasterInk.height=this.previewCanvas.width=this.previewCanvas.height=1;
     this.resize=new ResizeObserver(()=>this.requestRefresh());this.resize.observe(this.pane);
     this.pane.addEventListener('pointerdown',this.down);
@@ -186,8 +194,14 @@ export class WritingZoom{
     if(this.destroyed||this.frame!==undefined)return;
     this.frame=this.host.win.requestAnimationFrame(()=>{this.frame=undefined;this.draw();});
   }
-  preview(value?:Item){
-    this.stroke=value;
+  abortStrokeCapture(pointer:number){
+    if(this.captured!==pointer)return;
+    this.captured=undefined;this.strokeArea=undefined;this.strokeViewport=undefined;this.inkGesture=false;
+    if(this.pane.hasPointerCapture(pointer))this.pane.releasePointerCapture(pointer);
+    this.requestRefresh();
+  }
+  preview(value?:Item,heldPoint?:[number,number]){
+    this.stroke=value;this.heldPoint=heldPoint;
     this.drawPreview();
   }
   private draw(){
@@ -223,7 +237,12 @@ export class WritingZoom{
     this.drawPreview();
   }
   private drawPreview(){
-    const a=this.area,o=this.stroke,c=this.previewCanvas;
+    const a=this.area,o=this.stroke,c=this.previewCanvas,marker=this.heldPoint;
+    this.heldMarker.classList.toggle('pb-zoom-hidden',!a||!marker);
+    if(a&&marker){
+      this.heldMarker.setAttribute('cx',String(marker[0]));this.heldMarker.setAttribute('cy',String(marker[1]));
+      this.heldMarker.setAttribute('r',String(5*a.w/Math.max(1,this.pane.clientWidth)));
+    }
     if(!a||!o){if(c.width!==1||c.height!==1)c.width=c.height=1;return;}
     if(c.width!==this.pixelW)c.width=this.pixelW;if(c.height!==this.pixelH)c.height=this.pixelH;
     c.classList.toggle('pb-zoom-multiply',usesMultiply(o));

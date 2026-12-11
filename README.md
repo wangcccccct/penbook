@@ -35,6 +35,8 @@ The toolbar has two rows: primary tools above and a rounded settings bar for the
 - The default notebook folder is `手写笔记/`; you can change it in plugin settings.
 - Write with an S Pen or mouse. Touch pans by default, and two-finger gestures zoom. Finger writing can be enabled in the toolbar menu.
 - If the operating system reports the pen side button or eraser end through Pointer Events, Penbook temporarily switches to the eraser.
+- Draw a line, circle or oval, rectangle, or triangle and hold the pen briefly. Drag the highlighted control point to refine the recognized shape, then lift to keep it. Uncertain shapes stay as ink.
+- Enable **涂划擦除** in Penbook settings to erase with the writing pen. Scratch back and forth over a solid handwritten stroke and lift to erase the touched stroke. By default this is off; it does not erase with mouse or finger input.
 - Use the lasso to select objects. Drag the selection to move it or its lower-right handle to resize it. The selection toolbar includes rotation, opacity, grouping, locking, layer order, and moving objects between pages.
 - Double-click text, sticky notes, links, or tables to edit them. The table editor supports cell contents and row/column counts. In reading or hand mode, click a native PDF link to follow it.
 - Choose a PDF from the vault, import one from the device, or drop it onto the canvas. Penbook creates a background for each page and stores the original PDF in the notebook.
@@ -46,7 +48,8 @@ Default shortcuts include `P` for pen, `E` for eraser, `L` for lasso, `H` for ha
 
 ## Features
 
-- Fountain, ballpoint, brush, pencil, and highlighter pens with pressure curves, color, width, and local saving.
+- Fountain, ballpoint, gel, brush, pencil, and round/flat highlighters with independent settings and named favorites.
+- Adjustable magnified writing window, a two-sided ruler, and freehand, rectangular and polygon lassos with object-type filters.
 - Round stroke caps, flatness, pressure sensitivity, stabilization, solid/dashed/dotted lines, and straight-line assistance. Use preset, custom, or recent colors, HEX input, or sample a color from the page.
 - Fine, standard, and whole-stroke erasers. Fine mode removes the exact touched area within the cursor radius; standard mode cuts in short segments of about 3 px. Erased strokes split into separate objects where needed. The eraser includes a size preview, highlighter-only and tape-only modes, and an option to return to the previous tool after erasing.
 - Notebook covers and paper gallery, spine colors, standard and custom page sizes, orientation, and built-in planner templates.

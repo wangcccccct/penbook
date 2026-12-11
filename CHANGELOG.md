@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.13
+
+- Restrict pen-hold shape recognition to common basic shapes, with better rejection of ambiguous strokes.
+- Refine a recognized shape while still holding the pen; lift to commit, or cancel without writing. Keep manual shape tools unchanged.
+- Fix display and SVG export of older manually drawn triangles.
+
 ## 0.3.12
 
 - Add opt-in scratch-to-erase using a stylus, with exact visible ink hits and one-step undo.

@@ -29,7 +29,14 @@ const stub={name:'obsidian-test',setup:b=>{
       registerView(){} registerExtensions(){} addRibbonIcon(){} addCommand(){} registerEvent(){}
       registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(){}
     }
-    export class Modal{} export class PluginSettingTab{} export class Setting{}
+    export class Modal{} export class PluginSettingTab{}
+    export class Setting{
+      constructor(host){this.row=host.createDiv();}
+      setName(name){this.name=name;this.row.createSpan({text:name});return this;}
+      addToggle(fn){const input=this.row.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
+        const field={setValue(value){input.checked=value;return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
+        fn(field);return this;}
+    }
     export class FuzzySuggestModal{} export class Menu{} export class TFile{} export class FileSystemAdapter{}
     export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
   `}));
@@ -348,6 +355,88 @@ const source=`
    f.contextEl.querySelector('button[data-pb-favorite-id="'+favStorage.value.penFavorites[0].id+'"]').click();await tick();
    check(f.currentNib===undefined,'old style-free favorite does not gain a nib marker');
    check(JSON.stringify(fp.items.slice(0,2))===noteBeforeTips&&JSON.stringify(favStorage.value.inkProfiles)===legacyTips,'no earlier item rewrite; separate pen defaults retained');
+   f.restoreOrdinaryPen();f.pen='ballpoint';f.penNib=undefined;f.plugin.settings.inkProfiles.ballpoint={...DEFAULT_INK,autoShape:true,fill:true};f.tool='pen';
+   f.plugin.settings.scratchErase=true;f.drawPages();await tick();
+   const pt=(x,y)=>{const r=f.surfaces[0].sheet.getBoundingClientRect();return [r.left+r.width*x/500,r.top+r.height*y/640];};
+   const send=(type,id,x,y)=>pointer(f.surfaces[0].ui,type,id,...pt(x,y),type==='pointerup'?0:.5);
+   const history=f.undoStack.length,count=fp.items.length;
+   send('pointerdown',76,44,188);send('pointermove',76,90,188);send('pointermove',76,141,188);
+   await wait(()=>f.gesture?.holdMarker,'line actually snaps on hold');
+   check(fp.items.length===count&&f.undoStack.length===history,'held shape is preview only');
+   const beforeDrag=f.gesture.points.length;
+   send('pointermove',76,151,221);await tick();
+   check(f.gesture.snapped.shape==='line'&&f.gesture.points.length===beforeDrag&&f.gesture.snapped.h>=32,'active drag adjusts endpoint and is not sampled as ink or scratch');
+   send('pointerup',76,167,236);await tick();
+   const adjusted=fp.items.at(-1);
+   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted.shape==='line'&&!adjusted.fill&&close(adjusted.y+adjusted.points[1][1],236,1),'up-only final displacement, ink outline, one undo');
+   send('pointerdown',77,44,237);send('pointermove',77,147,237);
+   await wait(()=>f.gesture?.holdMarker,'second line ready to cancel');
+   send('pointercancel',77,147,237);await tick();
+   check(!f.gesture&&fp.items.length===count+1&&f.undoStack.length===history+1,'pointer cancel clears preview and commits nothing');
+   send('pointerdown',78,44,251);send('pointermove',78,147,251);
+   await wait(()=>f.gesture?.holdMarker,'third line ready for save while held');
+   await f.finishGesture(true);send('pointerup',78,147,251);await tick();
+   check(!f.gesture&&fp.items.length===count+1&&f.undoStack.length===history+1,'save/tool/navigation finish and eventual stray up cannot commit held preview');
+   send('pointerdown',79,44,264);send('pointermove',79,147,264);send('pointerup',79,149,264);await tick();
+   check(fp.items.at(-1).kind==='stroke','quick release remains ordinary straight ink when hold not elapsed');
+   send('pointerdown',80,44,279);send('pointermove',80,146,279);
+   await wait(()=>f.gesture?.holdMarker,'shape ready to cancel from keyboard');
+   favHost.addEventListener('keydown',e=>f.key(e));
+   const esc=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});f.surfaces[0].ui.dispatchEvent(esc);await tick();
+   send('pointerup',80,150,280);await tick();
+   check(esc.defaultPrevented&&!f.gesture&&fp.items.length===count+2,'actual Escape shortcut cancels held shape and stray release');
+   send('pointerdown',81,64,303);send('pointerup',81,64,303);await tick();
+   check(fp.items.at(-1).kind==='stroke','short tap is never converted');
+   f.pen='highlighter';f.plugin.settings.inkProfiles.highlighter={...DEFAULT_INK,autoShape:true,fill:true};f.width=10;
+   send('pointerdown',82,44,317);send('pointermove',82,160,317);
+   check(f.gesture?.tool==='pen'&&f.gesture.points.length===2&&f.shapeTimer!==undefined,'highlighter stroke routes two points and schedules hold');
+   await wait(()=>f.gesture?.holdMarker,'highlighter snaps without scratch');
+   check(!!f.surfaces[0].highlightPreview,'live highlighter still uses multiply overlay');
+   send('pointerup',82,163,322);await tick();
+   const heldHighlight=fp.items.at(-1);
+   check(heldHighlight.pen==='highlighter'&&heldHighlight.shape==='line'&&heldHighlight.opacity===.3&&!heldHighlight.fill&&!f.surfaces[0].highlightPreview,'shape keeps transparent highlighter outline and temporary blend layer clears');
+   f.pen='ballpoint';f.plugin.settings.inkProfiles.ballpoint={...DEFAULT_INK,autoShape:true,fill:true};f.width=4;
+   f.setTool('shape');
+   const arrowButton=f.contextEl.querySelector('[aria-label="箭头"]');
+   check(!!arrowButton,'manual arrow still reachable');arrowButton.click();await tick();
+   send('pointerdown',84,44,350);send('pointermove',84,145,367);send('pointerup',84,145,367);await tick();
+   check(fp.items.at(-1).shape==='arrow','manual arrow still draws unchanged');
+   f.contextEl.querySelector('[aria-label="Auto Shape · 自动识别手绘图形"]').click();
+   send('pointerdown',85,44,387);send('pointermove',85,145,387);send('pointerup',85,145,387);await tick();
+   check(fp.items.at(-1).shape==='line'&&fp.items.at(-1).fill,'dedicated Auto Shape still fits immediately and honors fill');
+   f.contextEl.querySelector('[aria-label="图形设置"]').click();await tick();
+   const togglePanel=document.querySelector('.pb-popover');
+   const holdToggle=togglePanel.querySelector('[aria-label="书写时停笔识别图形"]');
+   check(holdToggle.checked,'real settings exposes enabled hold switch');
+   holdToggle.click();await tick();togglePanel.querySelector('[aria-label="关闭"]').click();
+   check(favStorage.value.inkProfiles.ballpoint.autoShape===false,'settings callback persists disabled mode');
+   f.setTool('pen');await tick();
+   send('pointerdown',86,44,398);send('pointermove',86,147,398);
+   await new Promise(ok=>setTimeout(ok,610));
+   check(!f.gesture.holdShape,'disabled option leaves a clean held line in ink mode');
+   send('pointerup',86,147,398);await tick();
+   check(fp.items.at(-1).kind==='stroke','opted-out pen writes ordinary ink');
+   f.setTool('shape');f.contextEl.querySelector('[aria-label="图形设置"]').click();await tick();
+   const reenable=document.querySelector('.pb-popover');reenable.querySelector('[aria-label="书写时停笔识别图形"]').click();await tick();reenable.querySelector('[aria-label="关闭"]').click();
+   f.setTool('pen');await tick();
+   f.contextEl.querySelector('[aria-label="放大书写"]').click();await tick();
+   const holdLens=f.root.querySelector('.pb-zoom-pane'),holdVector=holdLens.querySelector('.pb-zoom-vector');
+   const lr=holdVector.getBoundingClientRect(),lx=lr.left+lr.width*.22,ly=lr.top+lr.height*.4;
+   pointer(holdLens,'pointerdown',83,lx,ly);pointer(holdLens,'pointermove',83,lx+118,ly);
+   await wait(()=>f.gesture?.holdMarker,'lens holds existing same gesture pipeline');
+   const guideMarker=holdLens.querySelector('.pb-held-shape-marker');
+   check(!guideMarker.classList.contains('pb-zoom-hidden')&&Number(guideMarker.getAttribute('r'))>0,'lens shows live handle in its viewport');
+   pointer(holdLens,'pointermove',83,lx+130,ly+34);pointer(holdLens,'pointerup',83,lx+136,ly+37,0);await tick();
+   check(fp.items.at(-1).shape==='line'&&fp.items.at(-1).h>4&&guideMarker.classList.contains('pb-zoom-hidden'),'lens commits same adjusted shape once and clears handle');
+   const lensCount=fp.items.length,undoCount=f.undoStack.length;
+   pointer(holdLens,'pointerdown',87,lx,ly);pointer(holdLens,'pointermove',87,lx+120,ly);
+   await wait(()=>f.gesture?.holdMarker,'lens hold before Escape');
+   holdLens.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));await tick();
+   pointer(holdLens,'pointerup',87,lx+138,ly+37,0);await tick();
+   check(!f.gesture&&fp.items.length===lensCount&&f.undoStack.length===undoCount&&guideMarker.classList.contains('pb-zoom-hidden'),'lens Escape retires pointer capture and preview without writes');
+   f.render=()=>{};await f.undo();
+   check(f.book.pages[0].items.length===lensCount-1&&f.undoStack.length===undoCount-1,'one undo removes the complete adjusted shape');
+
    f.releaseSurfaces();await f.pdfs.clear();
    }
  };
@@ -372,5 +461,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, body and angle controls, plus actual named-pen favorite toolbar, IME, palette nib previews, scoped profiles/settings and one-stroke isolation.');
+  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, body and angle controls, plus actual named-pen favorite toolbar, IME, palette nib previews, scoped profiles/settings, one-stroke isolation, and actual timed shape hold/drag/cancellation main and lens.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

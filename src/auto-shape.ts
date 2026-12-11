@@ -82,14 +82,14 @@ function rectangleFit(points:XY[],color:string,width:number):Candidate {
   return{object,contour,perimeter:2*(w+h)};
 }
 
-function ellipseFit(points:XY[],color:string,width:number):Candidate {
+function ellipseFit(points:XY[],color:string,width:number,minRadius=3):Candidate {
   const cx=mean(points.map(p=>p[0])),cy=mean(points.map(p=>p[1]));let xx=0,yy=0,xy=0;
   for(const p of points){xx+=(p[0]-cx)**2;yy+=(p[1]-cy)**2;xy+=(p[0]-cx)*(p[1]-cy);}
   const angle=.5*Math.atan2(2*xy,xx-yy),initial=rotatedBox(points,angle);
   // Refine center, radii, and angle using robust orthogonal-distance least squares.
   let parameters=[initial.x+initial.w/2,initial.y+initial.h/2,initial.w/2,initial.h/2,angle];
   const objective=(v:number[])=>{
-    const[cx,cy,rx,ry,theta]=v;if(Math.min(rx,ry)<3)return Infinity;
+    const[cx,cy,rx,ry,theta]=v;if(Math.min(rx,ry)<minRadius)return Infinity;
     const c=Math.cos(theta),s=Math.sin(theta);
     return robustSquared(points.map(([x,y])=>{const u=(x-cx)*c+(y-cy)*s,v=-(x-cx)*s+(y-cy)*c,r=Math.hypot(u/rx,v/ry);const gradient=Math.hypot(u/(rx*rx),v/(ry*ry))/Math.max(r,1e-6);return Math.abs(r-1)/Math.max(gradient,1/Math.max(rx,ry));}));
   };
@@ -106,8 +106,8 @@ function ellipseFit(points:XY[],color:string,width:number):Candidate {
 }
 
 /** Two-way contour error prevents a partial shape or scribble fitting just one edge. */
-function candidateScore(candidate:Candidate,points:XY[],length:number,diagonal:number):number {
-  const ratio=length/candidate.perimeter;if(ratio<.72||ratio>1.38||Math.min(candidate.object.w,candidate.object.h)<8)return Infinity;
+function candidateScore(candidate:Candidate,points:XY[],length:number,diagonal:number,minSide=8):number {
+  const ratio=length/candidate.perimeter;if(ratio<.72||ratio>1.38||Math.min(candidate.object.w,candidate.object.h)<minSide)return Infinity;
   const samples=resample(candidate.contour),forward=points.map(p=>pathDistance(p,candidate.contour)),reverse=samples.map(p=>pathDistance(p,points));
   const rms=Math.sqrt(robustSquared(forward)),coverage=Math.sqrt(mean(reverse.map(n=>n*n)));
   if(quantile(forward,.9)>diagonal*.085||quantile(reverse,.9)>diagonal*.095)return Infinity;
@@ -115,19 +115,50 @@ function candidateScore(candidate:Candidate,points:XY[],length:number,diagonal:n
   return score<.07?score:Infinity;
 }
 
-/** Geometric model fitting and ranked candidates, following the primitive-recognition approach. */
-export function recognizeShape(input:Point[],color:string,width:number):Item|null {
+export type SimpleShape='line'|'ellipse'|'triangle'|'rectangle';
+export interface ShapeRecognitionOptions{ allowed?:readonly SimpleShape[]; minDiagonal?:number }
+export const BASIC_PEN_SHAPES:readonly SimpleShape[]=['line','ellipse','rectangle','triangle'];
+function crispCorners(points:XY[],diagonal:number){
+  const ring=points.slice(0,-1),n=ring.length;
+  if(n<12)return undefined;
+  for(const tolerance of[.02,.025,.035,.045]){
+    const vertices=corners(points,diagonal*tolerance);
+    if(vertices.length<3||vertices.length>4)continue;
+    const concentrated=vertices.filter(v=>{
+      let i=0;for(let j=1;j<n;j++)if(distance(v,ring[j])<distance(v,ring[i]))i=j;
+      const p=ring[i],before=ring[(i+n-4)%n],after=ring[(i+4)%n];
+      const dx=p[0]-before[0],dy=p[1]-before[1],ex=after[0]-p[0],ey=after[1]-p[1];
+      const norms=Math.hypot(dx,dy)*Math.hypot(ex,ey);
+      return norms>0&&(dx*ex+dy*ey)<.72*norms;
+    }).length;
+    if(concentrated>=vertices.length-1)return vertices;
+  }
+}
+function rightAngled(vertices:XY[]){
+  return vertices.every((p,i)=>{
+    const before=vertices[(i+vertices.length-1)%vertices.length],after=vertices[(i+1)%vertices.length];
+    const dx=before[0]-p[0],dy=before[1]-p[1],ex=after[0]-p[0],ey=after[1]-p[1];
+    return Math.abs(dx*ex+dy*ey)<=.30*Math.hypot(dx,dy)*Math.hypot(ex,ey);
+  });
+}
+/** The dedicated legacy mode remains wire-compatible. The handwriting mode can
+ * choose basic primitives and rejects crisp corners incompatible with a fit. */
+export function recognizeShape(input:Point[],color:string,width:number,options:ShapeRecognitionOptions={}):Item|null {
+  const basic=!!options.allowed,allowed=options.allowed??BASIC_PEN_SHAPES;
+  const minimum=typeof options.minDiagonal==='number'&&Number.isFinite(options.minDiagonal)?Math.max(1,options.minDiagonal):20;
+  const minSide=basic?minimum*.30:8;
   if(input.length<2)return null;
   const raw=input.filter(p=>Number.isFinite(p[0])&&Number.isFinite(p[1])).map(p=>[p[0],p[1]]as XY);
   const clean=raw.filter((p,i)=>i===0||distance(p,raw[i-1])>.01);if(clean.length<2)return null;
   const points=resample(clean),bounds=box(points),diagonal=Math.hypot(bounds.w,bounds.h);
-  if(diagonal<20)return null;
+  if(diagonal<minimum)return null;
   const a=points[0],b=points.at(-1)!,endDistance=distance(a,b);
   const length=points.slice(1).reduce((sum,p,i)=>sum+distance(points[i],p),0);
-  if(endDistance>diagonal*.65&&length/endDistance<1.16&&Math.max(...points.map(p=>segmentDistance(p,a,b)))<diagonal*.055)return line(a,b,color,width);
+  if(allowed.includes('line')&&endDistance>diagonal*.65&&length/endDistance<1.16&&Math.max(...points.map(p=>segmentDistance(p,a,b)))<diagonal*.055)return line(a,b,color,width);
 
   const closed=endDistance<diagonal*.3&&length>diagonal*1.55;
   if(!closed){
+    if(basic)return null;
     // One continuous arrow: shaft, first wing, tip, second wing.
     const vertices=simplify(points,diagonal*.035);
     if(vertices.length>=4&&vertices.length<=6){
@@ -137,13 +168,17 @@ export function recognizeShape(input:Point[],color:string,width:number):Item|nul
     }
     return null;
   }
-  const candidates:Candidate[]=[rectangleFit(points,color,width),ellipseFit(points,color,width)];
-  for(const tolerance of[.025,.04,.06,.085]){
+  const witness=basic?crispCorners(points,diagonal):undefined;
+  const candidates:Candidate[]=[];
+  if(allowed.includes('rectangle')&&(!witness||witness.length===4&&rightAngled(witness)))candidates.push(rectangleFit(points,color,width));
+  if(allowed.includes('ellipse')&&!witness)candidates.push(ellipseFit(points,color,width,basic?minimum*.145:3));
+  if(allowed.includes('triangle'))for(const tolerance of[.025,.04,.06,.085]){
     const vertices=corners(points,diagonal*tolerance);
     if(vertices.length!==3)continue;
     const area=Math.abs(vertices.reduce((sum,p,i)=>{const q=vertices[(i+1)%3];return sum+p[0]*q[1]-q[0]*p[1];},0))/2;
-    if(area>bounds.w*bounds.h*.2){const vbox=box(vertices),contour=[...vertices,vertices[0]],perimeter=contour.slice(1).reduce((sum,p,i)=>sum+distance(p,contour[i]),0);candidates.push({object:{...item('shape',vbox.x,vbox.y,vbox.w,vbox.h,color),shape:'triangle',width,points:vertices.map(p=>[p[0]-vbox.x,p[1]-vbox.y,.5])},contour,perimeter});}
+    const longest=Math.max(distance(vertices[0],vertices[1]),distance(vertices[1],vertices[2]),distance(vertices[2],vertices[0]));
+    if(basic?2*area/longest>=Math.max(minSide*.80,diagonal*.12):area>bounds.w*bounds.h*.2){const vbox=box(vertices),contour=[...vertices,vertices[0]],perimeter=contour.slice(1).reduce((sum,p,i)=>sum+distance(p,contour[i]),0);candidates.push({object:{...item('shape',vbox.x,vbox.y,vbox.w,vbox.h,color),shape:'triangle',width,points:vertices.map(p=>[p[0]-vbox.x,p[1]-vbox.y,.5])},contour,perimeter});}
   }
-  const ranked=candidates.map(candidate=>({candidate,score:candidateScore(candidate,points,length,diagonal)})).sort((a,b)=>a.score-b.score);
+  const ranked=candidates.map(candidate=>({candidate,score:candidateScore(candidate,points,length,diagonal,minSide)})).sort((a,b)=>a.score-b.score);
   return Number.isFinite(ranked[0]?.score)?ranked[0].candidate.object:null;
 }
