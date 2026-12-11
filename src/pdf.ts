@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {datedPlannerBackgroundKey} from './dated-planner';
 import {patchWorker} from './storage-v2/pdf-index-worker.mjs';
 import {rangedPDF} from './pdf-range.mjs';
@@ -14,7 +15,7 @@ import { addObjectAnnotation, applyPdfCrop, writePdfNavigation } from './pdf-ann
 import { ANNOTATION_ATTACHMENT, AnnotationArchive } from './pdf-import';
 import { NativeAnnotations } from './pdf-native-export';
 const opArgument=(args:unknown):unknown=>Array.isArray(args)?args[0] as unknown:undefined;
-async function pngBytes(canvas:HTMLCanvasElement){try{const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('无法编码页面图片')),'image/png'));return new Uint8Array(await blob.arrayBuffer());}finally{canvas.width=canvas.height=1;}}
+async function pngBytes(canvas:HTMLCanvasElement){try{const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error(t("无法编码页面图片"))),'image/png'));return new Uint8Array(await blob.arrayBuffer());}finally{canvas.width=canvas.height=1;}}
 
 export class PDFs {
   docs = new Map<string, Promise<pdfjs.PDFDocumentProxy>>();
@@ -56,7 +57,7 @@ export class PDFs {
   document(key: string, book: Notebook) {
     let p = this.docs.get(key);
     if (!p) {
-      const r=book.resources[key]; if(!r || r.type!=='pdf') throw new Error('PDF 资源缺失');
+      const r=book.resources[key]; if(!r || r.type!=='pdf') throw new Error(t("PDF 资源缺失"));
       // A blob URL gives the worker the same app:// origin without modifying
       // the host window's pdfjsWorker global used by Obsidian's PDF reader.
       const worker=this.ensureWorker();
@@ -220,7 +221,7 @@ export class PDFs {
       try{await task.promise;}finally{signal?.removeEventListener('abort',cancel);this.renders.delete(task);p.cleanup();}
       });
     } else {
-      if(cropOffset&&Math.max(page.width,page.height)>200_000)throw Error('纸张尺寸过大，无法包含背景导出；可改为透明选区。');
+      if(cropOffset&&Math.max(page.width,page.height)>200_000)throw Error(t("纸张尺寸过大，无法包含背景导出；可改为透明选区。"));
       ctx.save();ctx.setTransform(scale,0,0,scale,-offset.left*scale,-offset.top*scale);renderer.paper(ctx,page);
       if(bg) { const img=await renderer.image(bg.resource,book),rotation=page.backgroundRotation??0;ctx.translate(page.width/2,page.height/2);ctx.rotate(rotation*Math.PI/180);const w=rotation%180?page.height:page.width,h=rotation%180?page.width:page.height;ctx.drawImage(img,-w/2,-h/2,w,h); }ctx.restore();
     }
@@ -240,13 +241,13 @@ export class PDFs {
     const native=new Map<Page,PDFPage>(),nativeAnnotations=new NativeAnnotations(out,{...book,pages}),keys=new Set([...pages.filter(p=>mode!=='ink'&&p.background&&book.resources[p.background.resource]?.type==='pdf').map(p=>p.background!.resource),...pages.flatMap(p=>mode==='background'?[]:p.items.flatMap(o=>o.pdfNative?[o.pdfNative.resource]:[]))]);
     for(const key of keys){
       const resource=book.resources[key];
-      if(!resource)throw Error('原生 PDF 资源缺失。');
+      if(!resource)throw Error(t("原生 PDF 资源缺失。"));
       // V2 editing can range-read a large PDF, but this native exporter needs
       // the whole original to preserve vector content and annotation appearance.
       const stream=ranged(resource);
       if(stream&&stream.size>32*1024*1024)throw new Error(mode==='ink'
-        ?'所选笔迹包含依赖大于 32 MiB 原始 PDF 的原生批注。当前无法保留这些批注并导出，请另选页面。'
-        :'所选页面需要读取大于 32 MiB 的原始 PDF。当前无法原样导出这些页面，不会自动转成图片。可尝试仅导出笔迹（不含依赖原文件的批注）。');
+        ?t("所选笔迹包含依赖大于 32 MiB 原始 PDF 的原生批注。当前无法保留这些批注并导出，请另选页面。")
+        :t("所选页面需要读取大于 32 MiB 的原始 PDF。当前无法原样导出这些页面，不会自动转成图片。可尝试仅导出笔迹（不含依赖原文件的批注）。"));
     }
     for(const key of keys){
       const resource=book.resources[key];

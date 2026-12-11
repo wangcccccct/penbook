@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {draftAudioRecord,hasAudioSignature,readAudioRecording,readForLocalPlayback,type AudioRecording,type PageRecorder} from './page-audio';
 
 export const PAGE_AUDIO_MAX_RECORDINGS=64;
@@ -47,16 +48,16 @@ export class PageAudioSession {
   this.saving=true;
   try{
    const ref=draftAudioRecord(this.io.id(),draft.blob,draft.durationMs,draft.createdAt);
-   if(!ref || !await hasAudioSignature(draft.blob,ref.mime))throw Error('录音格式无效，未保存。');
+   if(!ref || !await hasAudioSignature(draft.blob,ref.mime))throw Error(t("录音格式无效，未保存。"));
    const data=await draft.blob.arrayBuffer();
    if(!current()||pageRecordings(page).length>=PAGE_AUDIO_MAX_RECORDINGS)return;
    await this.io.create(ref.path,data);
    // Switching may have occurred while the exclusive write completed. Do not
    // attach to the new page; retain the independently saved file and show its
    // exact path rather than deleting or silently concealing it.
-   if(!current())throw Error('录音文件已保存；页面已切换，没有添加到页面：'+ref.path);
+   if(!current())throw Error(t("录音文件已保存；页面已切换，没有添加到页面：{0}",ref.path));
    try {this.io.attach(page,ref)} catch(error) {
-    throw Error('录音文件已保存，但未能添加到页面：'+ref.path,{cause:error});
+    throw Error(t("录音文件已保存，但未能添加到页面：{0}",ref.path),{cause:error});
    }
    this.detach();
    return ref;

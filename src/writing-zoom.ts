@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {RULER_DEPTH,rulerGeometry,type Ruler} from './ruler';
 import type { Item } from './model';
 import { pageSvg } from './vector-ink';
@@ -87,21 +88,21 @@ export class WritingZoom{
   scale=2.5;
   constructor(readonly host:HTMLElement,readonly pageId:string,centerX:number,centerY:number,private renderer:Renderer,private events:Callbacks){
     this.cx=centerX;this.cy=centerY;this.lines=normalizeWritingLines(events.lines?.initial);
-    this.panel=host.createDiv({cls:'pb-zoom-panel',attr:{role:'region','aria-label':'放大书写'}});
+    this.panel=host.createDiv({cls:'pb-zoom-panel',attr:{role:'region','aria-label':t("放大书写")}});
     const controls=this.panel.createDiv('pb-zoom-controls');
-    controls.createSpan({text:'放大书写',cls:'pb-zoom-title'});
+    controls.createSpan({text:t("放大书写"),cls:'pb-zoom-title'});
     const button=(text:string,title:string,fn:()=>void)=>{const b=controls.createEl('button',{text,attr:{type:'button',title,'aria-label':title}});b.onclick=()=>{if(!this.events.currentStroke())fn();};return b;};
-    button('−','缩小书写区域',()=>this.changeScale(this.scale/1.25));
+    button('−',t("缩小书写区域"),()=>this.changeScale(this.scale/1.25));
     this.magnification=controls.createSpan({cls:'pb-zoom-scale',attr:{'aria-live':'polite'}});
-    button('+','放大书写区域',()=>this.changeScale(this.scale*1.25));
-    button('←','向左移动书写区域',()=>this.pan(-.65,0));
-    button('→','向右移动书写区域',()=>this.pan(.65,0));
-    button('↑','向上移动书写区域',()=>this.pan(0,-.65));
-    button('↓','向下移动书写区域',()=>this.pan(0,.65));
-    this.followBtn=button('续行','切换书写到右边缘时自动前移',()=>this.updateLines({follow:!this.lines.follow}));
-    button('关闭','关闭放大书写',()=>this.events.close());
+    button('+',t("放大书写区域"),()=>this.changeScale(this.scale*1.25));
+    button('←',t("向左移动书写区域"),()=>this.pan(-.65,0));
+    button('→',t("向右移动书写区域"),()=>this.pan(.65,0));
+    button('↑',t("向上移动书写区域"),()=>this.pan(0,-.65));
+    button('↓',t("向下移动书写区域"),()=>this.pan(0,.65));
+    this.followBtn=button(t("续行"),t("切换书写到右边缘时自动前移"),()=>this.updateLines({follow:!this.lines.follow}));
+    button(t("关闭"),t("关闭放大书写"),()=>this.events.close());
     const details=this.panel.createEl('details',{cls:'pb-zoom-line-options'});
-    details.createEl('summary',{text:'续行设置'});
+    details.createEl('summary',{text:t("续行设置")});
     const fields=details.createDiv('pb-zoom-line-fields');
     const number=(key:'left'|'right'|'height',name:string,min:number,max:number)=>{
       const label=fields.createEl('label');label.createSpan({text:name});
@@ -110,11 +111,11 @@ export class WritingZoom{
       field.onchange=()=>{this.updateLines({[key]:Number.isFinite(field.valueAsNumber)?field.valueAsNumber:this.lines[key]});field.value=String(this.lines[key]);};
       field.addEventListener('keydown',e=>{if(e.key!=='Escape')e.stopPropagation();});
     };
-    number('left','左边距（%）',0,40);number('right','右边距（%）',0,40);number('height','行高（页单位）',4,128);
+    number('left',t("左边距（%）"),0,40);number('right',t("右边距（%）"),0,40);number('height',t("行高（页单位）"),4,128);
     const guideLabel=fields.createEl('label'),guideToggle=guideLabel.createEl('input',{attr:{type:'checkbox'}});
-    guideLabel.createSpan({text:'显示书写参考线'});guideToggle.checked=this.lines.guide;
+    guideLabel.createSpan({text:t("显示书写参考线")});guideToggle.checked=this.lines.guide;
     guideToggle.onchange=()=>{this.updateLines({guide:guideToggle.checked});guideToggle.checked=this.lines.guide;};
-    this.pane=this.panel.createDiv({cls:'pb-zoom-pane',attr:{tabindex:'0','aria-label':'放大书写区域。方向键移动，滚轮缩放，Esc 关闭'}});
+    this.pane=this.panel.createDiv({cls:'pb-zoom-pane',attr:{tabindex:'0','aria-label':t("放大书写区域。方向键移动，滚轮缩放，Esc 关闭")}});
     this.bg=this.pane.createEl('canvas',{cls:'pb-zoom-raster'});
     this.vector=pageSvg(1,1,'pb-zoom-vector');
     const makeUse=()=>{const u=this.pane.doc.createElementNS(ns,'use');this.vector.append(u);return u;};

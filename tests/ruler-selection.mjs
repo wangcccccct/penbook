@@ -98,6 +98,7 @@ const {outputFiles:[vBundle]}=await build({stdin:{contents:`
 import { projectPoint,appendInkPacket,appendRelease } from './src/pen-input';
 import { projectRulerStroke } from './src/ruler';
 import { defaultLassoFilters,lassoSelection } from './src/lasso-options';
+const t=(key,...args)=>args.reduce((text,value,index)=>text.split('{'+index+'}').join(value??''),key);
 const FileView=class{};
 `+viewCode,resolveDir:process.cwd(),loader:'ts'},bundle:true,write:false,format:'esm',platform:'node'});
 const {PenbookView}=await import('data:text/javascript;base64,'+Buffer.from(vBundle.text).toString('base64'));

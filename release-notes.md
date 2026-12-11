@@ -1,6 +1,6 @@
-# Penbook 0.3.34
+# Penbook 0.3.35
 
-- Adds **New Penbook** to Obsidian’s empty New tab, beside its other actions.
-- Uses the existing notebook wizard and your configured folder. The notebook opens in the same empty tab, without replacing a file you opened while the wizard was active.
+- Penbook's editor, menus, settings, library, templates, dialogs and new-tab action are now available in Simplified Chinese and English.
+- The interface follows Obsidian's language. Other languages use English. This does not rename folders, alter shortcuts, or translate your notebooks.
 
 Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.

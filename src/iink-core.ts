@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {normalizeLiveInk,LIVE_POINT_LIMIT,type LiveInkStroke} from './live-ink';
 import {coveredByTape} from './ink-concealment';
 import type {Item,Page} from './model';
@@ -19,10 +20,10 @@ type IssueCode='disabled'|'invalid-url'|'empty-selection'|'unsupported-selection
 const message:Record<IssueCode,string>={
  disabled:'未在此设备开启外部笔迹识别。','invalid-url':'请输入无用户名、密码、参数或片段的 HTTPS 识别服务地址。',
  'empty-selection':'选区没有可识别的完整手写笔迹。','unsupported-selection':'选区含有已擦除、不可见、非手写笔迹或过期对象，请重新选取。','too-large':'选区或返回结果过大，请缩小选区。',secret:'所选密钥不可用或未配置。',
- network:'无法连接识别服务。请检查 HTTPS 证书、地址和浏览器跨域设置；不允许跳转。',timeout:'识别请求超时。',cancelled:'识别已取消。',
+ network:'无法连接识别服务。请检查 HTTPS 证书、地址和浏览器跨域设置；不允许跳转。',timeout:'识别请求超时。',cancelled:t("识别已取消。"),
  forbidden:'识别服务未接受认证，请检查选择的密钥或服务权限。',server:'识别服务未成功处理请求。',format:'识别服务返回了不支持的结果。'
 };
-export class IinkIssue extends Error{constructor(readonly code:IssueCode){super(message[code]);this.name='IinkIssue';}}
+export class IinkIssue extends Error{constructor(readonly code:IssueCode){super(t(message[code]));this.name='IinkIssue';}}
 export function eligibleDevice(prefs:IinkPrefs,device:IinkDevice){
  return prefs.enabled===true&&(device==='desktop'||device==='android'||device==='ios'&&prefs.allowIOS===true);
 }

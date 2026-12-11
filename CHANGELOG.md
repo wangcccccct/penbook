@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.35
+
+- Localize the Penbook interface in Simplified Chinese and English. Follow the Obsidian language and use English for other locales; notebook contents and file locations are unchanged.
+
 ## 0.3.34
 
 - Show a New Penbook action beside Obsidian’s other empty-tab actions. The existing notebook wizard uses the configured folder and opens back in the initiating tab.

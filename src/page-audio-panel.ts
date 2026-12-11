@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {audioMediaOptions,type AudioError,PageRecorder,readForLocalPlayback} from './page-audio';
 import {PageAudioSession,pageRecordings,PAGE_AUDIO_MAX_RECORDINGS,type PageAudioTarget} from './page-audio-session';
 
@@ -28,18 +29,18 @@ export class PageAudioPanel {
   this.win=host.win as Window & typeof globalThis;
   this.owner=host.ownerDocument;
   this.page=page;
-  this.el=host.createEl('section',{cls:'pb-local-audio',attr:{'aria-label':'页面录音'}});
+  this.el=host.createEl('section',{cls:'pb-local-audio',attr:{'aria-label':t("页面录音")}});
   const header=this.el.createDiv('pb-audio-head');
-  header.createEl('strong',{text:'页面录音'});
-  this.btn(header,'关闭',()=>this.adapter.close());
+  header.createEl('strong',{text:t("页面录音")});
+  this.btn(header,t("关闭"),()=>this.adapter.close());
   this.body=this.el.createDiv('pb-audio-body');
   const media=audioMediaOptions(this.win);
   if(media){
    const request=media.request;
    this.recorder=new PageRecorder({...media,request:async()=>{
-    if(!this.valid())throw Error('笔记本窗口已更改。');
+    if(!this.valid())throw Error(t("笔记本窗口已更改。"));
     const stream=await request();
-    if(!this.valid()){for(const t of stream.getTracks())t.stop();throw Error('笔记本窗口已更改。');}
+    if(!this.valid()){for(const t of stream.getTracks())t.stop();throw Error(t("笔记本窗口已更改。"));}
     return stream;
    }},()=>this.render());
    this.session=new PageAudioSession(this.recorder,adapter);
@@ -50,7 +51,7 @@ export class PageAudioPanel {
  }
  private btn(host:HTMLElement,label:string,fn:()=>void|Promise<void>){
   const b=host.createEl('button',{text:label,attr:{type:'button'}});
-  b.addEventListener('click',()=>{try{void Promise.resolve(fn()).catch(e=>{this.adapter.notice(e instanceof Error?e.message:'录音操作失败。');});}catch(e){this.adapter.notice(e instanceof Error?e.message:'录音操作失败。');}});
+  b.addEventListener('click',()=>{try{void Promise.resolve(fn()).catch(e=>{this.adapter.notice(e instanceof Error?e.message:t("录音操作失败。"));});}catch(e){this.adapter.notice(e instanceof Error?e.message:t("录音操作失败。"));}});
   return b;
  }
  private valid(){return this.el.isConnected&&this.el.ownerDocument===this.owner&&!this.owner.hidden&&this.adapter.current()===this.page;}
@@ -65,14 +66,14 @@ export class PageAudioPanel {
   if(!this.valid())return;
   this.url=this.win.URL.createObjectURL(blob);
   const controls=this.body.createDiv('pb-audio-play');this.controls=controls;
-  this.player=controls.createEl('audio',{attr:{controls:'',preload:'none','aria-label':'录音播放器'}});
+  this.player=controls.createEl('audio',{attr:{controls:'',preload:'none','aria-label':t("录音播放器")}});
   const player=this.player;player.src=this.url;
   player.addEventListener('play',()=>{if(!this.valid())this.adapter.close();});
   player.addEventListener('timeupdate',()=>{if(!this.valid())this.adapter.close();});
   // Unfinalized WebM can report Infinity even on Chromium; captured length is
   // shown independently. Explicit user actions alone start decoding.
   controls.createSpan({text:elapsed(durationMs)});
-  this.btn(controls,'关闭播放器',()=>this.releasePlayer());
+  this.btn(controls,t("关闭播放器"),()=>this.releasePlayer());
  }
  dispose(){
   this.owner.removeEventListener('visibilitychange',this.onVisibility);
@@ -85,54 +86,54 @@ export class PageAudioPanel {
   if(!this.el.isConnected)return;
   if(this.el.ownerDocument!==this.owner){this.adapter.close();return;}
   this.releasePlayer();this.body.empty();
-  this.body.createEl('p',{cls:'pb-audio-info',text:'录音单独保存到此资料库根目录的 Penbook Audio。不会随 .penbook 或 PDF 导出；资料库的同步设置可能同步此文件。'});
+  this.body.createEl('p',{cls:'pb-audio-info',text:t("录音单独保存到此资料库根目录的 Penbook Audio。不会随 .penbook 或 PDF 导出；资料库的同步设置可能同步此文件。")});
   const section=this.body.createDiv('pb-audio-actions');
   const state=this.recorder?.state;
   if(state==='requesting'){
-   section.createSpan({text:'等待麦克风权限…',attr:{role:'status'}});
-   this.btn(section,'取消',()=>this.session?.detach());
+   section.createSpan({text:t("等待麦克风权限…"),attr:{role:'status'}});
+   this.btn(section,t("取消"),()=>this.session?.detach());
   }else if(state==='recording'){
-   const recordStatus=section.createSpan({cls:'pb-audio-recording',text:'正在录音',attr:{role:'status'}});
+   const recordStatus=section.createSpan({cls:'pb-audio-recording',text:t("正在录音"),attr:{role:'status'}});
    const timer=section.createEl('time',{text:elapsed(this.recorder?.elapsedMs??0)});
    this.timer=this.win.setInterval(()=>{if(!this.valid())this.adapter.close();else timer.setText(elapsed(this.recorder?.elapsedMs??0));},300);
-   recordStatus.setAttribute('aria-label','正在录音，最多十五分钟');
-   this.btn(section,'停止录音',()=>this.session?.stop());
-   this.btn(section,'取消录音',()=>this.session?.detach());
+   recordStatus.setAttribute('aria-label',t("正在录音，最多十五分钟"));
+   this.btn(section,t("停止录音"),()=>this.session?.stop());
+   this.btn(section,t("取消录音"),()=>this.session?.detach());
   }else if(state==='stopping'){
-   section.createSpan({text:'正在收尾…',attr:{role:'status'}});
-   this.btn(section,'取消',()=>this.session?.detach());
+   section.createSpan({text:t("正在收尾…"),attr:{role:'status'}});
+   this.btn(section,t("取消"),()=>this.session?.detach());
   }else if(state==='ready'&&this.recorder?.ready&&this.session){
    const draft=this.recorder.ready,session=this.session;
-   section.createSpan({text:`待保存 · ${elapsed(draft.durationMs)}`});
-   this.btn(section,'预览录音',()=>this.playerFor(draft.blob,draft.durationMs));
-   const save=this.btn(section,this.savedPending?'正在保存…':'保存到本页',async()=>{
+   section.createSpan({text:t("待保存 · {0}",elapsed(draft.durationMs))});
+   this.btn(section,t("预览录音"),()=>this.playerFor(draft.blob,draft.durationMs));
+   const save=this.btn(section,this.savedPending?t("正在保存…"):t("保存到本页"),async()=>{
     if(!this.valid()||this.savedPending)return;
     this.savedPending=true;save.disabled=true;
-    try{const ref=await session.save();if(ref)this.adapter.notice('录音已保存：'+ref.path);}
+    try{const ref=await session.save();if(ref)this.adapter.notice(t("录音已保存：{0}",ref.path));}
     finally{this.savedPending=false;if(this.valid())this.render();}
    });
    save.disabled=this.savedPending||!!this.page.locked;
-   const cancel=this.btn(section,'放弃录音',()=>session.detach());cancel.disabled=this.savedPending;
+   const cancel=this.btn(section,t("放弃录音"),()=>session.detach());cancel.disabled=this.savedPending;
   }else{
-   if(this.recorder?.error)section.createSpan({text:failures[this.recorder.error],attr:{role:'alert'}});
-   if(this.page.locked)section.createSpan({text:'页面已锁定，只能播放已有录音。'});
-   else if(!this.session)section.createSpan({text:'当前 Obsidian 环境不支持录音。'});
-   else this.btn(section,'开始录音',async()=>{if(this.valid())await this.session?.record();}).disabled=pageRecordings(this.page).length>=PAGE_AUDIO_MAX_RECORDINGS;
+   if(this.recorder?.error)section.createSpan({text:t(failures[this.recorder.error]),attr:{role:'alert'}});
+   if(this.page.locked)section.createSpan({text:t("页面已锁定，只能播放已有录音。")});
+   else if(!this.session)section.createSpan({text:t("当前 Obsidian 环境不支持录音。")});
+   else this.btn(section,t("开始录音"),async()=>{if(this.valid())await this.session?.record();}).disabled=pageRecordings(this.page).length>=PAGE_AUDIO_MAX_RECORDINGS;
   }
   const clips=pageRecordings(this.page);if(!clips.length)return;
-  const list=this.body.createEl('ul',{cls:'pb-audio-list','attr':{'aria-label':'本页已有录音'}});
+  const list=this.body.createEl('ul',{cls:'pb-audio-list','attr':{'aria-label':t("本页已有录音")}});
   for(const ref of clips){
    const row=list.createEl('li',{cls:'pb-audio-row'});
    row.createSpan({text:`${new Date(ref.createdAt).toLocaleString()} · ${elapsed(ref.durationMs)}`});
-   this.btn(row,'打开播放器',async()=>{
+   this.btn(row,t("打开播放器"),async()=>{
     if(!this.valid())return;
     this.releasePlayer();const request=++this.playingRequest;
     const blob=this.session?await this.session.loadForPlayback(ref.id):await readForLocalPlayback(ref,(path,bytes)=>this.adapter.read(path,bytes));
     if(request!==this.playingRequest||!this.valid())return;
-    if(!blob){this.adapter.notice('找不到或无法读取录音附件：'+ref.path);return;}
+    if(!blob){this.adapter.notice(t("找不到或无法读取录音附件：{0}",ref.path));return;}
     this.playerFor(blob,ref.durationMs);
    });
-   if(!this.page.locked)this.btn(row,'移除此页关联',()=>{if(this.valid()&&!this.savedPending){this.adapter.removeReference(this.page,ref.id);this.adapter.notice('关联已移除；录音文件仍保留。');this.render();}});
+   if(!this.page.locked)this.btn(row,t("移除此页关联"),()=>{if(this.valid()&&!this.savedPending){this.adapter.removeReference(this.page,ref.id);this.adapter.notice(t("关联已移除；录音文件仍保留。"));this.render();}});
   }
  }
 }

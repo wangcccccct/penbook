@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {clone,type Page} from './model';
 export type ExportMode='all'|'ink'|'background';
 export interface PageChoice {id:string;title:string;locked?:boolean}
@@ -9,14 +10,14 @@ export function listPageChoices(pages:readonly Page[]):PageChoice[]{
 }
 
 export function choosePageIds(expression:string,pages:readonly PageChoice[]):Set<string>{
-  if(expression.trim()==='')throw Error('请输入指定页码，例如 1,3-5。');
-  if(expression.length>100000)throw Error('页码输入过长，请用范围（例如 1-2000）。');
+  if(expression.trim()==='')throw Error(t("请输入指定页码，例如 1,3-5。"));
+  if(expression.length>100000)throw Error(t("页码输入过长，请用范围（例如 1-2000）。"));
   const spans:{start:number;end:number}[]=[];
   for(const part of expression.normalize('NFKC').split(',')){
     const m=part.trim().match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/);
-    if(!m)throw Error('页码格式不正确，请用逗号分隔，例如 1,3-5。');
+    if(!m)throw Error(t("页码格式不正确，请用逗号分隔，例如 1,3-5。"));
     const a=Number(m[1]),b=Number(m[2]??m[1]);
-    if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<1||b<a||b>pages.length)throw Error('页码超出当前笔记本范围。');
+    if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||a<1||b<a||b>pages.length)throw Error(t("页码超出当前笔记本范围。"));
     spans.push({start:a,end:b});
   }
   const picked=new Set<string>();
@@ -29,9 +30,9 @@ export function choosePageIds(expression:string,pages:readonly PageChoice[]):Set
 }
 
 export function selectedPages<T extends {id:string}>(pages:readonly T[],ids:ReadonlySet<string>):T[]{
-  if(!ids.size)throw Error('请至少选择一页。');
+  if(!ids.size)throw Error(t("请至少选择一页。"));
   const result=pages.filter(p=>ids.has(p.id));
-  if(result.length!==ids.size||new Set(result.map(p=>p.id)).size!==ids.size)throw Error('所选页面已变更，请重新选择。');
+  if(result.length!==ids.size||new Set(result.map(p=>p.id)).size!==ids.size)throw Error(t("所选页面已变更，请重新选择。"));
   return result; // Existing notebook order, not selection order.
 }
 

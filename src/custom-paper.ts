@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {PDFDocument,PDFName} from 'pdf-lib';
 import {encode,newBook,newPage,uid,type Notebook} from './model';
 
@@ -20,9 +21,9 @@ export function isCustomPaperPath(path:string):boolean{
  return slash!==-1&&path.slice(0,slash)===CUSTOM_PAPER_FOLDER&&!!paperCandidate(path.slice(slash+1));
 }
 export function renamedPaperFileName(id:string,type:PaperAsset,title:string){
- if(!UUID.test(id)||(type!=='pdf'&&type!=='image'))throw Error('不是受管理的图库纸张。');
+ if(!UUID.test(id)||(type!=='pdf'&&type!=='image'))throw Error(t("不是受管理的图库纸张。"));
  const slug=title.replace(/[\\/:*?"<>|]/g,'-').replace(/\s+/g,' ').trim();
- if(!slug||slug.length>70||slug==='.'||slug==='..')throw Error('请输入 1–70 个字符的有效模板名称。');
+ if(!slug||slug.length>70||slug==='.'||slug==='..')throw Error(t("请输入 1–70 个字符的有效模板名称。"));
  return `${id}--${type==='pdf'?'p':'i'}--${slug}.penbook`;
 }
 export function paperFileName(book:OwnedPaper){return renamedPaperFileName(book.customPaper.id,book.customPaper.type,book.title);}
@@ -37,7 +38,7 @@ export function ownedPaper(value:Notebook,id:string,type:PaperAsset):value is Ow
  return !!r&&r.type===type&&(type==='pdf'?bg.page===0:bg.page===undefined)&&r.data.length<=Math.ceil(CUSTOM_PAPER_BYTES*4/3)+4;
 }
 function safeSize(width:number,height:number){
- if(!Number.isFinite(width)||!Number.isFinite(height)||width<10||height<10||width>10000||height>10000)throw Error('尺寸不在支持范围内。');
+ if(!Number.isFinite(width)||!Number.isFinite(height)||width<10||height<10||width>10000||height>10000)throw Error(t("尺寸不在支持范围内。"));
 }
 const n32=(a:Uint8Array,i:number)=>new DataView(a.buffer,a.byteOffset,a.byteLength).getUint32(i);
 function png(bytes:Uint8Array){
@@ -62,34 +63,34 @@ function pdfHeader(bytes:Uint8Array){return bytes.length>=5&&bytes[0]===37&&byte
 const remove=['Annots','AA','Metadata','PieceInfo','AF','PresSteps','StructParents'];
 /** Imports only the user-chosen page-one background. No rasterization, private notebook copy, or raw multi-page file. */
 export async function makeCustomPaper(file:Pick<File,'size'|'arrayBuffer'>,name:string,validateImage:(blob:Blob)=>Promise<{width:number;height:number}>,signal?:AbortSignal):Promise<OwnedPaper>{
- if(file.size<=0||file.size>CUSTOM_PAPER_BYTES)throw Error('文件必须小于或等于 8 MiB。');
- const title=name.trim();if(!title||title.length>70)throw Error('请输入 1–70 个字符的名称。');
+ if(file.size<=0||file.size>CUSTOM_PAPER_BYTES)throw Error(t("文件必须小于或等于 8 MiB。"));
+ const title=name.trim();if(!title||title.length>70)throw Error(t("请输入 1–70 个字符的名称。"));
  signal?.throwIfAborted();
  const data=new Uint8Array(await file.arrayBuffer());
- if(data.byteLength!==file.size||data.byteLength>CUSTOM_PAPER_BYTES)throw Error('文件大小已变更。');
+ if(data.byteLength!==file.size||data.byteLength>CUSTOM_PAPER_BYTES)throw Error(t("文件大小已变更。"));
  signal?.throwIfAborted();
  const book=newBook(title,'blank'),p=newPage('blank'),resource=uid();
  let type:PaperAsset,bytes:Uint8Array,mime:string,width:number,height:number;
  if(pdfHeader(data)){
   const source=await PDFDocument.load(data,{updateMetadata:false});
-  if(source.isEncrypted||source.getPageCount()<1||source.getPageCount()>500)throw Error('仅支持 1–500 页、未加密且不超过 8 MiB 的 PDF。');
+  if(source.isEncrypted||source.getPageCount()<1||source.getPageCount()>500)throw Error(t("仅支持 1–500 页、未加密且不超过 8 MiB 的 PDF。"));
   const page=source.getPage(0),rotation=((page.getRotation().angle%360)+360)%360,{width:w,height:h}=page.getCropBox();
-  if(rotation%90)throw Error('不支持该 PDF 的旋转角度。');
+  if(rotation%90)throw Error(t("不支持该 PDF 的旋转角度。"));
   [width,height]=rotation%180?[h,w]:[w,h];safeSize(width,height);
   for(const k of remove)page.node.delete(PDFName.of(k));
   const out=await PDFDocument.create({updateMetadata:false});const [copied]=await out.copyPages(source,[0]);out.addPage(copied);
   bytes=await out.save({useObjectStreams:true,addDefaultPage:false,updateFieldAppearances:false});
   mime='application/pdf';type='pdf';
  }else{
-  const image=png(data)??jpeg(data);if(!image)throw Error('仅支持 PNG、JPEG 或 PDF。');
+  const image=png(data)??jpeg(data);if(!image)throw Error(t("仅支持 PNG、JPEG 或 PDF。"));
   safeSize(image.width,image.height);
-  if(image.width*image.height>12_000_000)throw Error('图片上限为 1200 万像素。');
+  if(image.width*image.height>12_000_000)throw Error(t("图片上限为 1200 万像素。"));
   const part=await validateImage(new Blob([data],{type:image.mime}));width=part.width;height=part.height;safeSize(width,height);
-  if(width*height>12_000_000)throw Error('图片上限为 1200 万像素。');
+  if(width*height>12_000_000)throw Error(t("图片上限为 1200 万像素。"));
   mime=image.mime;type='image';bytes=data;
  }
  signal?.throwIfAborted();
- if(bytes.byteLength>CUSTOM_PAPER_BYTES)throw Error('第一页的独立纸张资源超过 8 MiB。');
+ if(bytes.byteLength>CUSTOM_PAPER_BYTES)throw Error(t("第一页的独立纸张资源超过 8 MiB。"));
  [p.width,p.height]=[width,height];
  p.background=type==='pdf'?{resource,page:0}:{resource};
  book.pages=[p];book.resources[resource]={name:type==='pdf'?'纸张.pdf':mime==='image/png'?'纸张.png':'纸张.jpg',type,mime,data:encode(bytes)};

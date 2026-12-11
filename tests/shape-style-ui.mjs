@@ -15,6 +15,7 @@ const stub={name:'obsidian-test',setup:b=>{
   b.onLoad({filter:/.*/,namespace:'obsidian-test-worker'},()=>({loader:'js',contents:'export default "";'}));
   b.onResolve({filter:/^obsidian$/},()=>({path:'test',namespace:'obsidian-test'}));
   b.onLoad({filter:/.*/,namespace:'obsidian-test'},()=>({loader:'js',contents:`
+    export const getLanguage=()=>globalThis.__penbookTestLocale??'zh-CN';
     export class FileView {constructor(leaf){this.app=leaf.app;this.contentEl=leaf.contentEl;}}
     export class Scope {register(){}}
     export class Notice {constructor(s){throw Error(s)}}
@@ -359,7 +360,22 @@ const source=`
    v.selection.add(tracked.id);v.updateSelectionBar();await tick();chosen=shapeMenu();
    check(!byLabel(chosen,'图形类型'),'multi-selection cannot convert type');byLabel(chosen,'关闭').click();
    v.render=()=>{};await v.undo();check(v.page.items.some(o=>o.id===identity&&o.shape==='rounded'),'undo old geometry and id');v.render=realRender;
-   v.releaseSurfaces();await v.pdfs.clear();
+   window.__penbookTestLocale='en';window.__penbookTestEn=true;
+   v.render();await tick();v.setTool('lasso');
+   const englishShape=v.page.items.find(o=>o.id===identity);
+   v.selection=new Set([englishShape.id]);v.updateSelectionBar();await tick();
+   const changeMenu=byLabel(v.contextEl,'Lasso type: Freehand lasso');
+   check(changeMenu?.title==='Lasso type'&&pathOf(changeMenu)===ICONS.lasso,'English locale uses same lasso glyph and shows current mode in aria only');
+   changeMenu.click();await tick();button(panel(),'Rectangle selection').click();await tick();
+   check(byLabel(v.contextEl,'Lasso type: Rectangle selection')&&v.plugin.settings.lassoMode==='rectangle','localized mode selection does not translate its persisted ID');
+   const notebook=v.toolbarRight.querySelector('[data-pb-notebook-options]');
+   check(notebook?.getAttribute('aria-label')==='Notebook and page options','localized notebook options retain stable focus selector');
+   const pen=v.penButtons.get('pen');
+   check(pen?.title==='Fountain pen (P)'&&pathOf(pen)===ICONS.pen,'English tooltip uses same canonical shortcut and icon');
+   const opts=byLabel(v.selectionBar,'More object actions');opts.click();await tick();
+   check(panel().textContent.includes('Selected objects')&&button(panel(),'Deselect'),'English object menu and translated parameterized counts');
+   check(englishShape.text==='原标签'&&englishShape.id===identity&&englishShape.shape==='rounded','English editor never localizes model IDs or user writing');
+   byLabel(panel(),'Close')?.click();v.releaseSurfaces();await v.pdfs.clear();
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
 `;

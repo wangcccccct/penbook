@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {remapConnector} from './connectors';
 import {sameResource} from './storage-v2/hooks';
 import { Notebook, Page, clone, uid } from './model';
@@ -6,7 +7,7 @@ export function copyPages(pages:Page[],source:Notebook,target:Notebook,pageUrl?:
   const ids=new Map(pages.map(p=>[p.id,uid()])),resources=new Map<string,string>(),groups=new Map<string,string>();
   const resource=(key:string)=>{
     if(resources.has(key))return resources.get(key)!;
-    const value=source.resources[key];if(!value)throw new Error('页面资源缺失');
+    const value=source.resources[key];if(!value)throw new Error(t("页面资源缺失"));
     const existing=Object.entries(target.resources).find(([,r])=>sameResource(r,value));
     const id=existing?.[0]??uid();target.resources[id]=value;resources.set(key,id);return id;
   };

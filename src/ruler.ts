@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import type { Point } from './model';
 
 export const RULER_DEPTH=28; // page units, shared by the guide and pen geometry
@@ -58,15 +59,15 @@ export function setRulerAngle(ruler:Ruler,degrees:number,width:number,height:num
 /** View-local guide controls. The ruler is never part of an ink/export layer. */
 export function mountRuler(sheet:HTMLElement,ruler:Ruler,width:number,height:number,updated:(ruler:Ruler)=>void,blocked:()=>boolean):()=>void{
   sheet.querySelector('.pb-ruler')?.remove();
-  const overlay=sheet.createDiv({cls:'pb-ruler',attr:{'aria-label':'标尺'}});
+  const overlay=sheet.createDiv({cls:'pb-ruler',attr:{'aria-label':t("标尺")}});
   const edge=overlay.createDiv({cls:'pb-ruler-edge'});
-  const body=edge.createEl('button',{cls:'pb-ruler-body',attr:{type:'button','aria-label':'移动整把标尺，可用方向键','title':'拖动中间，或用方向键移动整把标尺'}});
+  const body=edge.createEl('button',{cls:'pb-ruler-body',attr:{type:'button','aria-label':t("移动整把标尺，可用方向键"),'title':t("拖动中间，或用方向键移动整把标尺")}});
   const label=body.createSpan({cls:'pb-ruler-length',attr:{'aria-hidden':'true'}});
-  const handles={a:handle('a','标尺起点'),b:handle('b','标尺终点')};
+  const handles={a:handle('a',t("标尺起点")),b:handle('b',t("标尺终点"))};
   function draw(){
     const g=rulerGeometry(ruler);if(!g)return;
     edge.setCssProps({'--pb-ruler-left':g.a[0]/width*100+'%','--pb-ruler-top':g.a[1]/height*100+'%','--pb-ruler-length':g.length/width*100+'%','--pb-ruler-aspect':String(g.length/RULER_DEPTH),'--pb-ruler-angle':g.degrees+'deg','--pb-ruler-tick':10/g.length*100+'%'});
-    label.setText(g.length.toFixed(1)+' 页单位');
+    label.setText(t("{0} 页单位",g.length.toFixed(1)));
     for(const key of ['a','b'] as const)handles[key].setCssProps({'--pb-ruler-left':ruler[key][0]/width*100+'%','--pb-ruler-top':ruler[key][1]/height*100+'%'});
     updated(ruler);
   }
@@ -92,7 +93,7 @@ export function mountRuler(sheet:HTMLElement,ruler:Ruler,width:number,height:num
     });
   }
   function handle(key:'a'|'b',name:string){
-    const control=overlay.createEl('button',{cls:'pb-ruler-handle',attr:{type:'button','aria-label':name+'，可用方向键移动',title:name+'，可拖动或用方向键移动'}});
+    const control=overlay.createEl('button',{cls:'pb-ruler-handle',attr:{type:'button','aria-label':t("{0}，可用方向键移动",name),title:t("{0}，可拖动或用方向键移动",name)}});
     place(control,(from,dx,dy)=>moveRulerHandle(ruler,key,[from[key][0]+dx,from[key][1]+dy,.5],width,height));
     return control;
   }

@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import { popover, colorControl } from './dialogs';
 import { panelHeader, segments, panelIcon } from './panels';
 import { UI_ICONS, pathIcon, icon } from './icons';
@@ -6,15 +7,15 @@ interface PaletteOptions {title?:string;value:string;presets:string[];history:st
 export function inkPalette(anchor:HTMLElement,options:PaletteOptions){
   popover(anchor,(panel,close)=>{panel.addClass('pb-palette-panel');let tab:'preset'|'custom'|'history'='preset',editing=false,current=options.value;
     const choose=(color:string)=>{current=color;options.value=color;options.history.splice(0,options.history.length,...[color,...options.history.filter(c=>c!==color)].slice(0,24));options.choose(color);options.save();draw();};
-    const draw=()=>{panel.empty();const header=panelHeader(panel,options.title??'笔颜色',close);const edit=header.createEl('button',{text:editing?'完成':'编辑',cls:'pb-text-button'});edit.onclick=()=>{editing=!editing;draw();};
-      segments(panel,[['preset','预设'],['custom','自定义'],['history','历史']],tab,t=>{tab=t;draw();});
+    const draw=()=>{panel.empty();const header=panelHeader(panel,options.title??t("笔颜色"),close);const edit=header.createEl('button',{text:editing?t("完成"):t("编辑"),cls:'pb-text-button'});edit.onclick=()=>{editing=!editing;draw();};
+      segments(panel,[['preset',t("预设")],['custom',t("自定义")],['history',t("历史")]],tab,t=>{tab=t;draw();});
       if(tab==='custom'){
         const grid=panel.createDiv('pb-color-matrix');for(let y=0;y<10;y++)for(let x=0;x<12;x++){const color=x===0?`hsl(0 0% ${y*100/9}%)`:`hsl(${(x-1)*360/11} ${Math.max(18,100-y*8)}% ${10+y*8.7}%)`;const b=grid.createEl('button',{attr:{title:color,'aria-label':color}});b.style.background=color;b.onclick=()=>{const ctx=createEl('canvas').getContext('2d')!;ctx.fillStyle=color;current=String(ctx.fillStyle);choose(current);};}
-        colorControl(panel,current,c=>current=c);const actions=panel.createDiv('pb-palette-actions');panelIcon(actions,'plus','添加到预设',()=>{if(!options.presets.includes(current))options.presets.push(current);options.save();tab='preset';draw();});const use=actions.createEl('button',{cls:'mod-cta',text:'使用此颜色'});use.onclick=()=>choose(current);
+        colorControl(panel,current,c=>current=c);const actions=panel.createDiv('pb-palette-actions');panelIcon(actions,'plus',t("添加到预设"),()=>{if(!options.presets.includes(current))options.presets.push(current);options.save();tab='preset';draw();});const use=actions.createEl('button',{cls:'mod-cta',text:t("使用此颜色")});use.onclick=()=>choose(current);
       }else{const grid=panel.createDiv('pb-palette-grid'),colors=tab==='history'?options.history:options.presets;
-        for(const color of colors){const b=grid.createEl('button',{cls:'pb-palette-swatch',attr:{title:editing?`移除预设 ${color}`:color,'aria-label':editing?`移除预设 ${color}`:color}});b.style.background=color;b.toggleClass('is-active',color.toLowerCase()===options.value.toLowerCase());if(editing)icon(b,'minus',18);else if(color.toLowerCase()===options.value.toLowerCase())pathIcon(b,UI_ICONS.check,18);b.onclick=()=>{if(editing&&tab==='preset'){options.presets.splice(options.presets.indexOf(color),1);options.save();draw();}else choose(color);};}
-        if(!colors.length)grid.createEl('p',{text:'还没有颜色历史'});if(tab==='preset')panelIcon(grid,'plus','添加颜色',()=>{tab='custom';draw();});}
-      if(options.eyedropper){const b=panel.createEl('button',{cls:'pb-panel-icon pb-eyedropper',attr:{title:'从页面吸取颜色','aria-label':'从页面吸取颜色'}});pathIcon(b,UI_ICONS.eyedropper);b.onclick=()=>{close();options.eyedropper?.();};}
+        for(const color of colors){const b=grid.createEl('button',{cls:'pb-palette-swatch',attr:{title:editing?t("移除预设 {0}",color):color,'aria-label':editing?t("移除预设 {0}",color):color}});b.style.background=color;b.toggleClass('is-active',color.toLowerCase()===options.value.toLowerCase());if(editing)icon(b,'minus',18);else if(color.toLowerCase()===options.value.toLowerCase())pathIcon(b,UI_ICONS.check,18);b.onclick=()=>{if(editing&&tab==='preset'){options.presets.splice(options.presets.indexOf(color),1);options.save();draw();}else choose(color);};}
+        if(!colors.length)grid.createEl('p',{text:t("还没有颜色历史")});if(tab==='preset')panelIcon(grid,'plus',t("添加颜色"),()=>{tab='custom';draw();});}
+      if(options.eyedropper){const b=panel.createEl('button',{cls:'pb-panel-icon pb-eyedropper',attr:{title:t("从页面吸取颜色"),'aria-label':t("从页面吸取颜色")}});pathIcon(b,UI_ICONS.eyedropper);b.onclick=()=>{close();options.eyedropper?.();};}
       options.extra?.(panel,close);
     };draw();
   });

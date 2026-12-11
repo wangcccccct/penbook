@@ -28,7 +28,7 @@ const stub={name:'obsidian-test',setup:b=>{
     export class Modal {constructor(app){this.app=app;this.contentEl=document.createElement('div');this.titleEl=document.createElement('h2');}open(){document.body.append(this.titleEl,this.contentEl);this.onOpen();}close(){this.onClose();this.contentEl.remove();this.titleEl.remove();}}
     export class PluginSettingTab{} export class SecretComponent{} export class Setting{}
     export class FuzzySuggestModal{} export class Menu{} export class TFile{constructor(path,basename,mtime){this.path=path;this.basename=basename;this.extension='penbook';this.stat={mtime,size:10};}} export class FileSystemAdapter{}
-    export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
+    export const getLanguage=()=>window.testLanguage??"zh-CN";export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
   `}));
 }};
 const source=` import {Library} from './src/library';import {PenbookView} from './src/view'; import PenbookPlugin from './src/main';import {newBook} from './src/model';
@@ -170,6 +170,16 @@ const source=` import {Library} from './src/library';import {PenbookView} from '
    scope('file');query(paperFile);
    check(cards().length===1&&cards()[0].textContent.includes(sameFile.path)&&!pathsRead.includes(gallery.path),'exact owner path only; aliased name outside gallery remains visible');
    lib.close();
+   window.testLanguage='en';
+   lib=open();
+   const input=field('Search notebooks'),filter=field('Search scope');
+   check(input&&filter&&lib.titleEl.textContent==='Penbook · Notebooks','real English library title, search and scope');
+   filter.value='name';filter.dispatchEvent(new Event('change'));
+   const englishTitle='范围后代';input.value=englishTitle;input.dispatchEvent(new InputEvent('input'));
+   await wait(()=>[...cards()].some(c=>c.textContent.includes(englishTitle)),'English search keeps user title unmodified');
+   check(last.pages[0].title==='cap-only synthetic'&&child.path==='课本/单元/练习/B.penbook','library language change does not rewrite paths or saved data');
+   lib.close();
+
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
 `;

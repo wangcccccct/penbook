@@ -16,6 +16,7 @@ import { clone,contains,item } from './src/model';
 import { axisResizable, resizeHandleAt, resizeFactors, resizeFromFrame } from './src/shape-resize';
 import { connectorHit, connectorItemPath, validConnector, watchConnectorGeometry } from './src/connectors';
 export { item,lassoFiltersOf,lassoModeOf };
+const t=(key,...args)=>args.reduce((text,value,index)=>text.split('{'+index+'}').join(value??''),key);
 const FileView=class{},Notice=class{};
 const rememberAnchor=()=>{},panelHeader=()=>{},section=panel=>panel;
 const ICONS={lasso:'lasso'},SELECTION_ICONS={box:'rect',polygon:'poly',filter:'filter',snap:'magnet'},pathIcon=()=>{},dropdownIcon=()=>{};

@@ -1,5 +1,6 @@
+import {t} from './i18n';
 // Fixed categories only; never collect paths, object IDs, text, coordinates or raw exceptions.
-export const issueLabels={erase:'擦除区域几何运算失败，原笔迹已保留',clip:'未能生成擦除裁剪区域',split:'未能拆分剩余笔迹，已保留原件',worker:'擦除后台任务失败'} as const;
+export const issueLabels={get erase(){return t("擦除区域几何运算失败，原笔迹已保留");},get clip(){return t("未能生成擦除裁剪区域");},get split(){return t("未能拆分剩余笔迹，已保留原件");},get worker(){return t("擦除后台任务失败");}} as const;
 export type Issue=keyof typeof issueLabels;
 export type Counts=Partial<Record<Issue,number>>;
 export class IssueCounts{

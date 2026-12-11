@@ -25,7 +25,7 @@ frame.sort((a,b)=>a-b);console.log(JSON.stringify({result:'pass',syntheticPacket
 // Replay the registered view's actual pointer handlers (UI chrome only stubbed).
 const {readFile}=await import('node:fs/promises');
 const viewSrc=(await readFile('src/view.ts','utf8')).replace(/^import .*;\n/gm,'');
-const {outputFiles:[bundle]}=await build({stdin:{contents:"import {projectPoint,appendRelease,appendInkPacket} from './src/pen-input'; const FileView=class{},TextFileView=class{};"+viewSrc,loader:'ts',resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node'});
+const {outputFiles:[bundle]}=await build({stdin:{contents:"import {projectPoint,appendRelease,appendInkPacket} from './src/pen-input'; const t=(key,...args)=>args.reduce((text,value,index)=>text.split('{'+index+'}').join(value??''),key); const FileView=class{},TextFileView=class{};"+viewSrc,loader:'ts',resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node'});
 const {PenbookView}=await import('data:text/javascript;base64,'+Buffer.from(bundle.text).toString('base64'));
 const v=Object.create(PenbookView.prototype);let boundsReads=0,queued,finished=false;
 const surface={sheet:{getBoundingClientRect(){boundsReads++;return rect;}},page:{width:w,height:h}};

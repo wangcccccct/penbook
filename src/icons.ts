@@ -181,6 +181,7 @@ export function pathIcon(el:HTMLElement,pathData:string,size=20,grid:24|256=256)
 export function registerIcons(){for(const[name,path]of Object.entries(ICONS))addIcon(`pb-${name}`,`<g transform="scale(0.390625)"><path fill="currentColor" stroke="none" d="${path}"/></g>`);}
 export function icon(el:HTMLElement,name:IconName,size=20){return pathIcon(el,ICONS[name],size);}
 export function dropdownIcon(el:HTMLElement){return pathIcon(el,down,18);}
+/** Pass the canonical action title, never the localized tooltip or accessible name. */
 export function actionIcon(title:string):IconName{
   if(title==='移动或复制选区到其他页')return 'move';
   const exact:Record<string,IconName>={'钢笔':'pen','橡皮擦':'eraser','套索选择':'lasso','形状':'shape','文本框':'text','便签':'sticky','链接':'link','表格':'table','平移':'hand','显示或隐藏页面列表':'sidebar','沉浸模式':'fullscreen','笔记本与页面选项':'more','上一页':'previous','下一页':'next','缩小':'minus','放大':'plus','适合宽度':'fit','移到顶层':'front','移到底层':'back','取消组合':'ungroup'};

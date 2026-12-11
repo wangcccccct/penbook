@@ -1,3 +1,4 @@
+import {t} from './i18n';
 export type AndroidInkDevice='desktop'|'android'|'ios'|'other';
 export type AndroidInkPrefs={enabled:boolean;url:string;keyRef:string};
 export const ANDROID_INK_OFF:AndroidInkPrefs={enabled:false,url:'',keyRef:''};
@@ -20,7 +21,7 @@ const failures:Record<Failure,string>={
  cancel:'识别已取消。',timeout:'Android 本地识别超时。',unavailable:'无法访问 Android 伴侣，请确认它在运行且已允许 Obsidian。',
  auth:'无法验证 Android 伴侣响应，请检查配对密钥。',unsupported:'Android 伴侣不支持该识别类型或模型。',response:'Android 伴侣返回了无法验证的结果。'
 };
-export class AndroidInkError extends Error{constructor(readonly code:Failure){super(failures[code]);this.name='AndroidInkError';}}
+export class AndroidInkError extends Error{constructor(readonly code:Failure){super(t(failures[code]));this.name='AndroidInkError';}}
 const PROTOCOL='penbook-ink-v1';
 const REQUEST_AAD=PROTOCOL+':request';
 const RESPONSE_AAD=PROTOCOL+':response:';

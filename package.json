@@ -1,6 +1,6 @@
 {
   "name": "obsidian-penbook",
-  "version": "0.3.34",
+  "version": "0.3.35",
   "license": "MIT",
   "description": "A Goodnotes-inspired handwriting experience for Obsidian, independently implemented from scratch.",
   "author": "Penbook contributors",
@@ -54,7 +54,8 @@
     "test:custom-paper": "node tests/custom-paper.mjs && node tests/custom-paper-browser.mjs",
     "test:adjacent-transfer": "node tests/adjacent-transfer.mjs && node tests/adjacent-transfer-browser.mjs",
     "test:penbook-scribble": "node tests/penbook-text-gestures.mjs && node tests/penbook-scribble-browser.mjs",
-    "test:empty-tab": "node tests/empty-tab-browser.mjs"
+    "test:empty-tab": "node tests/empty-tab-browser.mjs",
+    "test:i18n": "node tests/i18n.mjs"
   },
   "dependencies": {
     "@phosphor-icons/core": "^2.1.1",

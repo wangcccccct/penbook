@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {LIVE_POINT_LIMIT,LIVE_STROKE_LIMIT,type LiveInkPoint,type LiveInkStroke} from './live-ink';
 import {collectLivePoints} from './scribble-capture';
 
@@ -23,43 +24,43 @@ export class ScribblePanel{
  constructor(doc:Document,private readonly opts:Options){
   this.win=doc.defaultView!;
   const sig=this.lifecycle.signal;
-  this.root=doc.body.createDiv({cls:'pb-popover pb-scribble-panel',attr:{role:'dialog','aria-label':'笔尖附近的随手写'}});
-  this.root.createEl('strong',{text:'随手写'});
-  this.root.createEl('p',{text:'点击识别，仅把在这里新写的笔迹送到'+opts.label+'。旧文字、页面和图片不会发送。'});
-  this.canvas=this.root.createEl('canvas',{cls:'pb-scribble-pad',attr:{'aria-label':'在这里手写',tabindex:'0'}});
-  this.preview=this.root.createEl('textarea',{attr:{rows:'2','aria-label':'识别结果预览',placeholder:'识别结果可在这里修改',maxlength:'4000'}});
+  this.root=doc.body.createDiv({cls:'pb-popover pb-scribble-panel',attr:{role:'dialog','aria-label':t("笔尖附近的随手写")}});
+  this.root.createEl('strong',{text:t("随手写")});
+  this.root.createEl('p',{text:t("点击识别，仅把在这里新写的笔迹送到{0}。旧文字、页面和图片不会发送。",opts.label)});
+  this.canvas=this.root.createEl('canvas',{cls:'pb-scribble-pad',attr:{'aria-label':t("在这里手写"),tabindex:'0'}});
+  this.preview=this.root.createEl('textarea',{attr:{rows:'2','aria-label':t("识别结果预览"),placeholder:t("识别结果可在这里修改"),maxlength:'4000'}});
   this.preview.hidden=true;
   this.status=this.root.createDiv({attr:{role:'status','aria-live':'polite'}});
   const actions=this.root.createDiv('pb-scribble-actions');
   const button=(text:string,fn:()=>void)=>{const b=actions.createEl('button',{text,attr:{type:'button'}});b.addEventListener('click',fn,{signal:sig});return b;};
-  this.ask=button('识别',()=>void this.recognize());
-  this.accept=button('使用这段文字',()=>{const v=this.preview.value;if(v.trim()&&v.length<=4000&&opts.target.valid()&&opts.target.apply(v)){this.close();}else this.status.setText('文字的原位置已改变；没有写入。');});
+  this.ask=button(t("识别"),()=>void this.recognize());
+  this.accept=button(t("使用这段文字"),()=>{const v=this.preview.value;if(v.trim()&&v.length<=4000&&opts.target.valid()&&opts.target.apply(v)){this.close();}else this.status.setText(t("文字的原位置已改变；没有写入。"));});
   this.accept.hidden=true;
-  this.clear=button('清空笔迹',()=>{this.strokes=[];this.drawing=undefined;this.preview.hidden=this.accept.hidden=true;this.status.setText('');this.paint();});
+  this.clear=button(t("清空笔迹"),()=>{this.strokes=[];this.drawing=undefined;this.preview.hidden=this.accept.hidden=true;this.status.setText('');this.paint();});
   if(opts.review){
    const action=opts.review;
-   const b=button(action.label,()=>{if(!opts.target.valid()){this.status.setText('文字的原位置已改变；没有修改。');return;}this.close();action.go();});
+   const b=button(action.label,()=>{if(!opts.target.valid()){this.status.setText(t("文字的原位置已改变；没有修改。"));return;}this.close();action.go();});
    b.addClass('mod-cta');
   }
-  const close=button('关闭',()=>this.close());
+  const close=button(t("关闭"),()=>this.close());
   this.root.addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Escape'&&!e.isComposing){e.preventDefault();this.close();}},{signal:sig});
   this.canvas.addEventListener('pointerdown',e=>{
    if(this.controller||this.drawing||e.button!==0||!['pen','mouse','touch'].includes(e.pointerType)||this.strokes.length>=LIVE_STROKE_LIMIT)return;
-   if(this.strokes.reduce((n,s)=>n+s.length,0)>=LIVE_POINT_LIMIT){this.status.setText('笔迹太多，请分段识别。');return;}
+   if(this.strokes.reduce((n,s)=>n+s.length,0)>=LIVE_POINT_LIMIT){this.status.setText(t("笔迹太多，请分段识别。"));return;}
    e.preventDefault();e.stopPropagation();
    this.drawing={id:e.pointerId,points:[this.point(e)]};
    try{this.canvas.setPointerCapture(e.pointerId);}catch{/* Mobile may capture implicitly. */}
    this.paint();
   },{signal:sig});
   this.canvas.addEventListener('pointermove',e=>{if(this.drawing?.id===e.pointerId){
-   if(!collectLivePoints(e,this.drawing.points,p=>this.point(p)))this.status.setText('单笔达到长度限制，请分段识别。');
+   if(!collectLivePoints(e,this.drawing.points,p=>this.point(p)))this.status.setText(t("单笔达到长度限制，请分段识别。"));
    this.paint();
   }},{signal:sig});
   this.canvas.addEventListener('pointerup',e=>{
    if(this.drawing?.id!==e.pointerId)return;
    collectLivePoints(e,this.drawing.points,p=>this.point(p));
    const room=LIVE_POINT_LIMIT-this.strokes.reduce((n,s)=>n+s.length,0);
-   if(this.drawing.points.length<=room)this.strokes.push(this.drawing.points);else this.status.setText('笔迹太多，请先识别已有部分。');
+   if(this.drawing.points.length<=room)this.strokes.push(this.drawing.points);else this.status.setText(t("笔迹太多，请先识别已有部分。"));
    this.drawing=undefined;this.preview.hidden=this.accept.hidden=true;this.paint();
   },{signal:sig});
   for(const name of ['pointercancel','lostpointercapture'] as const)this.canvas.addEventListener(name,e=>{if(this.drawing?.id===e.pointerId){this.drawing=undefined;this.paint();}},{signal:sig});
@@ -104,14 +105,14 @@ export class ScribblePanel{
  }
  private async recognize(){
   if(this.controller||!this.strokes.length||!this.opts.target.valid())return;
-  const req=new AbortController();this.controller=req;this.preview.hidden=this.accept.hidden=true;this.status.setText('正在识别新笔迹…');this.paint();
+  const req=new AbortController();this.controller=req;this.preview.hidden=this.accept.hidden=true;this.status.setText(t("正在识别新笔迹…"));this.paint();
   try{
    const value=await this.opts.run(this.strokes,req.signal);
    if(this.closed||req.signal.aborted)return;
-   if(!this.opts.target.valid()){this.status.setText('文字的原位置已改变；没有写入。');return;}
-   if(!value.trim()||value.length>4000){this.status.setText('未得到可用文字；笔迹仍保留。');return;}
-   this.preview.value=value;this.preview.hidden=this.accept.hidden=false;this.status.setText('检查预览后再使用。');this.place();this.preview.focus({preventScroll:true});
-  }catch(error){if(!this.closed&&!req.signal.aborted)this.status.setText((error instanceof Error?error.message:'识别未完成。')+' 原笔迹仍保留，可以重试。');}
+   if(!this.opts.target.valid()){this.status.setText(t("文字的原位置已改变；没有写入。"));return;}
+   if(!value.trim()||value.length>4000){this.status.setText(t("未得到可用文字；笔迹仍保留。"));return;}
+   this.preview.value=value;this.preview.hidden=this.accept.hidden=false;this.status.setText(t("检查预览后再使用。"));this.place();this.preview.focus({preventScroll:true});
+  }catch(error){if(!this.closed&&!req.signal.aborted)this.status.setText(t("{0} 原笔迹仍保留，可以重试。",error instanceof Error?error.message:t("识别未完成。")));}
   finally{if(this.controller===req)this.controller=undefined;this.paint();}
  }
  close(){

@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {newBook,newPage,type Notebook,type Page} from './model';
 
 /** Whole dates, independent of machine time zone. No browser Temporal requirement. */
@@ -20,13 +21,13 @@ const weekOf=(day:number,w:PlannerWeekStart)=>day-modulo(weekDay(day)-w,7);
 function parseMonth(v:string):Month{
  const a=/^(\d{4})-(0[1-9]|1[0-2])$/.exec(v.trim());
  const y=Number(a?.[1]),m=Number(a?.[2]);
- if(!a||y<MIN||y>MAX)throw Error(`请用 YYYY-MM 输入月份，年份限 ${MIN}–${MAX}。`);
+ if(!a||y<MIN||y>MAX)throw Error(t("请用 YYYY-MM 输入月份，年份限 {0}–{1}。",MIN,MAX));
  return {y,m,index:y*12+m-1,first:civil(y,m,1),end:civil(y,m,days[m]+(m===2&&isPlannerLeapYear(y)?1:0))};
 }
 function listMonths(opts:PlannerOptions){
  const first=parseMonth(opts.startMonth),last=parseMonth(opts.endMonth);
- if(first.index>last.index)throw Error('起始月份不能晚于结束月份。');
- if(last.index-first.index+1>PLANNER_PAGE_LIMIT)throw Error(`计划本最多 ${PLANNER_PAGE_LIMIT} 页，请缩短月份范围。`);
+ if(first.index>last.index)throw Error(t("起始月份不能晚于结束月份。"));
+ if(last.index-first.index+1>PLANNER_PAGE_LIMIT)throw Error(t("计划本最多 {0} 页，请缩短月份范围。",PLANNER_PAGE_LIMIT));
  const result:Month[]=[];
  for(let i=first.index;i<=last.index;i++){
   const y=Math.floor(i/12),m=i%12+1;
@@ -35,13 +36,13 @@ function listMonths(opts:PlannerOptions){
  return result;
 }
 export function plannerOutline(opts:PlannerOptions){
- if(opts.weekStart!==0&&opts.weekStart!==1)throw Error('请选择星期日或星期一作为一周的开始。');
- if(opts.locale!=='zh-CN'&&opts.locale!=='zh-TW'&&opts.locale!=='en-US')throw Error('不支持该日期语言。');
+ if(opts.weekStart!==0&&opts.weekStart!==1)throw Error(t("请选择星期日或星期一作为一周的开始。"));
+ if(opts.locale!=='zh-CN'&&opts.locale!=='zh-TW'&&opts.locale!=='en-US')throw Error(t("不支持该日期语言。"));
  const months=listMonths(opts),first=months[0].first,last=months[months.length-1].end;
  const weeks:number[]=[];
  if(opts.includeWeeks){for(let i=weekOf(first,opts.weekStart);i<=last;i+=7){
   weeks.push(i);
-  if(months.length+weeks.length>PLANNER_PAGE_LIMIT)throw Error(`计划本最多 ${PLANNER_PAGE_LIMIT} 页，请缩短月份范围或关闭周计划。`);
+  if(months.length+weeks.length>PLANNER_PAGE_LIMIT)throw Error(t("计划本最多 {0} 页，请缩短月份范围或关闭周计划。",PLANNER_PAGE_LIMIT));
  }}
  return {months,weeks,first,last,total:months.length+weeks.length};
 }
@@ -64,7 +65,7 @@ function monthNav(dst:Page|undefined,r:Layout,side:'left'|'right',p:Page):Link|u
 function add(p:Page,l:Link|undefined){if(l)(p.pdfLinks??=[]).push(l);}
 function weekLabel(p:DatedPlannerPage){return `${fmt(p.locale,'short',Math.max(p.startDay,p.fromDay))} – ${fmt(p.locale,'short',Math.min(p.startDay+6,p.lastDay))}`;}
 export function makePlanner(opts:PlannerOptions):Notebook{
- const title=opts.title.trim();if(!title||title.length>70)throw Error('请输入 1–70 个字符的计划本名称。');
+ const title=opts.title.trim();if(!title||title.length>70)throw Error(t("请输入 1–70 个字符的计划本名称。"));
  const plan=plannerOutline(opts),book=newBook(title),byWeek=new Map<number,Page>();
  book.language=opts.locale==='en-US'?'English':opts.locale==='zh-TW'?'繁體中文':'简体中文';
  const descriptor=(kind:DatedPlannerPage['kind'],startDay:number):DatedPlannerPage=>({kind,startDay,fromDay:plan.first,lastDay:plan.last,locale:opts.locale,weekStart:opts.weekStart});

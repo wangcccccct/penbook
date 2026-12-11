@@ -1,3 +1,4 @@
+import {t} from './i18n';
 import {isCustomPaperPath} from './custom-paper';
 import {libraryFolderIndex} from './library-folders';
 import {Modal,Notice} from 'obsidian';
@@ -55,7 +56,7 @@ export class Library extends Modal{
   }
   onOpen(){
     const epoch=++this.epoch;
-    this.titleEl.setText('Penbook · 笔记本');
+    this.titleEl.setText(t("Penbook · 笔记本"));
     const controls=this.contentEl.createEl('search',{cls:'pb-library-controls'});
     const addSelect=<T extends string>(title:string,values:Record<T,string>,initial:T)=>{
       const id='pb-library-'+crypto.randomUUID(),field=controls.createDiv('pb-library-field');
@@ -64,34 +65,34 @@ export class Library extends Modal{
       for(const [value,text] of Object.entries<string>(values))el.createEl('option',{text,value});
       el.value=initial;return el;
     };
-    const modeEl=addSelect<Mode>('列表',{all:'全部笔记本',favorites:'收藏',recent:'最近打开'},'all');
-    const scopeEl=addSelect<Scope>('搜索范围',{all:'名称、标签与内容',file:'仅文件名或路径',name:'仅笔记本名与标签',pages:'仅页面和内容'},'all');
-    const sortEl=addSelect<Sort>('排序',{modified:'最近修改',filename:'文件名',title:'笔记本名称',opened:'最近打开'},'modified');
+    const modeEl=addSelect<Mode>(t("列表"),{all:t("全部笔记本"),favorites:t("收藏"),recent:t("最近打开")},'all');
+    const scopeEl=addSelect<Scope>(t("搜索范围"),{all:t("名称、标签与内容"),file:t("仅文件名或路径"),name:t("仅笔记本名与标签"),pages:t("仅页面和内容")},'all');
+    const sortEl=addSelect<Sort>(t("排序"),{modified:t("最近修改"),filename:t("文件名"),title:t("笔记本名称"),opened:t("最近打开")},'modified');
     const files=this.app.vault.getFiles().filter(f=>f.extension==='penbook'&&!isCustomPaperPath(f.path)),folders=libraryFolderIndex(files);
     const folderField=controls.createDiv('pb-library-field pb-library-folder');
     const folderId='pb-library-'+crypto.randomUUID();
-    folderField.createEl('label',{text:'文件夹',attr:{for:folderId}});
+    folderField.createEl('label',{text:t("文件夹"),attr:{for:folderId}});
     const folderEl=folderField.createEl('select',{attr:{id:folderId}});
-    folderEl.createEl('option',{text:'全部文件夹',value:''});
-    folders.folders.forEach((folder,i)=>folderEl.createEl('option',{text:folder||'保管库根目录',value:String(i)}));
+    folderEl.createEl('option',{text:t("全部文件夹"),value:''});
+    folders.folders.forEach((folder,i)=>folderEl.createEl('option',{text:folder||t("保管库根目录"),value:String(i)}));
     folderEl.value='';
     const nested=folderField.createEl('label',{cls:'pb-library-folder-nested'});
     const descendants=nested.createEl('input',{attr:{type:'checkbox'}});
-    descendants.checked=true;descendants.disabled=true;nested.createSpan({text:'包括子文件夹'});
+    descendants.checked=true;descendants.disabled=true;nested.createSpan({text:t("包括子文件夹")});
     const sid='pb-library-'+crypto.randomUUID();
     const field=controls.createDiv('pb-library-field pb-library-query');
-    field.createEl('label',{text:'搜索笔记本',attr:{for:sid}});
+    field.createEl('label',{text:t("搜索笔记本"),attr:{for:sid}});
     const search=field.createEl('input',{cls:'pb-library-search',attr:{id:sid,type:'search',autocomplete:'off',maxlength:String(TERM_LENGTH)}});
     const settings=this.contentEl.createEl('details',{cls:'pb-library-history'});
-    settings.createEl('summary',{text:'历史与隐私'});
+    settings.createEl('summary',{text:t("历史与隐私")});
     const hid='pb-library-'+crypto.randomUUID(),label=settings.createDiv('pb-library-history-label');
     const opt=label.createEl('input',{attr:{id:hid,type:'checkbox'}});
-    label.createEl('label',{text:'保留最近打开和已使用的搜索词',attr:{for:hid}});
-    settings.createEl('small',{text:'默认关闭。开启后保存在 Obsidian 插件设置中，可能随设置同步。收藏只保存文件路径。不会保存笔记内容。'});
-    const clear=settings.createEl('button',{text:'清除历史',attr:{type:'button'}}),terms=settings.createDiv('pb-library-terms');
-    const status=this.contentEl.createEl('p',{cls:'pb-search-status',attr:{role:'status'}}),progress=this.contentEl.createEl('progress',{cls:'pb-library-progress',attr:{'aria-label':'读取笔记本索引进度'}});
-    const list=this.contentEl.createEl('ul',{cls:'pb-library',attr:{role:'list','aria-label':'笔记本搜索结果'}});
-    const more=this.contentEl.createEl('button',{text:'显示更多结果',attr:{type:'button'}});
+    label.createEl('label',{text:t("保留最近打开和已使用的搜索词"),attr:{for:hid}});
+    settings.createEl('small',{text:t("默认关闭。开启后保存在 Obsidian 插件设置中，可能随设置同步。收藏只保存文件路径。不会保存笔记内容。")});
+    const clear=settings.createEl('button',{text:t("清除历史"),attr:{type:'button'}}),terms=settings.createDiv('pb-library-terms');
+    const status=this.contentEl.createEl('p',{cls:'pb-search-status',attr:{role:'status'}}),progress=this.contentEl.createEl('progress',{cls:'pb-library-progress',attr:{'aria-label':t("读取笔记本索引进度")}});
+    const list=this.contentEl.createEl('ul',{cls:'pb-library',attr:{role:'list','aria-label':t("笔记本搜索结果")}});
+    const more=this.contentEl.createEl('button',{text:t("显示更多结果"),attr:{type:'button'}});
     let query='',mode:Mode='all',scope:Scope='all',sort:Sort='modified',rows:Hit[]=[],limit=PAGE_SIZE,skipped=0,busy=false,capped=false,hydration=0;
     const state=()=>this.plugin.settings.library??normalizeLibraryState();
     const save=(next:ReturnType<typeof state>)=>this.plugin.updateLibrary(next);
@@ -121,15 +122,15 @@ export class Library extends Modal{
         if(info&&info.hasCover!==false)coverPreview(cover,info);
         else cover.setText(name.slice(0,1).toUpperCase());
         card.createEl('strong',{text:name});
-        card.createEl('small',{text:hit.kind==='book'?(info?info.pages+' 页 · ':'')+file.path:
-          '第 '+(hit.index+1)+' 页'+(info?.pageTitle?' · '+info.pageTitle:'')});
+        card.createEl('small',{text:hit.kind==='book'?(info?(info.pages===1?t('1 页 · {0}',file.path):t('{0} 页 · {1}',info.pages,file.path)):file.path):
+          info?.pageTitle?t('第 {0} 页 · {1}',hit.index+1,info.pageTitle):t('第 {0} 页',hit.index+1)});
         const focusKey=file.path+'\0'+(hit.kind==='book'?'book':hit.pageId);
         card.dataset.pbFocus=focusKey;buttons.set(focusKey,card);
-        const favorite=favorites.has(file.path),star=item.createEl('button',{cls:'pb-library-favorite',text:favorite?'★':'☆',attr:{type:'button','aria-label':(favorite?'取消收藏：':'收藏：')+name,'aria-pressed':String(favorite)}});
+        const favorite=favorites.has(file.path),star=item.createEl('button',{cls:'pb-library-favorite',text:favorite?'★':'☆',attr:{type:'button','aria-label':favorite?t('取消收藏：{0}',name):t('收藏：{0}',name),'aria-pressed':String(favorite)}});
         star.dataset.pbFocus=focusKey+'\0favorite';buttons.set(star.dataset.pbFocus,star);
         star.onclick=()=>{
           const now=state(),present=now.favorites.includes(file.path);
-          if(!present&&now.favorites.length>=FAVORITE_LIMIT){new Notice('收藏已达上限，请先取消一项。');return;}
+          if(!present&&now.favorites.length>=FAVORITE_LIMIT){new Notice(t("收藏已达上限，请先取消一项。"));return;}
           save({...now,favorites:present?now.favorites.filter(p=>p!==file.path):[file.path,...now.favorites]});
           if(mode==='favorites')void refresh();else draw();
         };
@@ -140,12 +141,16 @@ export class Library extends Modal{
             if(selectedQuery&&state().keepHistory)this.plugin.rememberLibrarySearch(selectedTerm);
             if(epoch===this.epoch)this.close();
             if(hit.kind!=='book'&&leaf.view instanceof PenbookView)await leaf.view.goToSearchHit(hit,selectedQuery);
-          }catch(e){new Notice('Penbook：'+String(e));}
+          }catch(e){new Notice(t('Penbook：{0}',String(e)));}
         })();
       }
       more.hidden=rows.length<=limit;
       if(previous)(buttons.get(previous)??search).focus({preventScroll:true});
-      status.setText(capped?'已到前 '+HIT_LIMIT+' 条匹配；请缩小搜索范围。':busy?'已找到 '+rows.length+' 条，继续读取中…':rows.length?rows.length+' 条结果'+(skipped?' · '+skipped+' 本无法读取':''):mode==='recent'&&!state().keepHistory?'历史已关闭。可在“历史与隐私”中开启。':'没有匹配的笔记本'+(skipped?' · '+skipped+' 本无法读取':'')+'。');
+      const unread=skipped?(skipped===1?t(' · 1 本无法读取'):t(' · {0} 本无法读取',skipped)):'';
+      status.setText(capped?t('已到前 {0} 条匹配；请缩小搜索范围。',HIT_LIMIT):busy?
+        t('已找到 {0} 条，继续读取中…',rows.length):rows.length?(rows.length===1?t('1 条结果'):t('{0} 条结果',rows.length))+unread:
+        mode==='recent'&&!state().keepHistory?t('历史已关闭。可在“历史与隐私”中开启。'):
+        skipped?t('没有匹配的笔记本 · {0} 本无法读取。',skipped):t('没有匹配的笔记本。'));
     };
     const hydrateCards=()=>{
       this.cancelHydration?.();this.cancelHydration=undefined;

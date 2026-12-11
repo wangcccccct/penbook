@@ -26,7 +26,7 @@ const stub={name:'obsidian-empty-test',setup(b){
       async loadData(){return structuredClone(this.storage);}
       register(fn){this.callbacks.push(fn);}registerEvent(unsubscribe){this.register(unsubscribe);}
       registerView(){} registerExtensions(){} addRibbonIcon(){} addCommand(command){this.commands.set(command.id,command);}
-      registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(){}
+      registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(tab){this.settingsTab=tab;}
       unload(){for(const fn of this.callbacks.splice(0).reverse())fn();}
     }
     export class Modal{
@@ -141,7 +141,11 @@ const source=`
    keep.list.replaceChildren();await tick();check(!by(keep),'unload also disconnects observers');
    window.testLanguage='fr';plugin=new PenbookPlugin({workspace,vault},settings);await plugin.onload();layout();await tick();
    check(by(keep)?.textContent==='New Penbook'&&keep.list.querySelectorAll(selector).length===1,'reload works, unsupported locale falls back to English without duplicates');
-   activeTab=keep;plugin.commands.get('new-notebook').callback();const command=wizard();fill(command,'命令');click(command,'创建笔记本');
+   check(plugin.commands.get('new-notebook').name==='New handwritten notebook'&&plugin.commands.get('pen').name.includes('Fountain pen tool'), 'command labels are English but IDs are stable');
+   check(plugin.settingsTab.getSettingDefinitions().some(row=>row.heading==='Canvas shortcuts')&&plugin.settingsTab.getSettingDefinitions().some(row=>row.name==='External handwriting recognition'),'actual settings definitions render in English');
+   activeTab=keep;plugin.commands.get('new-notebook').callback();const command=modal();
+   check(command.querySelector('h2')?.textContent==='New notebook'&&command.querySelector('input[aria-label=Name]'),'real English creation wizard title, field and actions');
+   const label=command.querySelector('input[aria-label=Name]');label.value='命令';label.dispatchEvent(new InputEvent('input'));click(command,'Create notebook');
    await wait(()=>opened.length===5,'command still shares original workflow');check(opened[4][0]===keep&&opened[4][1]==='课程/纸笔/命令.penbook','command respects selected configured folder');
    plugin.unload();
  };
