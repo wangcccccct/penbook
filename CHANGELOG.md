@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.19
+
+- Separate native text editing and canvas ink input. Preserve native input method composition and support system Scribble where Obsidian exposes it.
+
 ## 0.3.18
 
 - Give closed shapes a separate fill color and flip editable selections on the page axes.
