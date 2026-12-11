@@ -11,6 +11,7 @@ const {PDFDocument,StandardFonts}=require('pdf-lib');
 const assets=resolve(process.env.PENBOOK_TEST_ASSETS??'release/current/penbook');
 const expectFailure=process.env.PENBOOK_TEST_REPRO_ORIGINAL==='1';
 const large=process.env.PENBOOK_TEST_LARGE_PDF==='1';
+const xrefStream=process.env.PENBOOK_TEST_XREF_STREAM==='1';
 const rootPromise=mkdtemp(join(tmpdir(),'penbook-desktop-save.'));
 app.setActivationPolicy?.('prohibited');
 app.disableHardwareAcceleration();
@@ -20,7 +21,7 @@ const report=async()=>{
   const root=await rootPromise;
   const source=join(root,'source.pdf'),page=join(root,'test.html');
   if(large){
-    const made=spawnSync('python3',['experiments/storage-v2/fixture.py',source,'2000','1050']);
+    const made=spawnSync('python3',['experiments/storage-v2/fixture.py',source,'2000','1050',...(xrefStream?['--xref-stream']:[])]);
     assert.equal(made.status,0,made.stderr?.toString());
   }else{
     const sample=await PDFDocument.create();
@@ -97,6 +98,25 @@ const report=async()=>{
         checks.ok(fs.statSync(adapter.getFullPath(f.path)).size>importSize);
         await closeView();await leaf.openFile(f);
         checks.deepEqual(leaf.view.book.pages[0].items,[ink]);
+        if(large){
+          const renderPage=async(pdf,n)=>{
+            const page=await pdf.getPage(n);
+            const text=(await page.getTextContent()).items.map(item=>item.str).join('');
+            const viewport=page.getViewport({scale:.25});
+            const canvas=document.createElement('canvas');canvas.width=viewport.width;canvas.height=viewport.height;
+            const ctx=canvas.getContext('2d');
+            await page.render({canvas,canvasContext:ctx,viewport}).promise;
+            const [cx,cy]=viewport.convertToViewportPoint(200,237.5);
+            const px=ctx.getImageData(Math.floor(cx),Math.floor(cy),1,1).data;
+            return {text,center:px[0],opaque:px[3]===255};
+          };
+          await leaf.view.pdfs.withDocument(resource,leaf.view.book,async pdf=>{
+            const first=await renderPage(pdf,1),tail=await renderPage(pdf,pdf.numPages);
+            checks.match(first.text,/PENBOOK-PAGE-0001/);
+            checks.match(tail.text,/PENBOOK-PAGE-2000/);
+            checks.ok(first.opaque&&tail.opaque&&first.center<16&&tail.center>225,'First and last rendered pixels: '+JSON.stringify([first.center,tail.center,first.opaque,tail.opaque]));
+          });
+        }
         const now=leaf.view.store.source(resource);checks.equal(await shaResource(now),before);
         await closeView();
         // The separately reachable recovery handler must use compatible host

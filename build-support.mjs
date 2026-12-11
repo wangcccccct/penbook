@@ -1,4 +1,5 @@
 import {readFile,readdir} from 'node:fs/promises';
+import {sparseWorker} from './src/storage-v2/pdf-sparse-worker.mjs';
 
 const pdfRoot='node_modules/pdfjs-dist';
 const roots=['cmaps','standard_fonts','wasm'];
@@ -30,7 +31,7 @@ export const pdfWorkerSourcePlugin={name:'pdf-worker-source',setup(builder){
     const prelude='const localDecoderFiles = '+JSON.stringify(fallback)+';\n'+
       'const localDecoderUrls = new Map();\n'+
       'function localDecoderUrl(name) { if (!Object.hasOwn(localDecoderFiles, name)) throw Error("Missing packaged decoder"); const found = localDecoderUrls.get(name); if (found) return found; const url = URL.createObjectURL(new Blob([localDecoderFiles[name]], {type:"text/javascript"})); localDecoderUrls.set(name, url); return url; }\n';
-    return {loader:'js',contents:'export default '+chunked(prelude+raw.replace('`'+needle+'`','localDecoderUrl(this._noWasmFilename)'))+';'};
+    return {loader:'js',contents:'export default '+chunked(prelude+sparseWorker(raw).replace('`'+needle+'`','localDecoderUrl(this._noWasmFilename)'))+';'};
   });
 }};
 export async function licenseBanner(){

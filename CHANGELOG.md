@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.37
+
+- Large PDFs can be indexed and rendered without a contiguous allocation equal to the whole file. The desktop range worker caches chunks on demand and uses safe byte offsets in binary PDF cross-reference indexes, including offsets above 2 GiB. Existing Penbook files, PDF bytes and native export limits are unchanged.
+
 ## 0.3.36
 
 - Fixed the first save after importing a PDF on Obsidian desktop, as well as subsequent notebook edits and interrupted-write lock recovery. The desktop storage bundle no longer uses renderer dynamic imports for Node file and host APIs. Source PDFs and existing notebook formats are unchanged.
