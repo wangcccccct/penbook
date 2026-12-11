@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.66
+
+- On Android hosts without reliable range reads, prefer a single private, disk-backed WebView snapshot to one temporary vault file per MiB. Keep the bounded block-file fallback, checksum validation, and ZIP64 format. Open the current page before building the thumbnail sidebar.
+
 ## 0.3.65
 
 - Restore the original first toolbar. On phones and in narrow mobile panes, give the pen settings toolbar (writing zoom, pen, pencil, highlighter, and other pen options) the full width of the second row. Move its undo and redo buttons beneath it without relocating the color palette.

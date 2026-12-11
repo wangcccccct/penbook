@@ -142,6 +142,7 @@ export class PenbookView extends FileView {
   private readingSample?:{book:Notebook;file:TFile;epoch:number;mark:ReadingAnchor};
   private pageObservers:IntersectionObserver[]=[];private thumbObservers:IntersectionObserver[]=[];
   private toolbarLeft!:HTMLElement;private toolbarRight!:HTMLElement;private toolbarScrollWrap!:HTMLElement;private contextRow!:HTMLElement;private historyEl!:HTMLElement;
+  private initialAndroidSidebar?:HTMLElement;
   private laserTrail?:{surface:Surface;points:{point:Point;start:boolean}[];releasedAt?:number};private laserFrame?:number;
   private rulerLengthLabel?:HTMLElement;private rulerShown=false;private rulerSnap=true;private rulerPage?:{id:string;guide:Ruler};
   private rulerRefresh=new WeakMap<HTMLElement,()=>void>();
@@ -406,7 +407,10 @@ export class PenbookView extends FileView {
       }
     },{passive:true,capture:true});
     this.root.addEventListener('keydown',e=>{if(['PageUp','PageDown','Home','End','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))this.readingInput();},{capture:true});
-    if(Platform.isMobileApp&&this.store){this.drawPages();this.drawSidebar();}else{this.drawSidebar();this.drawPages();}
+    this.initialAndroidSidebar=undefined;
+    if(Platform.isAndroidApp&&this.store){this.initialAndroidSidebar=this.sidebar;this.drawPages();}
+    else if(Platform.isMobileApp&&this.store){this.drawPages();this.drawSidebar();}
+    else{this.drawSidebar();this.drawPages();}
     this.drawFooter();this.updateSelectionBar();
     this.queueReadingRestore();
     this.stage.addEventListener('wheel',e=>this.viewportWheel(e),{passive:false});if(scroll)this.contentEl.win.requestAnimationFrame(()=>{if(this.stage?.isConnected){this.stage.scrollLeft=scroll.left;this.stage.scrollTop=scroll.top;}});
@@ -963,7 +967,20 @@ export class PenbookView extends FileView {
     if(id===this.sidebarActiveId)return;
     this.pageCards.get(this.sidebarActiveId??'')?.removeClass('is-active');this.pageCards.get(id)?.addClass('is-active');this.sidebarActiveId=id;
   }
+  private finishInitialAndroidPage(surface:Surface){
+    const sidebar=this.initialAndroidSidebar;
+    if(!sidebar||surface.page!==this.page||surface.epoch!==this.renderEpoch)return;
+    const win=this.contentEl.win;
+    // Present the page before synchronously constructing thumbnails/observers.
+    win.requestAnimationFrame(()=>win.requestAnimationFrame(()=>{
+      if(this.initialAndroidSidebar!==sidebar||this.sidebar!==sidebar||!sidebar.isConnected||!this.valid||this.closed)return;
+      if(surface.epoch!==this.renderEpoch||surface.page!==this.page)return;
+      if(this.root.hasClass('pb-sidebar-hidden')||this.root.hasClass('pb-immersive'))this.initialAndroidSidebar=undefined;
+      else this.drawSidebar();
+    }));
+  }
   private drawSidebar(){
+    this.initialAndroidSidebar=undefined;
     const structure=JSON.stringify([this.sidebarQuery,this.book.pages.map(p=>[p.id,p.title,p.locked,p.bookmark,p.width,p.height,p.tags,p.paper,p.color,p.spacing,p.background,p.backgroundRotation])]);
     if(!this.sidebarQuery&&this.sidebar===this.sidebarElement&&structure===this.sidebarStructure){this.syncSidebarActive();this.pendingThumbs.add(this.page.id);for(const p of this.book.pages){if(this.store||unloaded(p))continue;const old=this.sidebarItems.get(p.id);if(!old||old.items!==p.items||old.length!==p.items.length){this.pendingThumbs.add(p.id);this.sidebarItems.set(p.id,{items:p.items,length:p.items.length});}}if(this.thumbFrame===undefined)this.thumbFrame=this.contentEl.win.requestAnimationFrame(()=>{this.thumbFrame=undefined;for(const id of this.pendingThumbs)this.thumbPainters.get(id)?.();this.pendingThumbs.clear();});return;}
     this.sidebarStructure=structure;this.sidebarElement=this.sidebar;this.thumbPainters.clear();this.pageCards.clear();this.sidebarPixels.clear();this.sidebarActiveId=this.page.id;this.sidebarItems.clear();this.pendingThumbs.clear();if(this.thumbFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.thumbFrame);this.thumbFrame=undefined;
@@ -1181,7 +1198,7 @@ export class PenbookView extends FileView {
       const s:Surface={page:p,backgroundResource,backgroundData:Object.getOwnPropertyDescriptor(backgroundResource??{},'data')?.value,sheet,bg,pdfSvg,ink,vectorInk:new VectorInk(inkSvg),ui,text,epoch,w:1,h:1};
       shell.surface=s;this.surfaces.push(s);
       let requestedZoom:number|undefined;
-      const paint=()=>void this.run(async()=>{
+      const renderPage=async()=>{
         const p=s.page;
         if(epoch!==this.renderEpoch||!sheet.isConnected||s.visible&&this.zoom===requestedZoom)return;
         const z=this.zoom,maxPixels=Platform.isAndroidApp?androidPdfMemory.rasterPixels:4_000_000,scale=Math.min(2,Math.max(.25,this.contentEl.win.devicePixelRatio*z),Math.sqrt(maxPixels/(p.width*p.height)));
@@ -1223,6 +1240,7 @@ export class PenbookView extends FileView {
         s.backgroundReady=true;
         await this.paint(s);
         if(!live())return;
+        this.finishInitialAndroidPage(s);
         if(firstBackground&&Platform.isMobileApp&&this.store&&p===this.page)this.contentEl.win.requestAnimationFrame(()=>{
           if(live())this.thumbPainters.get(p.id)?.();
         });
@@ -1232,6 +1250,9 @@ export class PenbookView extends FileView {
         if(visibleVector||cached!==undefined||s.memoryNotice)return;
         const result=await this.pdfs.vectorBackground(p,this.book,controller.signal);
         if(result&&live()){mount(result);if(this.writingZoom?.pageId===p.id)this.writingZoom.requestRefresh();}
+      };
+      const paint=()=>void this.run(async()=>{
+        try{await renderPage();}catch(error){this.finishInitialAndroidPage(s);throw error;}
       });
       s.refresh=paint;
       ui.addEventListener('pointerdown',e=>this.pointerDown(e,s));ui.addEventListener('pointermove',e=>this.pointerMove(e,s));ui.addEventListener('pointerup',e=>void this.run(()=>{this.pointerUp(e);}));ui.addEventListener('pointercancel',e=>this.pointerCancel(e));ui.addEventListener('pointerleave',()=>{if(!this.gesture){this.hover=undefined;this.paintUI(s);}});ui.addEventListener('lostpointercapture',e=>{if(this.handTape?.pointer===e.pointerId)this.handTape=undefined;if(this.touches.has(e.pointerId))this.pointerCancel(e);else if(this.gesture?.pointer===e.pointerId&&!this.gesture.ending)void this.run(()=>this.finishGesture(false));});

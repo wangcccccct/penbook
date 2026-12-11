@@ -2,7 +2,8 @@
 // Older iOS Capacitor reads non-media URLs in one native allocation, even for
 // Range requests. Probe a 3-byte hidden file, never the user's large archive.
 import {checkStream} from './mobile-commit.mjs';
-import {blockName,blockHash,sameBlock,exactChunk,checkedSnapshot} from './mobile-cache.mjs';
+import {blockName,exactChunk,checkedSnapshot,streamAndroidSnapshot} from './mobile-cache.mjs';
+import {AndroidScratchError,openAndroidScratch} from './android-scratch.mjs';
 const MIB = 1024 * 1024;
 // The host bridge cannot stream a response through requestUrl.
 const nativeFetch=(...args)=>window.fetch(...args);
@@ -131,40 +132,35 @@ export async function readAndroidChunk(adapter,path,expected,fetcher=nativeFetch
 }
 const logCleanup=error=>console.warn('Penbook Android temporary archive cleanup',error);
 async function spoolAndroid(adapter,path,st,fetcher){
- demand(typeof adapter.rmdir==='function','The Android adapter cannot clean up a temporary read cache.');
  const original=mobileStamp(st),size=st.size;
+ const check=async()=>demand(mobileStamp(await adapter.stat(path))===original,'Original file changed while reading');
  async function stage(prior,signal){
-  signal?.throwIfAborted();demand(mobileStamp(await adapter.stat(path))===original,'Original file changed; Android cache was not rebuilt');
-  const folder=mobileStagingPath(path,'parts'),hashes=[];
-  let created=false,reader;
+  signal?.throwIfAborted();await check();
+  const scratch=await openAndroidScratch(size);
+  if(scratch)try{
+   const hashes=await streamAndroidSnapshot(await androidStream(adapter,path,size,fetcher),size,scratch.write,{prior,signal});
+   await scratch.finish(size);await check();
+   return {size,hashes,load:(i,n)=>scratch.load(i,n,MIB),close:scratch.close};
+  }catch(error){
+   await scratch.close().catch(logCleanup);
+   // If private disk/quota fails, re-open the unchanged original through the
+   // previous bounded fallback. Do not retry source changes or invalid streams.
+   if(!(error instanceof AndroidScratchError)||signal?.aborted)throw error;
+   await check();
+  }
+  demand(typeof adapter.rmdir==='function','The Android adapter cannot clean up a temporary read cache.');
+  const folder=mobileStagingPath(path,'parts');let created=false;
   const cleanup=async()=>{if(created){created=false;await adapter.rmdir(folder,true)}};
   try{
-   await adapter.mkdir(folder);created=true;
-   reader=(await androidStream(adapter,path,size,fetcher)).getReader();
-   let block=new Uint8Array(MIB),used=0,total=0;
-   const write=async bytes=>{
-    const sha=await blockHash(bytes);if(prior)demand(prior[hashes.length]&&sameBlock(prior[hashes.length],sha),'Original bytes changed; Android cache was not rebuilt');
-    await adapter.writeBinary(folder+'/'+blockName(hashes.length),bytes.byteOffset===0&&bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.slice().buffer);hashes.push(sha);
-   };
-   for(;;){
-    signal?.throwIfAborted();const {done,value}=await reader.read();if(done)break;
-    demand(value&&value.byteLength<=8*MIB&&total+value.byteLength<=size,'Unexpected or unbounded Android stream');
-    for(let pos=0;pos<value.length;){
-     const n=Math.min(MIB-used,value.length-pos);block.set(value.subarray(pos,pos+n),used);used+=n;pos+=n;total+=n;
-     if(used===MIB){signal?.throwIfAborted();await write(block);block=new Uint8Array(MIB);used=0}
-    }
-   }
-   signal?.throwIfAborted();if(used)await write(block.subarray(0,used));
-   demand(total===size&&hashes.length===Math.ceil(size/MIB)&&mobileStamp(await adapter.stat(path))===original,'Original file changed while reading');
-   return {size,hashes,load:(i,n)=>readAndroidChunk(adapter,folder+'/'+blockName(i),n,fetcher),close:cleanup};
+   signal?.throwIfAborted();await adapter.mkdir(folder);created=true;
+   const hashes=await streamAndroidSnapshot(await androidStream(adapter,path,size,fetcher),size,(bytes,index)=>
+    adapter.writeBinary(folder+'/'+blockName(index),bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.slice().buffer),{prior,signal});
+   await check();return {size,hashes,load:(i,n)=>readAndroidChunk(adapter,folder+'/'+blockName(i),n,fetcher),close:cleanup};
   }catch(e){await cleanup().catch(logCleanup);throw e}
-  finally{if(reader){await reader.cancel().catch(()=>{});reader.releaseLock()}}
  }
  const first=await stage();
  const cache=checkedSnapshot(first,{repair:signal=>stage(first.hashes,signal),onCleanupError:logCleanup});
- return {...cache,androidSequential:true,stamp:original,async assertCurrent(){
-  demand(mobileStamp(await adapter.stat(path))===original,'Original file changed while reading');
- }};
+ return {...cache,androidSequential:true,stamp:original,assertCurrent:check};
 }
 export async function needsAndroidSequential(adapter,path,{android=false,fetcher=nativeFetch}={}){
  return android&&!(await androidCanSeek(adapter,path,fetcher))

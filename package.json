@@ -1,6 +1,6 @@
 {
   "name": "obsidian-penbook",
-  "version": "0.3.65",
+  "version": "0.3.66",
   "license": "MIT",
   "description": "A Goodnotes-inspired handwriting experience for Obsidian, independently implemented from scratch.",
   "author": "Penbook contributors",
@@ -70,6 +70,7 @@
     "test:zip64-append-disk": "node tests/zip64-append-disk.mjs",
     "test:pdf-memory-budget": "node tests/pdf-memory-budget.mjs",
     "test:mobile-cache-disk": "node tests/mobile-cache-disk.mjs",
+    "test:android-snapshot-disk": "node tests/android-snapshot-disk.mjs",
     "test:bundled-pdf-workers": "node scripts/check-pdf-worker-bundle.mjs"
   },
   "dependencies": {

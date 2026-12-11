@@ -17,6 +17,30 @@ export async function exactChunk(body,length){
   return out
  }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
 }
+// Reuse a single 1 MiB block, without reading ahead or overlapping host writes.
+export async function streamAndroidSnapshot(body,size,write,{prior,signal}={}){
+ const reader=body.getReader(),hashes=[],block=new Uint8Array(CHUNK);let used=0,total=0;
+ async function put(bytes){
+  const index=hashes.length,sha=await blockHash(bytes);
+  if(prior&&(!prior[index]||!sameBlock(prior[index],sha)))throw Error('Original bytes changed; Android cache was not rebuilt');
+  await write(bytes,index);hashes.push(sha);
+ }
+ try{
+  for(;;){
+   signal?.throwIfAborted();
+   const {done,value}=await reader.read();if(done)break;
+   if(!value||value.byteLength>8*CHUNK||total+value.byteLength>size)throw Error('Unexpected or unbounded Android stream');
+   for(let pos=0;pos<value.length;){
+    const n=Math.min(CHUNK-used,value.length-pos);block.set(value.subarray(pos,pos+n),used);used+=n;pos+=n;total+=n;
+    if(used===CHUNK){signal?.throwIfAborted();await put(block);used=0}
+   }
+  }
+  signal?.throwIfAborted();if(used)await put(block.subarray(0,used));
+  if(total!==size||hashes.length!==Math.ceil(size/CHUNK)||prior&&prior.length!==hashes.length)
+   throw Error('Original file changed while reading');
+  return hashes;
+ }finally{await reader.cancel().catch(()=>{});reader.releaseLock()}
+}
 const abort=()=>new DOMException('Android archive reader closed','AbortError');
 export function checkedSnapshot(initial,{repair,onCleanupError=()=>{}}={}){
  const controller=new AbortController(),size=initial.size;let backing=initial,chain=Promise.resolve(),cacheIndex=-1,cache,closing,stopping=false,repaired=false;
