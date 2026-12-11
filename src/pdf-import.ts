@@ -75,7 +75,7 @@ export async function importPdfPages(pdf:PDFDocumentProxy,key:string,name:string
           if(!original){if(a.dest)pending.push({page:p,link,dest:a.dest});if(link.url||a.dest)p.pdfLinks.push(link);continue;}
         }
         let items=annotationItems(a,source);
-        if(original){try{const wrapped=newBook();wrapped.pages[0].items=[clone(original.item)];items=parseBook(JSON.stringify(wrapped)).pages[0].items;const o=items[0],saved=archive!.pages[i];o.id=uid();o.x*=vp.width/saved.width;o.y*=vp.height/saved.height;o.w*=vp.width/saved.width;o.h*=vp.height/saved.height;if(o.resource)o.resource=resourceMap.get(o.resource);o.pdfAnnotationId=a.id;}catch{/* Fall back to standard annotation geometry. */}}
+        if(original){try{const wrapped=newBook();wrapped.pages[0].items=[clone(original.item)];items=parseBook(JSON.stringify(wrapped)).pages[0].items;const o=items[0],saved=archive!.pages[i];delete o.connector;o.id=uid();o.x*=vp.width/saved.width;o.y*=vp.height/saved.height;o.w*=vp.width/saved.width;o.h*=vp.height/saved.height;if(o.resource)o.resource=resourceMap.get(o.resource);o.pdfAnnotationId=a.id;}catch{/* Fall back to standard annotation geometry. */}}
         if(!original&&a.subtype==='FreeText'&&items.length){const preview=await nativePreview(a,source,key,book),o=items[0];o.resource=preview.resource;bindNative(o,a,source,key);o.pdfNative!.baselineStyle=nativeTextStyle(o);}
         if(!items.length)items=[await nativePreview(a,source,key,book)];
         if(items.length){p.items.push(...items);p.pdfAnnotationIds.push(a.id);}

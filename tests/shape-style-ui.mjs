@@ -38,7 +38,7 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
- import {PenbookView} from './src/view'; import {contourWorldNodes} from './src/shape-contour'; import {DEFAULT_INK,newPage,item,stroke} from './src/model';
+ import {connectorItemPath,foldedHandle,pointAtConnector,snapConnector} from './src/connectors'; import {PenbookView} from './src/view'; import {contourWorldNodes} from './src/shape-contour'; import {DEFAULT_INK,newPage,item,stroke} from './src/model';
  import PenbookPlugin from './src/main';
  const check=(ok,msg)=>{if(!ok)throw Error(msg);};
  const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
@@ -92,6 +92,49 @@ const source=`
    const openMore=()=>{byLabel(v.selectionBar,'更多对象操作').click();return panel();};
    const shapeMenu=()=>{const b=byLabel(openMore(),'图形填充与翻转');check(b,'one selection style entry in the lower toolbar');b.click();return panel();};
    v.setTool('shape');await tick();
+   const fixturePages=v.book.pages,legacySample=structuredClone(legacy),oldModified=v.book.modified;
+   const modeButton=()=>byLabel(v.contextEl,'连接图形 · 从边缘拖到边缘，或依次点两个边缘');
+   const attach=(which,x,y)=>snapConnector([which],[x,y],50).point;
+   const a=attach(legacy,89,33),b=attach(otherBox,196,65);
+   const wired=()=>v.page.items.find(o=>o.connector);
+   const expectAnchors=(msg)=>{
+     const c=wired(),p=connectorItemPath(c),points=[p[0],p.at(-1)],
+       ends=[c.connector.from,c.connector.to];
+     check(points.every((hit,i)=>{const anchor=pointAtConnector(v.page.items.find(o=>o.id===ends[i].itemId),ends[i]);return Math.hypot(hit[0]-anchor[0],hit[1]-anchor[1])<1e-5;}),msg);
+   };
+   modeButton().click();await tick();
+   const initial=v.undoStack.length;
+   send('pointerdown',61,...a);send('pointermove',61,...b);send('pointerup',61,...b);await tick();
+   check(wired()&&wired().shape==='polyline'&&wired().points.length===6&&v.undoStack.length===initial+1,'real toolbar + pointer drag creates one orthogonal wire');
+   expectAnchors('both original anchors');
+   const c=wired(),h=foldedHandle(connectorItemPath(c)),offset=c.connector.offset;
+   send('pointerdown',62,...h);send('pointermove',62,h[0]+31,h[1]+31);send('pointercancel',62,h[0]+31,h[1]+31);await tick();
+   check(wired().connector.offset===offset&&v.undoStack.length===initial+1,'pointer cancel rolls back bend only');
+   send('pointerdown',63,...h);send('pointermove',63,h[0]+31,h[1]+31);send('pointerup',63,h[0]+31,h[1]+31);await tick();
+   check(Math.abs(wired().connector.offset-offset-31)<1e-5&&v.undoStack.length===initial+2,'real bend drag commits one edit');
+   expectAnchors('drag segment does not detach endpoints');
+   v.selection=new Set([legacy.id]);v.updateSelectionBar();
+   send('pointerdown',64,57,37);send('pointermove',64,68,49);send('pointerup',64,68,49);await tick();
+   expectAnchors('moving an endpoint updates the stored route');
+   const resize=v.selectionFrame(),corner=[resize.cx+resize.w/2,resize.cy+resize.h/2],oldW=legacy.w;
+   send('pointerdown',68,...corner);send('pointermove',68,corner[0]+17,corner[1]+15);send('pointerup',68,corner[0]+17,corner[1]+15);await tick();
+   check(legacy.w>oldW+6,'ordinary endpoint resizing via real handle');expectAnchors('resize keeps both endpoints');
+   const frame=v.selectionFrame(),rot=[frame.cx,frame.cy+frame.h/2+28/v.zoom];
+   send('pointerdown',65,...rot);send('pointermove',65,rot[0]-50,rot[1]-20);send('pointerup',65,rot[0]-50,rot[1]-20);await tick();
+   check(Math.abs(legacy.rotation)>10,'rotate endpoint via independent lasso control');expectAnchors('rotation keeps both endpoints');
+   const menu=shapeMenu();button(menu,'水平翻转（左右）').click();await tick();check(legacy.shapeMirror===1,'real UI pages flip endpoint');expectAnchors('mirror keeps endpoints');
+   v.selection=new Set([legacy.id]);await v.executeShortcut('delete',false,v.root);
+   check(!wired()&&v.page.items.some(o=>o.id===c.id&&o.shape==='polyline'),'delete endpoint leaves legacy-compatible visible path');
+   const rawUi=v.render.bind(v);v.render=()=>{};await v.undo();
+   check(wired(),'undo restores semantic connection');
+   expectAnchors('undo restores same geometry');
+   v.render=rawUi;
+   const newP=v.page;newP.items=[legacy,otherBox];Object.assign(legacy,{x:25,y:20,w:64,h:33,rotation:0});delete legacy.shapeMirror;
+   v.undoStack=[];v.selection.clear();v.setTool('shape');v.drawPages();await tick();
+   modeButton().click();clickAt(66,...a);await tick();check(!wired(),'first click is provisional only');
+   clickAt(67,...b);await tick();check(wired(),'two-click placement has same semantic result');
+   Object.assign(legacy,legacySample);delete legacy.shapeMirror;v.book.pages=fixturePages;v.book.modified=oldModified;p.items=[legacy,otherBox];v.index=0;v.undoStack=[];v.redoStack=[];v.selection.clear();v.setTool('shape');v.drawPages();await tick();
+
    byLabel(v.contextEl,'图形设置').click();
    check(byLabel(panel(),'新图形填充').value==='inherit','legacy ink fill becomes default visually, no settings writes');
    const old=JSON.stringify(legacy),h0=v.undoStack.length;

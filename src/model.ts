@@ -1,3 +1,4 @@
+import type { Connector } from './connectors';
 import type { AudioRecording } from './page-audio';
 export type Point = [number, number, number];
 export type Paper = 'blank' | 'ruled' | 'grid' | 'dots' | 'cornell' | 'music' | 'planner' | 'tasks' | 'swot' | 'kanban' | 'finance';
@@ -10,6 +11,7 @@ export interface Item {
   id: string; kind: 'stroke' | 'shape' | 'text' | 'image' | 'link' | 'table' | 'sticky' | 'tape';
   x: number; y: number; w: number; h: number; rotation: number; bw: number; bh: number;
   color: string; opacity: number; locked?: boolean; group?: string;
+  connector?:Connector;
   points?: Point[]; pen?: Pen; width?: number; shape?: Shape; ellipseAxes?:true; smoothContour?:true;
   eraseMasks?: [number,number][][][];
   frozenInk?: [number,number][][];

@@ -1,3 +1,4 @@
+import {remapConnector} from './connectors';
 import {sameResource} from './storage-v2/hooks';
 import { Item, Notebook, clone, uid } from './model';
 export interface SelectionClipboard { items:Item[]; resources:Notebook['resources']; }
@@ -12,8 +13,9 @@ export function pasteItems(clipboard:SelectionClipboard,book:Notebook,offset=20)
     const existing=Object.entries(book.resources).find(([,r])=>sameResource(r,resource));
     const target=existing?.[0]??uid();resources.set(key,target);if(!existing)book.resources[target]=resource;
   }
+  const ids=new Map(clipboard.items.map(o=>[o.id,uid()]));
   return clone(clipboard.items).map(o=>{
-    o.id=uid();o.x+=offset;o.y+=offset;o.locked=false;delete o.pdfAnnotationId;
+    remapConnector(o,ids);o.id=ids.get(o.id)!;o.x+=offset;o.y+=offset;o.locked=false;delete o.pdfAnnotationId;
     if(o.resource)o.resource=resources.get(o.resource)??o.resource;
     if(o.pdfNative)o.pdfNative.resource=resources.get(o.pdfNative.resource)??o.pdfNative.resource;
     if(o.group){if(!groups.has(o.group))groups.set(o.group,uid());o.group=groups.get(o.group);}

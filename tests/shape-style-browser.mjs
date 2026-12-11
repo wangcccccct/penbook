@@ -4,7 +4,7 @@ const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip ni
 const pdf=await PDFDocument.create(),page=pdf.addPage([225,180]),f=await pdf.embedFont(StandardFonts.Helvetica);page.drawRectangle({x:0,y:0,width:225,height:180,color:rgb(.92,.85,.74)});page.drawText('Crop fixture',{x:38,y:124,font:f,size:13});
 const scans=createCanvas(180,126),sc=scans.getContext('2d');sc.fillStyle='#ac9262';sc.fillRect(0,0,180,126);sc.fillStyle='#807061';sc.fillRect(0,63,180,63);
 const source=String.raw`import {moveContourNode} from './src/shape-contour';
-import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,PDFNumber,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {flipSelectedShapes} from './src/shape-style';import {item} from './src/model';import {ANNOTATION_ATTACHMENT,importPdfPages} from './src/pdf-import';import {addObjectAnnotation} from './src/pdf-annotations';import {eraseStroke} from './src/erase';
+import {snapConnector,refreshPageConnectors} from './src/connectors';import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,PDFNumber,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {flipSelectedShapes} from './src/shape-style';import {item} from './src/model';import {ANNOTATION_ATTACHMENT,importPdfPages} from './src/pdf-import';import {addObjectAnnotation} from './src/pdf-annotations';import {eraseStroke} from './src/erase';
 window.createEl=tag=>document.createElement(tag);window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
 const snapshot=(c,w,h)=>c.getContext('2d').getImageData(0,0,w,h).data;
@@ -71,6 +71,20 @@ const run=async()=>{
      check(gSvg.mean<1.4&&gSvg.severe<.06&&gPng.mean<.6&&gPng.severe<.002&&gPdf.mean<1.5&&gPdf.severe<.025,'isolated contour Canvas/SVG/PNG/PDF '+test+' '+JSON.stringify({gSvg,gPng,gPdf}));
      const gBack=await graphics.withDocument('contourPdf',book,doc=>importPdfPages(doc,'contourPdf','contour.pdf',book));
      check(gBack[0].items[0]?.smoothContour===true&&JSON.stringify(gBack[0].items[0].points)===JSON.stringify(smooth.points),'contour stays editable and smooth after PDF roundtrip '+test);
+     const a=shape('rectangle',20,20,35,25,0),b=shape('ellipse',110,62,40,35,0);
+     const c={...item('shape',0,0,1,1,'#166844'),shape:'polyline',width:3,connector:{from:snapConnector([a],[55,31],6).end,to:snapConnector([b],[110,79],6).end,axis:'y',offset:11}};
+     const wire={...p,items:[a,b,c]},wireBook={...book,pages:[wire]};refreshPageConnectors(wire.items);
+     const wireCanvas=snapshot(await graphics.canvas(wire,wireBook,r,1),w,h);
+     const wireSvg=compare(wireCanvas,snapshot(await renderSvg(wire,bg,wireBook,r),w,h));
+     const wirePng=compare(wireCanvas,snapshot(await decode((await graphics.canvas(wire,wireBook,r,1)).toDataURL(),w,h),w,h));
+     const wireBytes=await graphics.export(wireBook,[wire],r,'all');
+     const wireDoc=await PDFDocument.load(wireBytes),wirePage=wireDoc.getPage(0),dict=wireDoc.context.lookup(wirePage.node.Annots().asArray()[2],PDFDict);
+     check(dict.get(PDFName.of('Subtype')).toString()==='/PolyLine'&&dict.get(PDFName.of('Vertices')).size()===12,'connector is interoperable PDF polyline');
+     book.resources.wirePdf={data:encode(wireBytes),name:'wire.pdf',type:'pdf',mime:'application/pdf'};
+     const wirePDF=compare(wireCanvas,snapshot(await graphics.canvas({...p,items:[],background:{resource:'wirePdf'},backgroundCrop:undefined},book,r,1),w,h));
+     check(wireSvg.mean<1.4&&wirePng.mean<.6&&wirePDF.mean<1.5&&wirePDF.severe<.025,'connector across Canvas/SVG/PNG/PDF '+JSON.stringify({wireSvg,wirePng,wirePDF}));
+     const wireReopened=await graphics.withDocument('wirePdf',book,doc=>importPdfPages(doc,'wirePdf','wire.pdf',book));
+     check(!wireReopened[0].items[2].connector&&JSON.stringify(wireReopened[0].items[2].points)===JSON.stringify(c.points),'PDF reimport retains ordinary polyline, not broken semantic IDs');
      if(test==='light'){
        const legacyPdf=await PDFDocument.create(),legacyPage=legacyPdf.addPage([w,h]);
        const legacyShape=await addObjectAnnotation(legacyPdf,legacyPage,p,oldLine,book,r);

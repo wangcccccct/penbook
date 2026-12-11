@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.27
+
+- Add same-page shapes connectors that snap to actual outlines and follow the shapes through a move, resize, rotation or mirror.
+- Adjust a connector’s middle segment without detaching its ends. Ordinary lines and arrows remain unchanged; lost links remain visible as editable polylines.
+
 ## 0.3.26
 
 - Render Pencil as pressure-sensitive graphite grain rather than a translucent smooth line. The same texture is used for live ink, reopened notes, and export.
