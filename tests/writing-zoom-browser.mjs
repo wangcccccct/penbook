@@ -560,7 +560,7 @@ const source=`
    send('pointermove',76,156,231); // This move has not painted yet.
    send('pointerup',76,167,236);await tick();
    const adjusted=fp.items.at(-1);
-   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted===shown&&adjusted.width===initial.width&&!adjusted.fill&&same(ends(adjusted)[0],ends(initial)[0]),'release commits exactly the displayed shape, with one undo');
+   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted===shown&&close(adjusted.width,initial.width*Math.hypot(ends(adjusted)[1][0]-ends(adjusted)[0][0],ends(adjusted)[1][1]-ends(adjusted)[0][1])/Math.hypot(ends(initial)[1][0]-ends(initial)[0][0],ends(initial)[1][1]-ends(initial)[0][1]))&&!adjusted.fill&&same(ends(adjusted)[0],ends(initial)[0]),'release commits exactly the displayed shape, with one undo');
    check(events.length===1&&close(events[0][0],pt(167,236)[0])&&close(events[0][1],pt(167,236)[1])&&close(f.hover.point[0],167)&&close(f.hover.point[1],236),'release retains the actual cursor event coordinates and fresh canvas cursor');
    check(stagePosition.every((value,i)=>value===[f.stage.scrollLeft,f.stage.scrollTop,f.zoom][i]),'release does not shift the stage or zoom');
    send('pointerdown',77,44,237);send('pointermove',77,147,237);

@@ -30,6 +30,9 @@ const stub={name:'obsidian-test',setup:b=>{
     export class SecretComponent{} export class Setting{
       constructor(host){this.row=host.createDiv();}
       setName(name){this.name=name;this.row.createSpan({text:name});return this;}
+      addText(fn){const inputEl=this.row.createEl('input',{attr:{'aria-label':this.name}});
+        const field={inputEl,setValue(v){inputEl.value=v;return field;},onChange(cb){inputEl.oninput=()=>cb(inputEl.value);return field;}};fn(field);return this;}
+      addButton(fn){const button=this.row.createEl('button');const field={setButtonText(text){button.textContent=text;return field;},setCta(){return field;},onClick(cb){button.onclick=cb;return field;}};fn(field);return this;}
       addToggle(fn){const input=this.row.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
         const field={setValue(value){input.checked=value;return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
         fn(field);return this;}
@@ -39,6 +42,7 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
+ import {rememberAnchor} from './src/dialogs';
  import {ICONS,SELECTION_ICONS,selectionSwatchInk} from './src/icons';
  import {connectorHandles,connectorItemPath,foldedHandle,pointAtConnector,snapConnector} from './src/connectors'; import {PenbookView} from './src/view'; import {contourWorldNodes} from './src/shape-contour'; import {DEFAULT_INK,newPage,item,stroke} from './src/model';
  import PenbookPlugin from './src/main';
@@ -47,6 +51,7 @@ const source=`
  const wait=async(condition,msg)=>{const end=performance.now()+7000;while(!condition()&&performance.now()<end)await new Promise(ok=>setTimeout(ok,10));check(condition(),msg);};
  const set=(el,o={})=>{if(typeof o==='string')o={cls:o};if(o.cls)el.className=o.cls;if(o.text)el.textContent=o.text;for(const [k,v]of Object.entries(o.attr??{}))el.setAttribute(k,v);return el;};
  const el=(tag,o)=>set(document.createElement(tag),o);
+ window.activeDocument=document;HTMLElement.prototype.instanceOf=function(kind){return this instanceof kind;};
  window.createEl=el;window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
  Object.defineProperties(HTMLElement.prototype,{doc:{get(){return this.ownerDocument;}},win:{get(){return this.ownerDocument.defaultView;}}});
  Element.prototype.createSvg=function(tag){const a=createSvg(tag);this.append(a);return a;};
@@ -234,28 +239,59 @@ const source=`
    v.page.items=[oval,circle,triangle];v.selection.clear();v.drawPages();await tick();
    v.selection=new Set([oval.id]);let f=v.selectionFrame(),undoStart=v.undoStack.length;
    const cx=f.cx,cy=f.cy;
-   check(f.axes,'legacy unequal ellipse has side handles');
+   const same=(a,b)=>a.every((x,i)=>near(x,b[i]));
    const radius=f.h/2+28/v.zoom;
    drag(102,xy(f,0,radius),xy(f,-radius*Math.sin(Math.PI/3),radius*Math.cos(Math.PI/3)));await tick();
    check(near(oval.rotation,60)&&centerNear(oval,cx,cy)&&near(oval.w,96)&&near(oval.h,59),'real dedicated center rotation');
    f=v.selectionFrame();
-   drag(103,xy(f,-f.w/2,0),xy(f,-f.w*.75,0));await tick();
-   check(near(oval.w,144)&&near(oval.h,59)&&near(oval.rotation,60)&&centerNear(oval,cx,cy),'rotated left-side handle widens only local x around center');
+   const fixedRight=xy(f,f.w/2,0);
+   drag(103,xy(f,-f.w/2,0),xy(f,-f.w,0));await tick();
+   check(near(oval.w,144)&&near(oval.h,59)&&near(oval.rotation,60)&&same(fixedRight,xy(v.selectionFrame(),oval.w/2,0)),'rotated left-side handle widens only local x and fixes the right edge');
    const svgOval=v.surfaces[0].vectorInk.el.querySelector('ellipse');
    const box=svgOval?.getCTM();
-   check(svgOval?.getAttribute('stroke-width')==='2'&&near(Number(svgOval.getAttribute('rx')),72)&&box&&
-    Math.abs(Math.hypot(box.a,box.b)-Math.hypot(box.c,box.d))<.002,'live selected oval changes its path but no longer stretches the actual SVG pen');
+   check(near(Number(svgOval?.getAttribute('stroke-width')),2*Math.sqrt(1.5))&&near(Number(svgOval.getAttribute('rx')),72)&&box&&
+    Math.abs(Math.hypot(box.a,box.b)-Math.hypot(box.c,box.d))<.002,'live selected oval writes one increased document width without stretching stroke through the transform');
 
    f=v.selectionFrame();
-   send('pointerdown',104,...xy(f,0,-f.h/2));send('pointerup',104,...xy(f,0,-f.h*.75));await tick();
-   check(near(oval.w,144)&&near(oval.h,88.5)&&near(oval.rotation,60)&&centerNear(oval,cx,cy)&&v.undoStack.length===undoStart+3,'rotated top side elongates local height; each drag one undo');
+   const fixedBottom=xy(f,0,f.h/2);
+   send('pointerdown',104,...xy(f,0,-f.h/2));send('pointerup',104,...xy(f,0,-f.h));await tick();
+   check(near(oval.w,144)&&near(oval.h,88.5)&&near(oval.rotation,60)&&same(fixedBottom,xy(v.selectionFrame(),0,oval.h/2))&&near(oval.width,3)&&v.undoStack.length===undoStart+3,'rotated top side elongates local height; each drag one undo');
    await v.undo();await tick();const restored=v.page.items.find(o=>o.id===oval.id);
-   check(near(restored.h,59)&&near(restored.w,144)&&centerNear(restored,cx,cy)&&near(restored.rotation,60),'Undo restores exactly preceding nonuniform ellipse');
+   check(near(restored.h,59)&&near(restored.w,144)&&same(fixedRight,xy({...f,cx:restored.x+restored.w/2,cy:restored.y+restored.h/2},restored.w/2,0))&&near(restored.width,2*Math.sqrt(1.5))&&near(restored.rotation,60),'Undo restores exactly preceding nonuniform ellipse');
    for(const [id,shape] of [[105,circle],[106,triangle]]){
      const o=v.page.items.find(o=>o.id===shape.id);v.selection=new Set([o.id]);const frame=v.selectionFrame(),points=JSON.stringify(o.points);
-     check(!frame.axes,'circle and triangle have only uniform handles');
+     const opposing=xy(frame,frame.w/2,-frame.h/2);
      drag(id,xy(frame,-frame.w/2,frame.h/2),xy(frame,-frame.w*.64,frame.h*.64));await tick();
-     check(near(o.w/frame.w,1.28)&&near(o.h/frame.h,1.28)&&centerNear(o,frame.cx,frame.cy)&&JSON.stringify(o.points)===points,'opposite corner scales proportionately without moving path nodes or center');
+     check(near(o.w/frame.w,1.14)&&near(o.h/frame.h,1.14)&&same(opposing,xy(v.selectionFrame(),o.w/2,-o.h/2))&&near(o.width,2*1.14)&&JSON.stringify(o.points)===points,'constrained corner scales proportionately while pinned opposite corner and local nodes stay fixed');
+   }
+   // Real, angle-aware hit targets on all eight handles and an unconstrained shape.
+   for(const angle of [0,32]){
+     const rect={...single('rectangle',165,160,104,76),rotation:angle,width:4};
+     v.page.items.push(rect);v.selection=new Set([rect.id]);v.repaint();await tick();
+     const saved=structuredClone(rect);
+     for(const [horizontal,vertical] of [[-1,-1],[1,-1],[1,1],[-1,1],[0,-1],[1,0],[0,1],[-1,0]]){
+       Object.assign(rect,saved);
+       const frame=v.selectionFrame(),x=horizontal*frame.w/2,y=vertical*frame.h/2;
+       const active=xy(frame,x,y),opposing=xy(frame,-x,-y);
+       const direction=Math.atan2(vertical,horizontal)+frame.angle;
+       const expected=['ew-resize','nwse-resize','ns-resize','nesw-resize'][((Math.round(direction/(Math.PI/4))%4)+4)%4];
+       send('pointermove',735,...active);
+       check(v.surfaces[0].ui.style.cursor===expected,'real angle-aware handle cursor '+angle+':'+horizontal+':'+vertical);
+       const next=xy(frame,x+horizontal*19,y+vertical*32);
+       drag(735,active,next);await tick();
+       const final=v.selectionFrame(),sx=(frame.w+(horizontal?19:0))/frame.w,sy=(frame.h+(vertical?32:0))/frame.h;
+       check(same(opposing,xy(final,-horizontal*final.w/2,-vertical*final.h/2))&&near(rect.w,frame.w*sx)&&near(rect.h,frame.h*sy)&&near(rect.width,4*Math.sqrt(sx*sy)),'all eight real handles use anchored size/linewidth '+horizontal+':'+vertical);
+       if(!horizontal||!vertical){
+         const p=horizontal?[-horizontal*frame.w/2,frame.h/2]:[frame.w/2,-vertical*frame.h/2];
+         const q=horizontal?[-horizontal*final.w/2,final.h/2]:[final.w/2,-vertical*final.h/2];
+         check(same(xy(frame,...p),xy(final,...q)),'opposite edge endpoints stay fixed');
+       }
+     }
+     const final=v.selectionFrame();
+     send('pointermove',736,final.cx,final.cy);check(v.surfaces[0].ui.style.cursor==='move','body move cursor');
+     send('pointermove',736,...xy(final,0,final.h/2+28/v.zoom));check(v.surfaces[0].ui.style.cursor==='grab','dedicated rotation cursor');
+     send('pointermove',736,12,12);check(v.surfaces[0].ui.style.cursor==='default','unselected surface cursor');
+     v.page.items=v.page.items.filter(o=>o!==rect);
    }
    v.drawPages();await tick();v.setTool('shape');await tick();byLabel(v.contextEl,'正圆').click();
    drag(107,[315,200],[385,232]);await tick();const round=v.page.items.at(-1);
@@ -333,7 +369,7 @@ const source=`
    const preGroup=paired.map(o=>({width:o.width,w:o.w,h:o.h}));
    const gf=v.selectionFrame(),gx=gf.cx+gf.w/2,gy=gf.cy+gf.h/2;
    drag(120,[gx,gy],[gx+gf.w/7,gy+gf.h/7]);await tick();
-   check(paired.every((o,i)=>o.w>preGroup[i].w&&o.h>preGroup[i].h&&o.width===preGroup[i].width),'resizing a selected shape group does not scale either document stroke width');
+   check(paired.every((o,i)=>o.w>preGroup[i].w&&o.h>preGroup[i].h&&near(o.width,preGroup[i].width*(1+1/7))),'group scales each shape width proportionally while keeping their distinct values');
    await v.undo();await tick();
    const restoredGroup=groupIds.map(id=>v.page.items.find(o=>o.id===id));
    check(restoredGroup.every((o,i)=>near(o.w,preGroup[i].w)&&near(o.h,preGroup[i].h)&&o.width===preGroup[i].width),'group width and geometry after one undo');
@@ -386,7 +422,21 @@ const source=`
    const opts=byLabel(v.selectionBar,'More object actions');opts.click();await tick();
    check(panel().textContent.includes('Selected objects')&&button(panel(),'Deselect'),'English object menu and translated parameterized counts');
    check(englishShape.text==='原标签'&&englishShape.id===identity&&englishShape.shape==='rounded','English editor never localizes model IDs or user writing');
-   byLabel(panel(),'Close')?.click();v.releaseSurfaces();await v.pdfs.clear();
+   byLabel(panel(),'Close')?.click();
+   const anchor=v.root.createEl('button',{cls:'pb-button',text:'Transform test anchor'});anchor.focus();rememberAnchor(anchor);
+   const runTransform=async(scale,angle)=>{
+     const task=v.transform();await tick();
+     const fields=Array.from(panel().querySelectorAll('input'));
+     for(const [j,value] of [[0,angle],[1,scale]]){fields[j].value=String(value);fields[j].dispatchEvent(new Event('input',{bubbles:true}));}
+     const apply=Array.from(panel().querySelectorAll('button')).at(-1);apply.click();await task;await tick();
+   };
+   const beforeForm=englishShape.width??2,shapeWidth=englishShape.w;
+   await runTransform(135,0);
+   check(near(englishShape.width,beforeForm*1.35)&&near(englishShape.w,shapeWidth*1.35),'real selected transform form writes the same width factor to the model');
+   await runTransform(100,25);
+   check(near(englishShape.width,beforeForm*1.35),'rotation-only transform form retains numeric width');
+   v.releaseSurfaces();await v.pdfs.clear();
+
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
 `;
@@ -456,5 +506,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);client?.close();proc.kill();await closed.catch(()=>{});}
-  console.log('PASS accessible selection glyphs, native light/dark hover and narrow touch; real shape toolbar: fill and contour legacy cases, semantic connectors, constant-width resized oval, four quick-side buttons and paired undo, multiple draggable bends, endpoint rebind and invalid-drop cancellation.');
+  console.log('PASS accessible selection glyphs, native light/dark hover and narrow touch; real shape toolbar: fill and contour legacy cases, semantic connectors, fixed-edge resized oval and adjusted pen width, four quick-side buttons and paired undo, multiple draggable bends, endpoint rebind and invalid-drop cancellation.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

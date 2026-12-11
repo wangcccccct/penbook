@@ -1,5 +1,5 @@
 import type {Item, Point} from './model';
-import {axisResizable,objectFrame,resizeHandleAt,resizeFromFrame,type ResizeHandle,type ResizeFrame} from './shape-resize';
+import {axisResizable,objectFrame,resizeHandleAt,resizeFromFrame,resizedShapeWidth,type ResizeHandle,type ResizeFrame} from './shape-resize';
 
 type XY=[number,number];
 type Hold= {kind:'line';shape:Item;anchor:XY;tip:XY;grab:XY}
@@ -48,7 +48,8 @@ export function moveHeldShape(state:Hold,point:Point):{shape:Item;marker:XY}|und
     const bx=tip[0]+dx,by=tip[1]+dy;
     const x=Math.min(anchor[0],bx),y=Math.min(anchor[1],by),
       w=Math.max(1,Math.abs(bx-anchor[0])),h=Math.max(1,Math.abs(by-anchor[1]));
-    return {marker,shape:{...shape,x,y,w,h,bw:w,bh:h,rotation:0,
+    const oldLength=Math.hypot(tip[0]-anchor[0],tip[1]-anchor[1]),newLength=Math.hypot(bx-anchor[0],by-anchor[1]);
+    return {marker,shape:{...shape,x,y,w,h,bw:w,bh:h,rotation:0,...resizedShapeWidth(shape,w,h,oldLength>1e-9?newLength/oldLength:1),
       points:[[anchor[0]-x,anchor[1]-y,.5],[bx-x,by-y,.5]]}};
   }
   const {shape,frame,axis,dead,bearing}=state,marker:XY=[point[0],point[1]],v=vector(frame,point),r=length(v);
@@ -66,5 +67,5 @@ export function moveHeldShape(state:Hold,point:Point):{shape:Item;marker:XY}|und
   const d=(state.angle%(2*Math.PI))*180/Math.PI,rotation=shape.rotation+d;
   const sx=axis==='height'?1:scale,sy=axis==='width'?1:scale;
   const unchanged=Math.abs(scale-1)<1e-10&&Math.abs(d)<1e-9;
-  return {shape:unchanged?shape:{...shape,...resizeFromFrame(shape,frame,[sx,sy]),rotation},marker};
+  return {shape:unchanged?shape:{...shape,...resizeFromFrame(shape,frame,[sx,sy]),...resizedShapeWidth(shape,shape.w*sx,shape.h*sy),rotation},marker};
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';import {mkdtemp,rm} from 'node:fs/promis
 const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip nib browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
 const pdf=await PDFDocument.create(),page=pdf.addPage([225,180]),f=await pdf.embedFont(StandardFonts.Helvetica);page.drawRectangle({x:0,y:0,width:225,height:180,color:rgb(.92,.85,.74)});page.drawText('Crop fixture',{x:38,y:124,font:f,size:13});
 const scans=createCanvas(180,126),sc=scans.getContext('2d');sc.fillStyle='#ac9262';sc.fillRect(0,0,180,126);sc.fillStyle='#807061';sc.fillRect(0,63,180,63);
-const source=String.raw`import {moveContourNode} from './src/shape-contour';import {fitFreeShape} from './src/fit-shape';import {shapeCommands,shapeGeometry} from './src/shape-path';
+const source=String.raw`import {moveContourNode} from './src/shape-contour';import {objectFrame,resizeSelectionItem} from './src/shape-resize';import {fitFreeShape} from './src/fit-shape';import {shapeCommands,shapeGeometry} from './src/shape-path';
 import {snapConnector,refreshPageConnectors} from './src/connectors';import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,PDFNumber,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {flipSelectedShapes} from './src/shape-style';import {item} from './src/model';import {ANNOTATION_ATTACHMENT,importPdfPages} from './src/pdf-import';import {addObjectAnnotation} from './src/pdf-annotations';import {eraseStroke} from './src/erase';import {paintSelectionPng} from './src/selection-png';
 window.createEl=tag=>document.createElement(tag);window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
@@ -77,6 +77,29 @@ const fixedWidth=async(r,graphics)=>{
 const run=async()=>{
  const r=new Renderer(),graphics=new PDFs(),w=180,h=126;
  await fixedWidth(r,graphics);await graphics.clear();
+ // A model resize assigns the new scalar width before export. Probe a
+ // rotated shape's mutually perpendicular edges, not its pixel bbox.
+ {
+   const book=newBook('Selected scalar pen fixture'),p=book.pages[0];Object.assign(p,{width:500,height:330,paper:'blank',color:'#fff'});
+   const old={...item('shape',122,113,80,55,'#000000'),shape:'rectangle',width:5,rotation:27};
+   const f=objectFrame(old),o={...old,...resizeSelectionItem(old,f,{...f,w:f.w*1.6,h:f.h*1.3})};
+   const expected=5*Math.sqrt(1.6*1.3);p.items=[o];
+   check(Math.abs(o.width-expected)<1e-7,'one actual new width is in the model');
+   const a=o.rotation*Math.PI/180,c=Math.cos(a),s=Math.sin(a),cx=o.x+o.w/2,cy=o.y+o.h/2;
+   const probes=[[cx+o.h*s/2,cy-o.h*c/2,-s,c,expected],[cx+o.w*c/2,cy+o.w*s/2,-c,-s,expected]];
+   const measureBoth=(img,z,label)=>check(probes.every(p=>Math.abs(measure(img,p,z)-expected*z)<.9),label+' matches actual scalar width along both cross sections');
+   measureBoth(await graphics.canvas(p,book,r,1),1,'Canvas');
+   measureBoth(await graphics.canvas(p,book,r,2),2,'2x page zoom');
+   check(Math.abs(o.width-expected)<1e-7,'rendering at 2x does not modify model width');
+   const bg=await graphics.canvas(p,book,r,1,'background');
+   measureBoth(await renderSvg(p,bg,book,r),1,'SVG');
+   const bytes=await graphics.export(book,[p],r,'all');
+   book.resources.saved={type:'pdf',name:'selected.pdf',mime:'application/pdf',data:encode(bytes)};
+   measureBoth(await graphics.canvas({...p,items:[],background:{resource:'saved',page:0}},book,r,1),1,'PDF');
+   const back=await graphics.withDocument('saved',book,d=>importPdfPages(d,'saved','selected.pdf',book));
+   check(Math.abs(back[0].items[0].width-expected)<1e-7,'PDF annotation preserves updated editable scalar width');
+   await graphics.clear();
+ }
  const bent=fitFreeShape(Array.from({length:101},(_,i)=>[25+i,65+25*Math.sin(i/50*Math.PI),.5]),'#202020',3,1);
  const fitBook=newBook('Fitted SVG/PNG/PDF'),fitPage=fitBook.pages[0];
  Object.assign(fitPage,{width:w,height:h,paper:'blank',items:[bent]});
@@ -87,7 +110,7 @@ const run=async()=>{
    const [ax,ay]=path[at-1].slice(-2),[,bx,by,cx,cy,dx,dy]=path[at];
    const x=o.x+(ax+3*bx+3*cx+dx)/8,y=o.y+(ay+3*by+3*cy+dy)/8;
    const tx=dx+cx-bx-ax,ty=dy+cy-by-ay,n=Math.hypot(tx,ty);
-   for(const z of [1,2])check(Math.abs(measure(await graphics.canvas(fitPage,fitBook,r,z),[x,y,-ty/n,tx/n,o.width],z)-3*z)<.9,'fitted mark resizing preserves stroke width; zoom multiplies pixels');
+   for(const z of [1,2])check(Math.abs(measure(await graphics.canvas(fitPage,fitBook,r,z),[x,y,-ty/n,tx/n,o.width],z)-3*z)<.9,'renderer uses explicit width of imported fitted mark at any stored dimensions; zoom multiplies pixels');
  }
  fitPage.items=[bent];
  const fitCanvas=await graphics.canvas(fitPage,fitBook,r,1),fitPixels=snapshot(fitCanvas,w,h),fitBg=await graphics.canvas(fitPage,fitBook,r,1,'background');

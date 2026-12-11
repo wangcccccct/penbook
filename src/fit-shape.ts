@@ -65,13 +65,40 @@ export function fitFreeShape(raw:readonly Point[],color:string,width:number,zoom
  if(nodes.length<2)return null;
  // Smooth support nodes participate only where the local trace actually turns.
  // Long, collinear spans and genuine corners stay exact straight segments.
+ const signedBends=nodes.map((b,k)=>{
+   if(!closed&&(k===0||k===nodes.length-1)||corners.has(ids[k]))return 0;
+   const a=nodes[(k+nodes.length-1)%nodes.length],c=nodes[(k+1)%nodes.length];
+   const [ux,uy]=delta(a,b),[vx,vy]=delta(b,c);
+   return Math.atan2(ux*vy-uy*vx,ux*vx+uy*vy);
+ });
  const smooth=ids.flatMap((i,k)=>{
    if(corners.has(i)||!closed&&(k===0||k===ids.length-1))return [];
-   const a=nodes[(k+nodes.length-1)%nodes.length],b=nodes[k],c=nodes[(k+1)%nodes.length];
-   const local=Math.min(14*unit,distance(a,b)*.5,distance(b,c)*.5);
-   if(local<unit)return [];
-   const t=s(i),actualAngle=angle(delta(at(t-local),b),delta(b,at(t+local)));
-   return actualAngle>=.085?[k]:[];
+   const n=ids.length,t=s(i),b=nodes[k];
+   const previous=k?s(ids[k-1]):s(ids[n-1])-total,next=k<n-1?s(ids[k+1]):s(ids[0])+total;
+   // Compare curvature over these specific retained segments, rather than a
+   // fixed screen-space window. A large, shallow curve can turn <5° in 14px
+   // even when RDP has retained many genuine bends; drawing at higher zoom
+   // must not turn the same curve into a chain of straight chords.
+   const left=(t-previous)*.8,right=(next-t)*.8;
+   if(Math.min(left,right)<unit)return [];
+   const a=at(t-left),c=at(t+right),ma=at(t-left*.45),mc=at(t+right*.45);
+   const bend=angle(delta(a,b),delta(b,c));
+   if(bend<.006)return [];
+   // A corner concentrates its turn at the node. Curves also turn on the
+   // approaches, including a straight-to-curved transition on only one side.
+   const distributed=angle(delta(a,ma),delta(ma,b))+angle(delta(b,mc),delta(mc,c));
+   if(distributed>=.23*bend)return [k];
+   // At very sparse input rates each sample can lie on one RDP node. Its
+   // approaches are then straight even on a smooth broad arc. Only recover
+   // a continuous run of consistent *tiny* turns; leave isolated corners
+   // and explicit/notably angular paths as authored.
+   const own=signedBends[k],mag=Math.abs(own);
+   if(mag<.006||mag>.085)return [];
+   const agrees=(j:number)=>{
+     const index=closed?(j+n)%n:j,other=signedBends[index]??0;
+     return own*other>0&&Math.abs(other)>=mag*.42&&Math.abs(other)<=Math.min(.085,mag*2.4);
+   };
+   return agrees(k-1)&&agrees(k+1)||agrees(k-1)&&agrees(k-2)||agrees(k+1)&&agrees(k+2)?[k]:[];
  });
  let l=Infinity,r=-Infinity,t=Infinity,b=-Infinity;
  for(const [x,y] of nodes){l=Math.min(l,x);r=Math.max(r,x);t=Math.min(t,y);b=Math.max(b,y);}

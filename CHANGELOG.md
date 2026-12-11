@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.50
+
+- Drag a selection corner around its fixed opposite corner, or resize one edge without moving the opposite edge. The pointer follows each handle’s direction; shorter edges use dots and compact corners.
+- Resizing a shape updates its editable stroke width. Curves stay smooth when thickened; nonuniform resizing does not stretch the painted outline. Page zoom is unchanged.
+
 ## 0.3.49
 
 - The table tool first draws a placement frame on the page, then asks for rows and columns. Clicking alone does not open a dialog, and existing tables remain editable as before.

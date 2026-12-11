@@ -13,7 +13,7 @@ import { movableUnits,movingEdges,snapOffset,targetEdges } from './src/selection
 import { defaultLassoFilters,editableSelection,lassoFiltersOf,lassoKinds,lassoModeOf,lassoSelectAll,lassoSelection,rectangularPath } from './src/lasso-options';
 import { EDIT_ACTIONS,SELECTION_ACTIONS } from './src/shortcuts';
 import { clone,contains,item } from './src/model';
-import { axisResizable, resizeHandleAt, resizeFactors, resizeFromFrame } from './src/shape-resize';
+import { axisResizable, resizeHandleAt, selectedResizeFrame, selectedResizeCursor, resizeSelectionItem } from './src/shape-resize';
 import { connectorHit, connectorItemPath, validConnector, watchConnectorGeometry } from './src/connectors';
 export { item,lassoFiltersOf,lassoModeOf };
 const t=(key,...args)=>args.reduce((text,value,index)=>text.split('{'+index+'}').join(value??''),key);
