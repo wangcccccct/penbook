@@ -11,7 +11,7 @@ import {normalizeWritingLines,type WritingLineSettings} from './writing-zoom';
 import {defaultLassoFilters,lassoFiltersOf,lassoModeOf,type LassoFilters,type LassoMode} from './lasso-options';
 import {issues,issueLabels,type Issue} from './diagnostics';
 import {backend,desktop,full,kind,metadata,initializeDesktop} from './storage-v2/bridge';
-import { Plugin, PluginSettingTab, Notice, TFile, normalizePath, Modal, MarkdownView, Platform, type WorkspaceLeaf, type Setting, type SettingDefinitionItem } from 'obsidian';
+import { Plugin, PluginSettingTab, Notice, TFile, normalizePath, Modal, Platform, type MarkdownView, type WorkspaceLeaf, type Setting, type SettingDefinitionItem } from 'obsidian';
 import { newBook, Notebook, Paper, Pen, InkProfile } from './model';
 import { localizedPaperNames, notebookWizard, PAPER_NAMES } from './templates';
 import { PRESET_COLORS } from './palette';
@@ -165,8 +165,8 @@ export default class PenbookPlugin extends Plugin {
       docs.set(doc,installOpenFileIntents(doc,this.migrationIntent,{
         file:path=>this.app.vault.getFileByPath(path),
         link:(target,anchor)=>{
-          const source=workspace.getLeavesOfType('markdown').find(({view})=>view instanceof MarkdownView&&view.containerEl.contains(anchor))?.view;
-          if(!(source instanceof MarkdownView)||!source.file)return;
+          const source=workspace.getLeavesOfType('markdown').find(({view})=>view.getViewType()==='markdown'&&view.containerEl.contains(anchor))?.view as MarkdownView|undefined;
+          if(!source?.file)return;
           return this.app.metadataCache.getFirstLinkpathDest(target,source.file.path);
         },
         eligible:path=>!inUse(path),

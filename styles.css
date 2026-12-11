@@ -344,3 +344,9 @@
 
 .pb-shape-label-clip{position:fixed;z-index:var(--layer-popover,100);overflow:hidden;pointer-events:none}
 .pb-shape-label-clip .pb-inline-shape-label{position:absolute;padding:2px;overflow:auto;resize:none;font-family:sans-serif;font-weight:normal;font-style:normal;line-height:1.28;text-align:center}
+.pb-pages>.pb-sheet{width:calc(var(--pb-page-width)*var(--pb-page-zoom,1));height:calc(var(--pb-page-height)*var(--pb-page-zoom,1))}
+.pb-stage{overflow-anchor:none}
+.pb-pages.pb-zoom-preview{transform-origin:var(--pb-preview-origin-x) var(--pb-preview-origin-y);transform:translate(var(--pb-preview-x),var(--pb-preview-y)) scale(var(--pb-preview-zoom));will-change:transform}
+.pb-text-layer.pb-text-zoom-stale{width:var(--pb-text-size);height:var(--pb-text-size);transform-origin:0 0;transform:scale(var(--pb-text-zoom))}
+.pb-pages:not(.pb-horizontal):not(.pb-spread){width:max-content;min-width:100%}
+.pb-page-card canvas.pb-thumb-lazy{aspect-ratio:var(--pb-thumb-ratio);object-fit:fill;background:var(--background-primary)}

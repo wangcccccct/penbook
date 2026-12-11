@@ -1,9 +1,11 @@
-## Penbook 0.3.38
+## Penbook 0.3.39
 
-- Legacy V1 notebooks upgrade in place when explicitly reopened from the desktop file explorer or the Penbook library. Restoring a tab or starting Obsidian does not upgrade it. The normal context-menu upgrade is no longer needed.
-- Penbook verifies the new notebook before writing it to the original path and keeps the old bytes in a hidden backup. If a migration is interrupted and the original path is missing, use **Recover interrupted notebook migration** and enter the original vault-relative path. The recovery command never overwrites a file at that path.
+- Large notebooks now default to continuous scrolling, without forcing single-page mode.
+- Trackpad pinch and touch zoom keep the paper point under the pointer. The editor updates only nearby pages and refreshes PDF detail after the gesture settles.
+- Text box now uses a boxed T; Writing zoom uses the previous Text box icon.
 
 ## 简体中文
 
-- 从桌面文件列表或 Penbook 笔记本列表重新打开旧 V1 笔记本时，会在原路径自动升级。启动时恢复的标签和当前已开的文档不迁移，已移除日常右键升级选项。
-- 新版本校验完成后才写到原路径，旧文件保留在隐藏备份里。若中断后原路径暂时不见，用命令面板的「恢复中断的笔记本迁移」并输入原来的库内路径；不会覆盖该路径的新文件。
+- 大笔记本也默认连续滚动，不再自动切到单页。
+- 触控板捏合缩放跟随指针，只挂载附近页面，停止缩放后恢复清晰 PDF。
+- 文本框换成方框里的 T，放大书写沿用原文本框图标。

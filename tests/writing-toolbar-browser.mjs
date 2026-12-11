@@ -8,6 +8,7 @@ import {createServer} from 'node:http';
 import {build} from 'esbuild';
 import {pdfAssetsPlugin,pdfWorkerSourcePlugin} from '../build-support.mjs';
 
+const originalTextboxPath=[...(await readFile('node_modules/@phosphor-icons/core/assets/regular/textbox.svg','utf8')).matchAll(/<path\b[^>]*\bd="([^"]+)"/g)].map(m=>m[1]).join(' ');
 const browser=process.env.PENBOOK_TEST_BROWSER;
 if(!browser){console.log('Skip writing toolbar browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
 const stub={name:'obsidian-test',setup:b=>{
@@ -131,13 +132,18 @@ const source=`
    pointer(surface,'pointermove',10,50,65,.5,'touch');pointer(surface,'pointermove',11,220,115,.5,'touch');
    check(view.stage.scrollTop>pan+20&&view.zoom===old,'locked pinch pans centroid without accidental zoom');
    pointer(surface,'pointerup',10,50,65,0,'touch');pointer(surface,'pointerup',11,220,115,0,'touch');await tick();
-   const magnifier=view.contextEl.querySelector('[aria-label="放大书写"]');magnifier.click();await tick();
+   const magnifier=view.contextEl.querySelector('[aria-label="放大书写"]');const zoomPath=magnifier.querySelector('path').getAttribute('d');
+   const box=view.root.querySelector('button[aria-label="文本框"] path');
+   check(!!box&&box.getAttribute('d').includes('M80 80H176V96H136V176H120V96H80Z'),'boxed T is the text tool');
+   check(zoomPath===${JSON.stringify(originalTextboxPath)},'writing zoom reuses the exact former Textbox outline');
+   magnifier.click();await tick();
    const lens=view.root.querySelector('.pb-zoom-vector'),area=lens.getAttribute('viewBox');
    view.root.querySelector('[aria-label="放大书写区域"]').click();await tick();
    check(lens.getAttribute('viewBox')!==area&&view.zoom===old,'independent writing magnifier still zooms');
    lock().click();check(lock().getAttribute('aria-pressed')==='false','unlock remains reachable');
    const wheel2=new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:true,deltaY:-45});view.stage.dispatchEvent(wheel2);
-   check(view.zoom>old&&JSON.stringify(view.book)===before,'unlock restores zoom and nothing changed notebook/selection history');
+   await wait(()=>view.zoom>old,'unlocked wheel zoom settles');
+   check(JSON.stringify(view.book)===before,'zoom did not change notebook/selection history');
    await view.onClose();
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));

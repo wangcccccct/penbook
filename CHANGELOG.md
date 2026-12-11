@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.39
+
+- Continuous scrolling is now the default even for large notebooks. Mount only nearby pages, preserve the pointer's paper location through trackpad zoom and touch pinch, and refresh sharp PDF pixels after the gesture settles.
+- Text box now uses a boxed T. Writing zoom reuses the previous Text box icon.
+
 ## 0.3.38
 
 - When you explicitly reopen a V1 notebook through the desktop file explorer or Penbook, Penbook now verifies and upgrades it in place. Restored or already-open tabs are left alone. Removed the normal context-menu migration entry. The source is archived, and interrupted or conflicting transactions do not overwrite another writer’s file.

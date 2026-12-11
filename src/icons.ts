@@ -82,7 +82,9 @@ const penNib=outline(penNibSvg);
 const eraser=outline(eraserSvg);
 const lasso=outline(lassoSvg);
 const shapes=outline(shapesSvg);
-const textBox=outline(textBoxSvg);
+// Preserve the original Textbox asset for writing magnification.
+const writingZoom=outline(textBoxSvg);
+const textBox='M56 24H200A32 32 0 0 1 232 56V200A32 32 0 0 1 200 232H56A32 32 0 0 1 24 200V56A32 32 0 0 1 56 24ZM56 40A16 16 0 0 0 40 56V200A16 16 0 0 0 56 216H200A16 16 0 0 0 216 200V56A16 16 0 0 0 200 40ZM80 80H176V96H136V176H120V96H80Z';
 const note=outline(noteSvg);
 const link=outline(linkSvg);
 const table=outline(tableSvg);
@@ -150,7 +152,7 @@ const tape=outline(tapeSvg);
 const dot=outline(dotSvg);
 const diamond=outline(diamondSvg);
 
-export const ICONS={pen:penNib,eraser,lasso,shape:shapes,text:textBox,sticky:note,link,table,hand,undo,redo,plus,import:importIcon,export:exportIcon,read:book,fullscreen,more,sidebar,previous:left,next:right,minus,fit,copy,paste,delete:trash,palette,rotate,front,back,lock,unlock,group,ungroup,edit,crop,move,bookmark,notebook,settings,pdf,image,file,print,search};
+export const ICONS={pen:penNib,eraser,lasso,shape:shapes,text:textBox,writingZoom,sticky:note,link,table,hand,undo,redo,plus,import:importIcon,export:exportIcon,read:book,fullscreen,more,sidebar,previous:left,next:right,minus,fit,copy,paste,delete:trash,palette,rotate,front,back,lock,unlock,group,ungroup,edit,crop,move,bookmark,notebook,settings,pdf,image,file,print,search};
 export type IconName=keyof typeof ICONS;
 export const ERASER_ICONS={stroke:eraser,pixel:eraser};
 export const SELECT_ALL_ICON=selectAll;
@@ -184,7 +186,7 @@ export function dropdownIcon(el:HTMLElement){return pathIcon(el,down,18);}
 /** Pass the canonical action title, never the localized tooltip or accessible name. */
 export function actionIcon(title:string):IconName{
   if(title==='移动或复制选区到其他页')return 'move';
-  const exact:Record<string,IconName>={'钢笔':'pen','橡皮擦':'eraser','套索选择':'lasso','形状':'shape','文本框':'text','便签':'sticky','链接':'link','表格':'table','平移':'hand','显示或隐藏页面列表':'sidebar','沉浸模式':'fullscreen','笔记本与页面选项':'more','上一页':'previous','下一页':'next','缩小':'minus','放大':'plus','适合宽度':'fit','移到顶层':'front','移到底层':'back','取消组合':'ungroup'};
+  const exact:Record<string,IconName>={'钢笔':'pen','橡皮擦':'eraser','套索选择':'lasso','形状':'shape','文本框':'text','放大书写':'writingZoom','便签':'sticky','链接':'link','表格':'table','平移':'hand','显示或隐藏页面列表':'sidebar','沉浸模式':'fullscreen','笔记本与页面选项':'more','上一页':'previous','下一页':'next','缩小':'minus','放大':'plus','适合宽度':'fit','移到顶层':'front','移到底层':'back','取消组合':'ungroup'};
   if(exact[title])return exact[title];
   if(title.startsWith('删除'))return 'delete';
   if(title==='更多书写工具')return 'more';
