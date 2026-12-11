@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createDoc,openDoc} from '../src/storage-v2/doc.mjs';
+const {outputFiles:[bundle]}=await build({stdin:{contents:"export * from './src/adjacent-transfer';export {newBook,newPage,item} from './src/model';export {installHooks} from './src/storage-v2/hooks';",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node'});
+const {pointInSheet,planAdjacentDrop,transferableBounds,transferableSelection,newBook,newPage,item,installHooks}=await import('data:text/javascript;base64,'+Buffer.from(bundle.text).toString('base64'));
+const book=newBook(),p=book.pages[0],q=newPage(),r=newPage();book.pages.push(q,r);
+q.width=160;q.height=100;q.backgroundRotation=90;q.backgroundCrop={x:.1,y:.3,w:.82,h:.61};
+const a={...item('shape',60,30,70,40,'#234455'),shape:'arrow',shapeMirror:1,points:[[8,7,.5],[61,33,.5]],rotation:36,group:'g'};
+const b={...item('image',96,42,15,20,'#223255'),resource:'img',rotation:-18,group:'g'};
+const existing=item('shape',0,0,30,30,'#999ccc');
+book.resources.img={type:'image',name:'fixture',mime:'image/png',data:'AAAA'};
+p.items.push(a,b,existing);
+const ids=new Set([a.id]),group=transferableSelection(book,p,ids);
+assert.deepEqual(group,[a,b]);
+const sample={left:60,top:45,width:320,height:200,right:380,bottom:245},clip={left:70,top:100,right:300,bottom:220};
+assert.deepEqual(pointInSheet(clip,sample,170,125,q),{x:55,y:40});
+assert.equal(pointInSheet(clip,sample,170,86,q),undefined);
+const grab={x:90,y:55},drop={x:155,y:98},extent=transferableBounds(group);
+const plan=planAdjacentDrop(book,p,q,ids,group,grab,drop,extent);
+assert.ok(plan);
+assert.deepEqual(plan.sourceItems,[existing]);
+assert.equal(plan.moved[0].id,a.id);assert.equal(plan.moved[1].resource,b.resource);
+assert.deepEqual(plan.moved[0].points,a.points);
+assert.equal(plan.moved[0].shapeMirror,1);assert.equal(plan.moved[1].rotation,-18);
+assert.ok(Math.abs(plan.moved[0].x-a.x+extent.right-q.width)<1e-6,'clamped group edge using rotated padded bounds');
+assert.equal(plan.moved[1].x-plan.moved[0].x,b.x-a.x);
+assert.equal(p.items[0].x,60);assert.equal(q.items.length,0);
+assert.equal(planAdjacentDrop(book,p,r,ids,group,grab,drop),undefined);
+q.locked=true;assert.equal(planAdjacentDrop(book,p,q,ids,group,grab,drop),undefined);delete q.locked;
+const hidden={...q};Object.defineProperty(hidden,'items',{get(){throw Error('must not materialize hidden sibling');}});
+book.pages[1]=hidden;installHooks({pendingPage:page=>page===hidden});
+assert.equal(planAdjacentDrop(book,p,hidden,ids,group,grab,drop),undefined);book.pages[1]=q;
+b.locked=true;assert.deepEqual(transferableSelection(book,p,ids),[]);delete b.locked;
+b.pdfAnnotationId='R1';assert.deepEqual(transferableSelection(book,p,ids),[]);delete b.pdfAnnotationId;
+q.items.push({...existing,id:a.id});assert.equal(planAdjacentDrop(book,p,q,ids,group,grab,drop),undefined);q.items=[];
+const path=await mkdtemp(join(tmpdir(),'penbook-adjacent-v2-'));
+try{
+ const file=join(path,'adjacent.penbook');await createDoc(file,book);
+ const db=await openDoc(file),from=db.book.pages[0],to=db.book.pages[1],expected=transferableSelection(db.book,from,ids);
+ const tx=planAdjacentDrop(db.book,from,to,ids,expected,grab,drop);
+ from.items=tx.sourceItems;to.items=tx.targetItems;await db.save(db.capture());await db.close();
+ const reopened=await openDoc(file);try{
+   assert.ok(!reopened.book.pages[0].items.some(o=>o.id===a.id));
+   assert.deepEqual(reopened.book.pages[1].items.map(o=>o.id),[a.id,b.id]);
+   assert.equal(reopened.book.pages[1].items[1].resource,'img');
+   assert.equal(reopened.book.pages[1].backgroundRotation,90);
+   assert.deepEqual(reopened.book.pages[1].backgroundCrop,q.backgroundCrop);
+   assert.equal(reopened.book.pages[2].items.length,0);
+ }finally{await reopened.close();}
+}finally{await rm(path,{recursive:true,force:true});}
+console.log('PASS adjacent transfer: page clipping, group fidelity, whole-object clamping, non-adjacent/locked/native/lazy and duplicate refusal, V2 reopen');

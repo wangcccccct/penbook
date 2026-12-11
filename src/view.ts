@@ -28,6 +28,7 @@ import { Notebook, Page, Item, Point, Pen, Shape, Paper, InkProfile, Resource, D
 import { Renderer, usesMultiply } from './render';
 import { PDFs } from './pdf';
 import { copyPages } from './page-transfer';
+import {planAdjacentDrop,pointInSheet,transferableBounds,transferableSelection} from './adjacent-transfer';
 import { form, pickFile, localFile, confirmAction, sizeControl, popover, rememberAnchor, toolAnchor, dismissPopoverFor, editTable } from './dialogs';
 import { icon, pathIcon, dropdownIcon, PEN_ICONS, SHAPE_ICONS, ERASER_ICONS, SELECT_ALL_ICON, LASER_ICON, UI_ICONS, ICONS, actionIcon } from './icons';
 import { panelHeader, section, row, toggle, slider, cards } from './panels';
@@ -66,7 +67,8 @@ interface Surface {page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSV
 interface SelectionFrame {cx:number;cy:number;w:number;h:number;angle:number;}
 type ScratchRoute={id:string;classify?:ExternalScratchClassifier};
 type ScratchAction={marks:Item[];text?:{item:Item;before:string|undefined;after:string}};
-interface Gesture { scratch?:{book:Notebook;started:number;released?:number;zoom:number;before:ReadonlyMap<string,Item>;text?:ReturnType<typeof scratchTextBaseline>;route?:ScratchRoute}; lassoPath?:'free'|'rectangle';lassoMoved?:boolean;ruler?:RulerLatch; snap?:{source:ReturnType<typeof movingEdges>;targets:ReturnType<typeof targetEdges>;grid:number};zoomInput?:ZoomInput;pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;holdShape?:NonNullable<ReturnType<typeof startHeldShape>>;holdMarker?:[number,number];holdReleased?:boolean;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
+interface PageDrag {book:Notebook;ids:Set<string>;revision:number;moving:Item[];peers:Surface[];transferable:Item[];bounds?:ReturnType<typeof transferableBounds>;preview?:[number,number][];target?:Surface;last?:[number,number];release?:[number,number]}
+interface Gesture { pageDrag?:PageDrag; scratch?:{book:Notebook;started:number;released?:number;zoom:number;before:ReadonlyMap<string,Item>;text?:ReturnType<typeof scratchTextBaseline>;route?:ScratchRoute}; lassoPath?:'free'|'rectangle';lassoMoved?:boolean;ruler?:RulerLatch; snap?:{source:ReturnType<typeof movingEdges>;targets:ReturnType<typeof targetEdges>;grid:number};zoomInput?:ZoomInput;pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;holdShape?:NonNullable<ReturnType<typeof startHeldShape>>;holdMarker?:[number,number];holdReleased?:boolean;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
 
 export class PenbookView extends FileView {
   private writingZoom?:WritingZoom;
@@ -218,7 +220,7 @@ export class PenbookView extends FileView {
     this.contextEl.addEventListener('scroll',()=>this.updateToolbarEdges(),{passive:true});this.contextEl.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&this.contextEl.scrollWidth>this.contextEl.clientWidth){e.preventDefault();this.contextEl.scrollLeft+=e.deltaY;}},{passive:false});
     this.drawToolbar();if(audio)this.root.appendChild(audio);
     const workspace=this.root.createDiv('pb-workspace');this.sidebar=workspace.createDiv('pb-sidebar');this.stage=workspace.createDiv('pb-stage');this.pagesEl=this.stage.createDiv('pb-pages');this.footer=this.root.createDiv('pb-footer');
-    this.stage.addEventListener('scroll',()=>{this.queuePageTracking();const s=this.surfaces.find(s=>s.page===this.page);if(s&&this.selection.size)this.paintUI(s,undefined,this.gesture?.tool==='lasso'&&!this.gesture.mode?this.gesture.points:undefined);},{passive:true});
+    this.stage.addEventListener('scroll',()=>{this.refreshPageDrop();this.queuePageTracking();const s=this.surfaces.find(s=>s.page===this.page);if(s&&this.selection.size)this.paintUI(s,undefined,this.gesture?.tool==='lasso'&&!this.gesture.mode?this.gesture.points:undefined);},{passive:true});
     this.drawSidebar();this.drawPages();this.drawFooter();this.updateSelectionBar();
     this.stage.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey){e.preventDefault();this.setZoom(this.zoom*(e.deltaY>0?.9:1.1));}},{passive:false});if(scroll)this.contentEl.win.requestAnimationFrame(()=>{if(this.stage?.isConnected){this.stage.scrollLeft=scroll.left;this.stage.scrollTop=scroll.top;}});
   }
@@ -1095,6 +1097,13 @@ export class PenbookView extends FileView {
     if(tool==='lasso'){
       if(frame&&selectionHit){this.gesture.mode=selectionHit;this.gesture.frame=frame;const moving=movableUnits(this.page.items,this.selection).flatMap(u=>u.items);
         this.gesture.original=clone(moving);
+        if(selectionHit==='move'&&moving.length&&this.layout!=='single'&&!input&&e.pointerType!=='touch'&&e.button===0){
+          const ids=new Set(this.selection),transferable=transferableSelection(this.book,s.page,ids);
+          const pages=[this.book.pages[this.index-1],this.book.pages[this.index+1]];
+          const peers=this.surfaces.filter(other=>pages.includes(other.page));
+          this.gesture.pageDrag={book:this.book,ids,revision:this.selectionImageRevision,moving,peers,transferable,
+            bounds:transferable.length&&peers.length?transferableBounds(transferable):undefined};
+        }
         if(selectionHit==='move'&&moving.length&&(this.snapGrid||this.snapObjects)){
           const pinned=new Set(moving.map(o=>o.id));
           this.gesture.snap={source:movingEdges(moving),targets:this.snapObjects?targetEdges(this.page.items.filter(o=>!pinned.has(o.id))):{x:[],y:[]},grid:this.snapGrid?this.page.spacing:0};
@@ -1103,6 +1112,94 @@ export class PenbookView extends FileView {
     }
     if(tool==='eraser'){this.queueErase(this.gesture,pt,pt);this.paintUI(s,undefined,undefined,pt);}
     if(tool==='laser')this.laserPoint(s,pt,true);
+  }
+  private pageDropHit(g:Gesture,x:number,y:number){
+    const drag=g.pageDrag;
+    if(!drag||!this.valid||this.reading||this.closed||this.tool!=='lasso'||this.layout==='single'||this.book!==drag.book||
+      this.page!==g.surface.page||g.surface.page.locked||this.selectionImageRevision!==drag.revision||
+      this.selection.size!==drag.ids.size||Array.from(drag.ids).some(id=>!this.selection.has(id)))return;
+    const stage=this.stage.getBoundingClientRect();
+    // The active selection Canvas is reparented above the stage. Skip only
+    // that capture overlay; other UI at the pointer remains a drop blocker.
+    const element=this.contentEl.doc.elementsFromPoint(x,y).find(node=>node!==g.surface.ui);
+    const sheet=element?.closest('.pb-sheet');if(!sheet)return;
+    const surface=sheet===g.surface.sheet?g.surface:drag.peers.find(peer=>peer.sheet===sheet);
+    if(!surface?.visible||!surface.backgroundReady||surface.page.locked||surface.epoch!==this.renderEpoch)return;
+    const point=pointInSheet(stage,surface.sheet.getBoundingClientRect(),x,y,surface.page);
+    if(point)return {surface,point};
+  }
+  private setPageDrop(drag:PageDrag,target?:Surface){
+    if(drag.target===target)return;
+    drag.target?.sheet.removeClass('pb-page-drop-target');
+    drag.target=target;
+    target?.sheet.addClass('pb-page-drop-target');
+  }
+  private resetPageDragPreview(g:Gesture){
+    const drag=g.pageDrag,positions=drag?.preview,original=g.original;
+    if(!drag||!positions||!original)return false;
+    drag.preview=undefined;
+    if(!drag.book.pages.includes(g.surface.page)||this.book!==drag.book||unloaded(g.surface.page))return false;
+    const current=new Set(g.surface.page.items);
+    let changed=false;
+    for(const [i,item] of drag.moving.entries()){
+      const old=original[i],latest=positions[i];
+      if(!current.has(item)||item.x!==latest[0]||item.y!==latest[1])continue;
+      if(item.x!==old.x||item.y!==old.y){item.x=old.x;item.y=old.y;changed=true;}
+    }
+    return changed;
+  }
+  private refreshPageDrop(){
+    const g=this.gesture;
+    if(g?.pageDrag?.last)this.previewPageDrop(g,...g.pageDrag.last);
+  }
+  private previewPageDrop(g:Gesture,x:number,y:number){
+    const drag=g.pageDrag;if(!drag)return false;
+    drag.last=[x,y];
+    const hit=this.pageDropHit(g,x,y);
+    if(hit?.surface===g.surface){
+      this.setPageDrop(drag);
+      const current=new Set(g.surface.page.items);
+      if(drag.moving.every(item=>current.has(item)&&!item.locked))return true;
+      if(this.resetPageDragPreview(g))this.repaint();
+      return false;
+    }
+    if(this.resetPageDragPreview(g))this.repaint();
+    const grab={x:g.start[0],y:g.start[1]};
+    const target=hit?.surface;
+    if(target&&drag.target===target)return false;
+    const possible=hit&&target&&drag.bounds&&planAdjacentDrop(drag.book,g.surface.page,target.page,drag.ids,drag.transferable,grab,hit.point,drag.bounds);
+    this.setPageDrop(drag,possible?target:undefined);
+    return false;
+  }
+  private finishPageDrop(g:Gesture,commit:boolean){
+    const drag=g.pageDrag;
+    if(!drag)return false;
+    this.setPageDrop(drag);
+    const hit=commit&&drag.release?this.pageDropHit(g,...drag.release):undefined;
+    if(hit?.surface===g.surface&&g.original){
+      const x=hit.point.x-g.start[0],y=hit.point.y-g.start[1],snap=g.snap;
+      const dx=snap?snapOffset(x,'x',snap.source,snap.targets.x,snap.grid,8/this.zoom):x,
+        dy=snap?snapOffset(y,'y',snap.source,snap.targets.y,snap.grid,8/this.zoom):y;
+      const current=new Set(g.surface.page.items);
+      if(drag.moving.every((item,i)=>current.has(item)&&!item.locked&&
+        item.x===(drag.preview?.[i][0]??g.original![i].x)&&item.y===(drag.preview?.[i][1]??g.original![i].y))){
+        drag.moving.forEach((item,i)=>{item.x=g.original![i].x+dx;item.y=g.original![i].y+dy;});
+        return false; // ordinary in-page move and existing undo
+      }
+    }
+    const reset=this.resetPageDragPreview(g);
+    const source=g.surface.page;
+    const plan=hit&&hit.surface!==g.surface&&drag.bounds?planAdjacentDrop(drag.book,source,hit.surface.page,drag.ids,drag.transferable,
+      {x:g.start[0],y:g.start[1]},hit.point,drag.bounds):undefined;
+    if(hit&&plan){
+      const before=this.snapshot(),target=hit.surface;
+      source.items=plan.sourceItems;target.page.items=plan.targetItems;
+      this.activate(target);
+      this.selection=new Set(plan.moved.map(o=>o.id));this.changed(before);this.drawSidebar();
+      void this.run(()=>this.paint(g.surface));this.repaint();
+    }else if(reset){if(this.page===source)this.repaint();else void this.run(()=>this.paint(g.surface));}
+    else if(g.surface.sheet.isConnected)this.paintUI(g.surface);
+    return true; // outside, invalid, or cross-page transaction: do not also commit a local move
   }
   private pointerMove(e:PointerEvent,s:Surface){
     if(e.pointerType==='pen')this.lastPen=Date.now();
@@ -1120,10 +1217,12 @@ export class PenbookView extends FileView {
     const packet=g.tool==='pen'?appendInkPacket(e,g.points,r,g.surface.page.width,g.surface.page.height,this.plugin.settings.pressure,mapPoint):undefined;
     const raw=packet?.latest??this.point(e,g.surface,r),pt=!packet&&mapPoint?mapPoint(raw):raw,last=g.last;
     if(g.tool==='hand'){this.stage.scrollLeft-=(pt[0]-last[0])*this.zoom;this.stage.scrollTop-=(pt[1]-last[1])*this.zoom;g.last=this.point(e,g.surface);return;}
+    if(g.pageDrag&&!this.previewPageDrop(g,e.clientX,e.clientY))return;
     if(g.mode&&g.original&&g.frame){const rawX=pt[0]-g.start[0],rawY=pt[1]-g.start[1],snap=g.snap,dx=snap?snapOffset(rawX,'x',snap.source,snap.targets.x,snap.grid,8/this.zoom):rawX,dy=snap?snapOffset(rawY,'y',snap.source,snap.targets.y,snap.grid,8/this.zoom):rawY,f=g.frame,c=Math.cos(f.angle),s=Math.sin(f.angle),start=this.framePoint(g.start,f),p=this.framePoint(pt,f);
       const scaleX=Math.max(.05,Math.min(20,1+(p.x-start.x)/Math.max(1,f.w))),scaleY=Math.max(.05,Math.min(20,1+(p.y-start.y)/Math.max(1,f.h))),a=Math.atan2(pt[1]-f.cy,pt[0]-f.cx)-Math.atan2(g.start[1]-f.cy,g.start[0]-f.cx),anchorX=f.cx-f.w/2*c+f.h/2*s,anchorY=f.cy-f.w/2*s-f.h/2*c;
       if(g.mode==='rotate')this.selectionAngle=f.angle+a;
       for(const original of g.original){const o=this.page.items.find(o=>o.id===original.id)!;if(g.mode==='move'){o.x=original.x+dx;o.y=original.y+dy;}else if(g.mode==='rotate'){const x=original.x+original.w/2-f.cx,y=original.y+original.h/2-f.cy;o.x=f.cx+x*Math.cos(a)-y*Math.sin(a)-original.w/2;o.y=f.cy+x*Math.sin(a)+y*Math.cos(a)-original.h/2;o.rotation=original.rotation+a*180/Math.PI;}else{const centerX=original.x+original.w/2-anchorX,centerY=original.y+original.h/2-anchorY,localX=centerX*c+centerY*s,localY=-centerX*s+centerY*c,oW=original.w*scaleX,oH=original.h*scaleY,scaledX=localX*scaleX,scaledY=localY*scaleY;o.w=oW;o.h=oH;o.x=anchorX+scaledX*c-scaledY*s-o.w/2;o.y=anchorY+scaledX*s+scaledY*c-o.h/2;if(original.kind==='shape'){o.points=original.points?.map(([x,y,p])=>[x*scaleX,y*scaleY,p]);o.bw=o.w;o.bh=o.h;}else if(original.kind==='stroke'){o.points=original.points?.map(([x,y,p])=>[x*scaleX,y*scaleY,p]);o.frozenInk=original.frozenInk?.map(ring=>ring.map(([x,y])=>[x*scaleX,y*scaleY]));o.eraseMasks=original.eraseMasks?.map(poly=>poly.map(ring=>ring.map(([x,y])=>[x*scaleX,y*scaleY])));o.bw=o.w;o.bh=o.h;}else if(original.kind==='sticky'||original.kind==='text'){o.bw=o.w;o.bh=o.h;}}}
+      if(g.pageDrag)g.pageDrag.preview=g.pageDrag.moving.map(o=>[o.x,o.y]);
       g.last=pt;this.repaint();return;
     }
     if(g.tool==='laser'){this.laserPoint(g.surface,pt);}
@@ -1151,6 +1250,7 @@ export class PenbookView extends FileView {
   private pointerUp(e:PointerEvent){
     if(this.touches.has(e.pointerId)){this.touches.delete(e.pointerId);if(this.touches.size<2)this.pinch=undefined;if(!this.touches.size){this.drawPages();this.drawFooter();}return;}
     if(this.gesture?.pointer===e.pointerId){const g=this.gesture;const raw=this.point(e,g.surface,g.zoomInput?.rect),end=g.ruler?projectRulerStroke(raw,g.ruler):raw;if(g.tool==='eraser'&&!g.ending)this.queueErase(g,g.last,end);g.last=end;
+      if(g.pageDrag)g.pageDrag.release=[e.clientX,e.clientY];
       if(g.lassoPath){if(Math.hypot(end[0]-g.start[0],end[1]-g.start[1])*this.zoom>=3)g.lassoMoved=true;
         if(g.lassoPath==='rectangle')g.points=rectangularPath(g.start,end,true);
         else if(g.lassoMoved)g.points.push(end);}
@@ -1167,6 +1267,7 @@ export class PenbookView extends FileView {
     if(current?.tool==='eraser'&&!current.finalized&&commit){return current.ending??(current.ending=this.finishEraser(current));}
     if(current?.tool==='eraser'&&!commit)this.backgroundEraser.stop();
     if(this.shapeTimer!==undefined)this.contentEl.win.clearTimeout(this.shapeTimer);this.shapeTimer=undefined;const g=this.gesture;if(!g)return;this.gesture=undefined;if(g.zoomInput)this.writingZoom?.preview();
+    if(g.pageDrag&&this.finishPageDrop(g,commit))return;
     if(g.holdShape&&(!commit||!g.holdReleased||g.surface.page.locked)){if(g.zoomInput)this.writingZoom?.abortStrokeCapture(g.pointer);this.paintUI(g.surface);return;}
     if(g.tool==='laser'){if(this.laserTrail){if(commit){this.laserTrail.releasedAt=performance.now();this.animateLaser();}else this.laserTrail=undefined;}this.paintUI(g.surface);return;}
     if(!commit){if(!g.before||g.tool==='pen'){this.paintUI(g.surface);return;}Object.assign(this.book,clone(g.before));this.index=Math.min(this.index,this.book.pages.length-1);this.selection.clear();if(this.valid&&this.root)this.render();return;}

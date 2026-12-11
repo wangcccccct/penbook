@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.23
+
+- Drag an editable selection to a visible adjacent page in continuous or two-page view, with a clear drop target and one undo.
+- Preserve object identities, groups, resources and proportions. Cancel on outside or locked targets without changing the selection.
+
 ## 0.3.22
 
 - Keep a local gallery of reusable PNG, JPEG, and first-page PDF paper templates.
