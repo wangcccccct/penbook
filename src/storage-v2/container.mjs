@@ -1,5 +1,6 @@
 // Penbook ZIP64 container. Entries and payload CRCs are handled by zip.js.
-import { open, unlink, link } from 'node:fs/promises';
+import { open, unlink, link, readFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { Buffer } from 'node:buffer';
 import {readSync} from 'node:fs';
 import * as zlib from 'node:zlib';
@@ -91,7 +92,7 @@ export async function openBook(path){const d=await Disk.open(path);try{const c=a
 // ZIP64 offsets are absolute, including after an interrupted append.
 export async function transact(path,expected,adds,drops=[],hook){
  const lock=path+'.writing',token=lock+'.'+randomUUID(),guard=await open(token,'wx',0o600);let held=false,d;
- try{await guard.writeFile(JSON.stringify({pid:process.pid,host:(await import('node:os')).hostname()}));await guard.sync();
+ try{await guard.writeFile(JSON.stringify({pid:process.pid,host:hostname()}));await guard.sync();
  try{await link(token,lock);held=true}catch(e){if(e.code==='EEXIST')throw Error('此笔记本已被锁定。若上次异常退出，请先使用“恢复中断保存”');throw e}
  await unlink(token);d=await Disk.open(path,'r+');const old=await latest(d),st=await d.f.stat();if(typeof expected==='number'?old.gen!==expected:old.gen!==expected.gen||old.hash!==expected.hash||st.ino!==expected.ino||st.dev!==expected.dev)throw Error('文件已有其他更新。请另存编辑或重新打开，不覆盖原文件。');const base=d.size;
  const w=new ZipWriter(new WritableStream({async write(b){await d.append(b);await hook?.('data-chunk',d)}}),{...opts,offset:base});for await(const[n,r,level]of adds)await w.add(n,r,{level});
@@ -99,9 +100,9 @@ export async function transact(path,expected,adds,drops=[],hook){
  const end=await seal(d,merged,old.gen+1,old.end,hook);return {generation:old.gen+1,end,written:d.writtenBytes}
  }finally{await d?.close();if(held)await unlink(lock);await guard.close();await unlink(token).catch(e=>{if(e.code!=='ENOENT')throw e})}}
 export async function unlockInterrupted(path){
- const {readFile,lstat}=await import('node:fs/promises'),lock=path+'.writing';
+ const lock=path+'.writing';
  let data;try{data=await readFile(lock,'utf8')}catch(e){if(e.code==='ENOENT')return false;throw e}
- const info=JSON.parse(data);if(info.host!==(await import('node:os')).hostname()||!Number.isInteger(info.pid)||info.pid<1)throw Error('不能确定写入程序已退出，不会移除锁');
+ const info=JSON.parse(data);if(info.host!==hostname()||!Number.isInteger(info.pid)||info.pid<1)throw Error('不能确定写入程序已退出，不会移除锁');
  try{process.kill(info.pid,0);throw Error('写入程序仍在运行，未移除锁')}catch(e){if(e.code!=='ESRCH')throw e}
  await unlink(lock);return true
 }

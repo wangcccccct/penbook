@@ -1,6 +1,9 @@
-# Penbook 0.3.35
+## Penbook 0.3.36
 
-- Penbook's editor, menus, settings, library, templates, dialogs and new-tab action are now available in Simplified Chinese and English.
-- The interface follows Obsidian's language. Other languages use English. This does not rename folders, alter shortcuts, or translate your notebooks.
+- Fixed the desktop save error `Failed to fetch dynamically imported module: node:os` when importing a PDF or saving edits to a V2 notebook. Interrupted-write lock recovery uses the same corrected desktop API.
+- Source PDFs, notebook formats, and plug-in settings are unchanged.
 
-Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.
+## 简体中文
+
+- 修复桌面端导入 PDF 或保存 V2 笔记本时的 `node:os` 报错，也修复了中断写入锁的恢复入口。
+- 原始 PDF、笔记本格式和插件设置不变。

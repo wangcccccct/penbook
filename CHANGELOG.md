@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.36
+
+- Fixed the first save after importing a PDF on Obsidian desktop, as well as subsequent notebook edits and interrupted-write lock recovery. The desktop storage bundle no longer uses renderer dynamic imports for Node file and host APIs. Source PDFs and existing notebook formats are unchanged.
+
 ## 0.3.35
 
 - Localize the Penbook interface in Simplified Chinese and English. Follow the Obsidian language and use English for other locales; notebook contents and file locations are unchanged.
