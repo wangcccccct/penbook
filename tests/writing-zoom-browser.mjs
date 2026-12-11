@@ -190,6 +190,97 @@ const source=`
    // Page change closes the lens, so late events cannot reach the next page.
    view.layout='continuous';view.drawPages();view.goTo(1,'instant');check(!view.root.querySelector('.pb-zoom-panel')&&second.items.length===0,'page change cannot commit into the wrong page');
    view.releaseSurfaces();await view.pdfs.clear();
+
+   // New fixture for real toolbar and persistence flows, using a separate
+   // plugin instance and synthetic settings adapter (no live vault).
+   {
+   const favHost=el('div');document.body.append(favHost);content.remove();
+   const pencil=(id,name)=>({id,name,pen:'pencil',color:'#225544',width:2,ink:{autoShape:false,style:'dotted'}});
+   const favoritesBefore={fountain:{autoShape:false,style:'solid',sensitivity:31},pencil:{style:'solid'}};
+   const favStorage={value:{
+     inkProfiles:favoritesBefore,
+     penFavorites:[pencil('seed-1','早读'),pencil('seed-2','标注'),pencil('seed-3','校对'),pencil('seed-4','备选'),pencil('duplicate','标注')],
+     penColor:'#334455',penWidth:4,
+   },writes:0};
+   const favPlugin=new PenbookPlugin(app,favStorage);await favPlugin.onload();
+   check(favPlugin.settings.penFavorites.length===4&&favStorage.writes===0,'plugin onload normalizes favorites without writes');
+   const f=new PenbookView({app,contentEl:favHost},favPlugin);
+   let activeFavoriteView=f;app.workspace.getActiveViewOfType=()=>activeFavoriteView;
+   f.valid=true;f.layout='single';f.root=favHost.createDiv('pb-root');f.root.style.cssText='width:680px;height:560px';
+   f.contextRow=f.root.createDiv('pb-context-row');f.contextWrap=f.contextRow.createDiv('pb-context-wrap');f.contextEl=f.contextWrap.createDiv('pb-toolbar');
+   f.stage=f.root.createDiv('pb-stage');f.pagesEl=f.stage.createDiv('pb-pages');
+   f.drawSidebar=()=>{};f.drawFooter=()=>{};f.updateSelectionBar=()=>{};f.updateHistory=()=>{};
+   const fp=f.book.pages[0];Object.assign(fp,{width:500,height:640,paper:'blank',color:'#eeeeee'});
+   fp.items.push(stroke([[13,22,.5],[40,22,.5]],'#de5430',6,'highlighter'));
+   const oldJson=JSON.stringify(fp.items),bookJson=JSON.stringify(f.book);
+   f.drawPages();f.drawContext();await tick();
+   const buttonByText=(parent,text)=>{const b=Array.from(parent.querySelectorAll('button')).find(e=>e.textContent.trim()===text);check(b,'button '+text);return b;};
+   const panel=()=>document.querySelector('.pb-ink-favorites-panel');
+   const openFavorites=()=>{f.contextEl.querySelector('[aria-label="管理笔收藏"]').click();check(panel(),'favorite dropdown');};
+   check(f.contextEl.querySelectorAll('button[data-pb-favorite-id]').length===3&&f.contextEl.textContent.includes('收藏 +1'),'three quick controls plus overflow');
+   activeFavoriteView=view;
+   f.contextEl.querySelector('button[data-pb-favorite-id="seed-2"]').click();await tick();
+   check(f.pen==='fountain'&&favStorage.writes===0,'inactive editor cannot select a favorite');
+   activeFavoriteView=f;
+   f.contextEl.querySelector('button[data-pb-favorite-id="seed-2"]').click();await tick();
+   check(f.pen==='pencil'&&f.color==='#225544'&&f.width===2&&f.ink.style==='dotted','quick favorite applies all saved dimensions');
+   check(JSON.stringify(f.book)===bookJson&&favStorage.writes===0&&JSON.stringify(favPlugin.settings.inkProfiles)===JSON.stringify(favoritesBefore),'activation must not write note, settings or globals');
+   openFavorites();panel().querySelector('[data-pb-favorite-use="seed-4"]').click();await tick();
+   check(f.activePenFavorite.id==='seed-4'&&favStorage.writes===0,'overflow uses the same activation path');
+   openFavorites();buttonByText(panel(),'保存当前画笔').click();
+   let name=panel().querySelector('input');name.value='标注';
+   name.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,isComposing:true}));
+   await tick();
+   check(favStorage.writes===0&&!panel().textContent.includes('已有同名收藏'),'composing Enter does not submit or validate');
+   name.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+   await tick();check(panel().textContent.includes('已有同名收藏')&&favStorage.writes===0,'normal Enter validates existing name');
+   const literal='<i>甲</i>';name.value=literal;
+   panel().querySelector('[aria-label="保存笔收藏"]').click();await tick();
+   const savedFav=favStorage.value.penFavorites[4];
+   check(savedFav.name===literal&&panel().textContent.includes(literal)&&!panel().querySelector('i'),'user text is never HTML');
+   // Rename only the new saved brush.
+   panel().querySelector('[aria-label="重命名：'+literal+'"]').click();
+   name=panel().querySelector('input');name.value='新的铅笔';
+   panel().querySelector('[aria-label="保存笔收藏"]').click();await tick();
+   check(favStorage.value.penFavorites[4].name==='新的铅笔','rename explicitly persisted');
+   // Modify the selected favorite draft with the existing pen width toolbar.
+   panel().querySelector('[data-pb-favorite-use="'+savedFav.id+'"]').click();await tick();
+   f.contextEl.querySelector('[aria-label="笔宽 6"]').click();await tick();
+   check(f.width===6&&favStorage.value.penFavorites[4].width===2,'adjusting draft does not overwrite favorite');
+   openFavorites();panel().querySelector('[aria-label="用当前画笔覆盖：新的铅笔"]').click();
+   buttonByText(panel(),'取消').click();await tick();
+   check(favStorage.value.penFavorites[4].width===2,'cancelled overwrite keeps saved settings');
+   panel().querySelector('[aria-label="用当前画笔覆盖：新的铅笔"]').click();buttonByText(panel(),'覆盖').click();await tick();
+   check(favStorage.value.penFavorites[4].width===6,'explicit overwrite persists current profile');
+   panel().querySelector('[aria-label="关闭"]').click();
+   const fs=f.surfaces[0],fr=fs.ui.getBoundingClientRect();
+   pointer(fs.ui,'pointerdown',35,fr.left+72,fr.top+80,.25);
+   pointer(fs.ui,'pointermove',35,fr.left+108,fr.top+93,.62);
+   pointer(fs.ui,'pointerup',35,fr.left+135,fr.top+115,0);
+   await tick();
+   check(fp.items.length===2&&JSON.stringify(fp.items.slice(0,1))===oldJson,'only one new stroke, existing ink exact');
+   check(fp.items[1].pen==='pencil'&&fp.items[1].color==='#225544'&&fp.items[1].width===6&&fp.items[1].strokeStyle==='dotted','new stroke only captures chosen profile');
+   check(!JSON.stringify(f.book).includes('新的铅笔')&&JSON.stringify(favStorage.value.inkProfiles)===JSON.stringify(favoritesBefore),'notes carry profile but not identity, globals exact');
+   openFavorites();panel().querySelector('[aria-label="删除：新的铅笔"]').click();buttonByText(panel(),'删除').click();
+   await tick();
+   check(favStorage.value.penFavorites.length===4&&f.width===6,'deletion removes favorite but retains today’s brush');
+   buttonByText(panel(),'清空所有收藏').click();buttonByText(panel(),'取消').click();await tick();
+   check(favStorage.value.penFavorites.length===4,'cancelled reset');
+   buttonByText(panel(),'清空所有收藏').click();buttonByText(panel(),'清空').click();await tick();
+   check(favStorage.value.penFavorites.length===0,'explicit reset');
+   buttonByText(panel(),'返回普通画笔').click();await tick();
+   check(f.pen==='fountain'&&f.color==='#334455'&&f.width===4&&!f.contextEl.querySelector('.pb-ink-favorites-strip'),'ordinary draft restored, toolbar uncluttered');
+   const reloaded=new PenbookPlugin(app,favStorage);await reloaded.onload();
+   check(reloaded.settings.penFavorites.length===0,'reset survived a fresh plugin instance');
+   f.contextEl.querySelector('[aria-label="笔"]').click();
+   const firstPanel=document.querySelector('.pb-tool-panel');
+   check(firstPanel,'actual Pen panel opens with an empty list');
+   buttonByText(firstPanel,'笔收藏').click();buttonByText(panel(),'保存当前画笔').click();
+   panel().querySelector('input').value='第一支收藏';panel().querySelector('[aria-label="保存笔收藏"]').click();await tick();
+   check(favStorage.value.penFavorites[0].name==='第一支收藏','first favorite created from actual Pen panel');
+   panel().querySelector('[aria-label="关闭"]').click();
+   f.releaseSurfaces();await f.pdfs.clear();
+   }
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
 `;
@@ -212,5 +303,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, and main/lens ruler edge, body and angle controls.');
+  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, body and angle controls, plus actual named-pen favorite toolbar, IME, settings and one-stroke isolation.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

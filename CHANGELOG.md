@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.10
+
+- Save named pen presets and apply them without changing regular pen defaults or existing strokes.
+
 ## 0.3.9
 
 - Add precise double-sided ruler snapping, a move handle, and direct angle entry.
