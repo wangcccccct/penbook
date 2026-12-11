@@ -1,3 +1,4 @@
+import {clearReadingPositions,explicitReadingOpen,readingPositionsEnabled,remapReadingPositions} from './reading-position';
 import {OpenFileIntent,installOpenFileIntents} from './open-file-intent';
 import type {AutoMigrationResult} from './storage-v2/auto-migrate.mjs';
 import {registerEmptyTabAction,type EmptyTabTarget} from './empty-tab';
@@ -66,10 +67,11 @@ export default class PenbookPlugin extends Plugin {
     this.settings.writingLines=normalizeWritingLines(this.settings.writingLines);
     this.settings.writingToolbar=normalizeToolbar(this.settings.writingToolbar);
     this.settings.library=normalizeLibraryState(this.settings.library);
+    if(!readingPositionsEnabled(this.app))clearReadingPositions(this.app);
     this.registerEvent(this.app.workspace.on('file-open',file=>{
       const s=this.settings.library;if(s?.keepHistory&&file?.extension==='penbook')this.updateLibrary(recordLibraryOpen(s,file.path));
     }));
-    const remap=(oldPath:string,path?:string)=>{if(path===undefined&&(this.migrations.has(oldPath)||this.migrationRecovery.has(oldPath)))return;const s=this.settings.library;if(s)this.updateLibrary(remapLibraryPath(s,oldPath,path));};
+    const remap=(oldPath:string,path?:string)=>{if(path===undefined&&(this.migrations.has(oldPath)||this.migrationRecovery.has(oldPath)))return;remapReadingPositions(this.app,oldPath,path);const s=this.settings.library;if(s)this.updateLibrary(remapLibraryPath(s,oldPath,path));};
     this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>remap(oldPath,file.path)));
     this.registerEvent(this.app.vault.on('delete',file=>remap(file.path)));
     this.settings.penFavorites=readInkPresets(this.settings.penFavorites);
@@ -105,15 +107,17 @@ export default class PenbookPlugin extends Plugin {
     this.registerObsidianProtocolHandler('penbook',async params=>{
       if(params.vault&&params.vault!==this.app.vault.getName())return;
       const file=this.app.vault.getAbstractFileByPath(normalizePath(params.file??''));if(!(file instanceof TFile)||file.extension!=='penbook')return;
-      const leaf=this.app.workspace.getLeaf(false);await leaf.openFile(file);
-      if(leaf.view instanceof PenbookView)leaf.view.goToId(params.page??'');
+      const leaf=this.app.workspace.getLeaf(false),release=params.page?explicitReadingOpen(leaf,file.path):undefined;
+      try{await leaf.openFile(file);if(params.page&&leaf.view instanceof PenbookView)leaf.view.goToId(params.page);}
+      finally{release?.();}
     });
     this.registerMarkdownCodeBlockProcessor('penbook',async(source,el,ctx)=>{
       const [path,pageId]=source.trim().split('#');const file=this.app.metadataCache.getFirstLinkpathDest(path,ctx.sourcePath);
       if(!file||file.extension!=='penbook'){el.setText(t('找不到 Penbook 笔记本'));return;}
       try{const book=await metadata(this.app,file),page=book.pages.find(p=>p.id===pageId)??book.pages[0];
         const button=el.createEl('button',{text:`${book.title} · ${page.title||t('第 {0} 页',book.pages.indexOf(page)+1)}`});icon(button,'notebook');
-        button.onclick=async event=>{const leaf=this.app.workspace.getLeaf(false);await this.openNotebook(leaf,file,event.isTrusted);if(leaf.view instanceof PenbookView)leaf.view.goToId(page.id);};
+        button.onclick=async event=>{const leaf=this.app.workspace.getLeaf(false),release=explicitReadingOpen(leaf,file.path);
+          try{await this.openNotebook(leaf,file,event.isTrusted);if(leaf.view instanceof PenbookView)leaf.view.goToId(page.id);}finally{release();}};
         const cached=this.app.vault.getAbstractFileByPath(`${file.parent?.path??''}/${file.basename}.preview.png`);if(cached instanceof TFile)el.createEl('img',{attr:{src:this.app.vault.getResourcePath(cached),alt:book.title}});
       }catch{el.setText(t('无法读取 Penbook 文件'));}
     });

@@ -1,11 +1,11 @@
-## Penbook 0.3.39
+## Penbook 0.3.40
 
-- Large notebooks now default to continuous scrolling, without forcing single-page mode.
-- Trackpad pinch and touch zoom keep the paper point under the pointer. The editor updates only nearby pages and refreshes PDF detail after the gesture settles.
-- Text box now uses a boxed T; Writing zoom uses the previous Text box icon.
+- Reopening a notebook restores its last visible page and scroll position, magnification, last used pen, and any explicitly selected page layout.
+- This is on by default on the current device. It does not enable recent-file or search history. Use **Clear history** or turn off **Remember reading position** to clear the device’s saved positions.
+- Direct links or search results for specific pages still open their requested page.
 
 ## 简体中文
 
-- 大笔记本也默认连续滚动，不再自动切到单页。
-- 触控板捏合缩放跟随指针，只挂载附近页面，停止缩放后恢复清晰 PDF。
-- 文本框换成方框里的 T，放大书写沿用原文本框图标。
+- 重新打开笔记本会恢复上次可见页和页内位置、缩放比例、实际用过的笔，以及明确选过的页面布局。
+- 续读默认在本机开启，不会开启最近打开或搜索历史。「清除历史」或关闭「记住上次阅读位置」会清除本机续读记录。
+- 指定页链接或搜索结果仍优先跳到指定页。

@@ -1,3 +1,4 @@
+import {clearReadingPositions,explicitReadingOpen,readingPositionsEnabled,setReadingPositionsEnabled} from './reading-position';
 import {t} from './i18n';
 import {isCustomPaperPath} from './custom-paper';
 import {libraryFolderIndex} from './library-folders';
@@ -88,7 +89,10 @@ export class Library extends Modal{
     const hid='pb-library-'+crypto.randomUUID(),label=settings.createDiv('pb-library-history-label');
     const opt=label.createEl('input',{attr:{id:hid,type:'checkbox'}});
     label.createEl('label',{text:t("保留最近打开和已使用的搜索词"),attr:{for:hid}});
-    settings.createEl('small',{text:t("默认关闭。开启后保存在 Obsidian 插件设置中，可能随设置同步。收藏只保存文件路径。不会保存笔记内容。")});
+    const rid='pb-library-'+crypto.randomUUID(),resumeLabel=settings.createDiv('pb-library-history-label');
+    const resume=resumeLabel.createEl('input',{attr:{id:rid,type:'checkbox'}});
+    resumeLabel.createEl('label',{text:t("记住上次阅读位置"),attr:{for:rid}});
+    settings.createEl('small',{text:t("续读默认开启，仅保留在此设备。最近打开和搜索词默认不保留，开启后可能随设置同步。「清除历史」会同时清除这两类记录。收藏只保存文件路径，不保存笔记内容。")});
     const clear=settings.createEl('button',{text:t("清除历史"),attr:{type:'button'}}),terms=settings.createDiv('pb-library-terms');
     const status=this.contentEl.createEl('p',{cls:'pb-search-status',attr:{role:'status'}}),progress=this.contentEl.createEl('progress',{cls:'pb-library-progress',attr:{'aria-label':t("读取笔记本索引进度")}});
     const list=this.contentEl.createEl('ul',{cls:'pb-library',attr:{role:'list','aria-label':t("笔记本搜索结果")}});
@@ -97,7 +101,7 @@ export class Library extends Modal{
     const state=()=>this.plugin.settings.library??normalizeLibraryState();
     const save=(next:ReturnType<typeof state>)=>this.plugin.updateLibrary(next);
     const history=()=>{
-      const s=state();opt.checked=s.keepHistory;clear.disabled=!(s.recent.length||s.terms.length);
+      const s=state();opt.checked=s.keepHistory;resume.checked=readingPositionsEnabled(this.app);
       terms.empty();
       if(s.keepHistory)for(const term of s.terms)terms.createEl('button',{text:term,attr:{type:'button'}}).onclick=()=>{search.value=term;change();search.focus({preventScroll:true});};
     };
@@ -137,7 +141,8 @@ export class Library extends Modal{
         card.onclick=event=>void (async()=>{
           try{
             const leaf=this.app.workspace.getLeaf(false);
-            await this.plugin.openNotebook(leaf,file,event.isTrusted);
+            const release=hit.kind!=='book'?explicitReadingOpen(leaf,file.path):undefined;
+            try{await this.plugin.openNotebook(leaf,file,event.isTrusted);}finally{release?.();}
             if(selectedQuery&&state().keepHistory)this.plugin.rememberLibrarySearch(selectedTerm);
             if(epoch===this.epoch)this.close();
             if(hit.kind!=='book'&&leaf.view instanceof PenbookView)await leaf.view.goToSearchHit(hit,selectedQuery);
@@ -217,8 +222,9 @@ export class Library extends Modal{
     modeEl.onchange=()=>{sortEl.value=modeEl.value==='recent'?'opened':'modified';change();};
     scopeEl.onchange=sortEl.onchange=folderEl.onchange=descendants.onchange=change;
     more.onclick=()=>{const from=limit;limit+=PAGE_SIZE;draw();hydrateCards();list.querySelectorAll<HTMLButtonElement>('.pb-library-card')[from]?.focus();};
+    resume.onchange=()=>{setReadingPositionsEnabled(this.app,resume.checked);history();};
     opt.onchange=()=>{save({...state(),keepHistory:opt.checked,recent:[],terms:[]});history();change();if(!opt.checked)opt.focus({preventScroll:true});};
-    clear.onclick=()=>{save({...state(),recent:[],terms:[]});history();change();opt.focus({preventScroll:true});};
+    clear.onclick=()=>{clearReadingPositions(this.app);save({...state(),recent:[],terms:[]});history();change();};
     history();change();search.focus({preventScroll:true});
   }
 }

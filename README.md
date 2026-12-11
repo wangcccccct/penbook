@@ -52,6 +52,8 @@ Default shortcuts include `P` for pen, `E` for eraser, `L` for lasso, `H` for ha
 
 ## Features
 
+- Penbook resumes at the last visible page and scroll position, page zoom and last used pen by default. Under **History and privacy** in the library, **Remember reading position** is separate from recent notebooks and search terms. Positions stay on this device, are not written to notebooks, and are removed when this option is turned off or **Clear history** is used. Explicit page links and search results still open their own destination.
+
 - Fountain, ballpoint, gel, brush, pencil, and round/flat highlighters with independent settings and named favorites.
 - Adjustable magnified writing window, a two-sided ruler, and freehand, rectangular and polygon lassos with object-type filters.
 - Round stroke caps, flatness, pressure sensitivity, stabilization, solid/dashed/dotted lines, and straight-line assistance. Use preset, custom, or recent colors, HEX input, or sample a color from the page.

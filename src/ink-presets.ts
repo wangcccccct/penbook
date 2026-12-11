@@ -53,7 +53,7 @@ export function copyInkProfile(value:unknown,pen?:Pen):InkProfile{
   };
 }
 
-function parseDraft(value:unknown):InkDraft|undefined{
+export function parseInkDraft(value:unknown):InkDraft|undefined{
   const o=record(value);if(!o||!penTypes.has(o.pen)||!finite(o.width)||o.width<=0)return;
   const color=colorCode(o.color);if(!color)return;
   return {pen:o.pen as Pen,color,width:clamp(o.width,.5,30),ink:copyInkProfile(o.ink,o.pen as Pen)};
@@ -65,7 +65,7 @@ export function readInkPresets(raw:unknown):InkPreset[]{
   const names=new Set<string>(),ids=new Set<string>(),presets:InkPreset[]=[];
   for(const entry of raw){
     const r=record(entry);if(!r)continue;
-    const id=normalizedId(r.id),name=displayName(r.name),draft=parseDraft(r);
+    const id=normalizedId(r.id),name=displayName(r.name),draft=parseInkDraft(r);
     if(!id||!name||!draft)continue;
     const key=inkPresetNameKey(name);
     if(ids.has(id)||names.has(key))continue;
@@ -90,7 +90,7 @@ export function editInkPresets(existing:readonly InkPreset[],edit:Edit):InkPrese
   const name=displayName(edit.name);if(!name)return {ok:false,error:'invalid-name'};
   const key=inkPresetNameKey(name);if(presets.some((p,j)=>j!==i&&inkPresetNameKey(p.name)===key))return {ok:false,error:'duplicate-name'};
   if(edit.type==='create'&&presets.length>=INK_PRESET_LIMIT)return {ok:false,error:'limit'};
-  const draft=parseDraft(edit.draft);if(!draft)return {ok:false,error:'invalid-ink'};
+  const draft=parseInkDraft(edit.draft);if(!draft)return {ok:false,error:'invalid-ink'};
   const preset={id,name,...draft};
   if(i>=0)presets[i]=preset;else presets.push(preset);
   // Do not let a caller's active draft double as the persisted snapshot.

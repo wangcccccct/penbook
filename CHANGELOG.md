@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.40
+
+- On reopening a notebook, restore its last visible page and scroll position, zoom, last used pen, and explicitly chosen page layout. The resume setting is enabled by default on this device and is separate from browsing and search history. Explicit page links still go to their target.
+
 ## 0.3.39
 
 - Continuous scrolling is now the default even for large notebooks. Mount only nearby pages, preserve the pointer's paper location through trackpad zoom and touch pinch, and refresh sharp PDF pixels after the gesture settles.

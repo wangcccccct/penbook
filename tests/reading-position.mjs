@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+
+const {outputFiles:[bundle]}=await build({entryPoints:['src/reading-position.ts'],platform:'node',format:'esm',bundle:true,write:false});
+const m=await import('data:text/javascript;base64,'+Buffer.from(bundle.contents).toString('base64'));
+const make=()=>({raw:undefined,writes:0,loadLocalStorage(k){return structuredClone(k.endsWith('enabled-v1')?this.enabled:this.raw);},saveLocalStorage(k,x){if(k.endsWith('enabled-v1'))this.enabled=x;else this.raw=structuredClone(x);this.writes++;}});
+const a=make(),other=make(),path='原始/样本.penbook',mark={pageId:'stable-page-3',index:2,x:.075,y:.4163};
+m.rememberReadingPosition(a,path,mark,m.readingEpoch(a));assert.equal(a.writes,1);
+m.rememberReadingPosition(a,path,mark,m.readingEpoch(a));assert.equal(a.writes,1);
+assert.equal(m.hasReadingPositions(a),true);assert.equal(m.hasReadingPositions(other),false);
+assert.equal(m.readingPosition(a,path).pageId,'stable-page-3');
+assert.equal(m.readingPosition(other,path),undefined);
+let out=m.resolveReadingPage([{id:'stable-page-3'},{id:'q'},{id:'s'}],mark);
+assert.equal(out.index,0);assert.equal(out.anchor.y,mark.y);
+out=m.resolveReadingPage([{id:'deleted'},{id:'last'}],mark);
+assert.equal(out.index,1);assert.equal(out.anchor.y,0);
+m.rememberReadingPosition(a,'原始2/Not selected.penbook',mark,0);
+m.remapReadingPositions(a,'原始','Moved/Sub');
+assert.equal(m.readingPosition(a,path),undefined);
+assert.equal(m.readingPosition(a,'Moved/Sub/样本.penbook').pageId,mark.pageId);
+assert.equal(m.readingPosition(a,'原始2/Not selected.penbook').pageId,mark.pageId);
+m.remapReadingPositions(a,'Moved/Sub/样本.penbook');
+assert.equal(m.readingPosition(a,'Moved/Sub/样本.penbook'),undefined);
+m.clearReadingPositions(a);m.rememberReadingPosition(a,path,mark,0);
+assert.equal(a.raw,null);assert.equal(m.hasReadingPositions(a),false);
+for(let index=0;index<55;index++)m.rememberReadingPosition(a,index+'.penbook',{...mark,index},m.readingEpoch(a));
+assert.equal(a.raw.length,50);assert.equal(a.raw[0].index,54);assert.equal(a.raw.at(-1).index,5);
+const malformed=make();malformed.raw=[{path:'/outside.penbook',...mark},{path:'../dot.penbook',...mark},{path:'huge.penbook',...mark,index:1e100},{path:'ok.penbook',...mark,y:NaN,x:12}];
+assert.deepEqual(m.readingPosition(malformed,'ok.penbook'),{path:'ok.penbook',...mark,x:1,y:0});
+assert.equal(m.readingPosition(malformed,'huge.penbook'),undefined);
+
+assert.equal(m.readingPositionsEnabled(a),true);
+const oldEpoch=m.readingEpoch(a);
+m.setReadingPositionsEnabled(a,false);
+assert.equal(m.readingPositionsEnabled(a),false);
+assert.equal(m.readingPositionsEnabled({...a}),false,'local preference survives a plugin/application instance');
+assert.equal(a.raw,null);
+m.rememberReadingPosition(a,path,mark,m.readingEpoch(a));
+assert.equal(m.readingPosition(a,path),undefined);
+assert.equal(m.readingPositionsEnabled(other),true,'independent vault');
+m.setReadingPositionsEnabled(a,true);
+m.rememberReadingPosition(a,path,mark,oldEpoch);
+assert.equal(m.readingPosition(a,path),undefined,'re-enabling cannot replay an outstanding save');
+m.rememberReadingPosition(a,path,mark,m.readingEpoch(a));
+assert.equal(m.readingPosition(a,path)?.pageId,mark.pageId);
+
+const tab={},otherTab={};const old=m.explicitReadingOpen(tab,path),next=m.explicitReadingOpen(tab,'New.penbook');
+old();assert.equal(m.isExplicitReadingOpen(tab,'New.penbook'),true);assert.equal(m.isExplicitReadingOpen(otherTab,'New.penbook'),false);
+next();assert.equal(m.isExplicitReadingOpen(tab,'New.penbook'),false);
+function r(left,top,width,height){return{left,top,width,height,right:left+width,bottom:top+height};}
+const anchor=m.anchorAt('id',2,r(-20,-50,640,800),r(20,60,500,400));
+assert.deepEqual(anchor,{pageId:'id',index:2,x:.0625,y:.1375});
+assert.equal(m.anchorAt('x',0,r(-20,-500,700,800),r(4,305,800,100)),undefined);
+assert.deepEqual(m.scrollOffset(anchor,r(0,50,320,400),r(20,60,500,400),{left:0,top:0}),{left:0,top:45});
+console.log('PASS device-only reading positions: bounded LRU, stable IDs and delete fallback, rename/delete, clear invalidation, explicit-link scope and rescaled anchor.');
