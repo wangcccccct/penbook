@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+import {PDFDocument,PDFName,PDFDict,PDFArray} from 'pdf-lib';
+const built=await build({stdin:{contents:`
+export * from './src/page-export-options';
+export * from './src/pdf-annotations';
+`,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node'});
+const {exportPageSnapshots,listPageChoices,choosePageIds,selectedPages,writePdfNavigation}=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
+let numRead=0;
+const pages=Array.from({length:2000},(_,i)=>({id:'x'+i,title:'第 '+(i+1)+' 页',locked:i===2,get items(){numRead++;throw Error('no eager content');}}));
+const choices=listPageChoices(pages),selection=choosePageIds('１,3–5，5,2000',choices);
+assert.equal(choices[2].locked,true);
+assert.deepEqual(exportPageSnapshots([pages[2]],'background'),[{...choices[2],items:[]}]);
+assert.deepEqual(selectedPages(pages,selection).map(p=>p.id),['x0','x2','x3','x4','x1999']);
+assert.deepEqual(selectedPages(pages.slice().reverse(),selection).map(p=>p.id),['x1999','x4','x3','x2','x0']);
+assert.equal(numRead,0);
+let lookups=0;
+const counted=choices.map(choice=>({get id(){lookups++;return choice.id;},title:choice.title}));
+assert.equal(choosePageIds(Array(9000).fill('1-2000').join(','),counted).size,2000);
+assert.equal(lookups,2000,'overlapping ranges visit each page once');
+for(const invalid of ['','0','3-1','2001','1,','1,700000000000000000000000','one'])assert.throws(()=>choosePageIds(invalid,choices));
+assert.throws(()=>selectedPages(pages,new Set()),/至少/);
+assert.throws(()=>selectedPages(pages.slice(1),selection),/变更/);
+console.log('PASS 2000 page metadata only; stable ID subset; locked rows included; valid/manual ranges; no empty fallback.');
+// Existing native navigation writer must bind internal links only to exported IDs.
+const out=await PDFDocument.create(),a=out.addPage([100,100]),b=out.addPage([100,100]);
+writePdfNavigation(out,[{page:{id:'a',width:100,height:100,pdfLinks:[{x:5,y:5,w:10,h:10,page:'b'},{x:8,y:8,w:12,h:12,page:'omitted'}]},target:a},{page:{id:'b',width:100,height:100},target:b}]);
+const reopened=await PDFDocument.load(await out.save()),[aa,bb]=reopened.getPages();
+const links=aa.node.Annots();assert.equal(links.size(),1);
+const link=reopened.context.lookup(links.get(0),PDFDict);const dest=link.lookup(PDFName.of('Dest'),PDFArray);
+assert.equal(dest.get(0).toString(),bb.ref.toString());console.log('PASS native PDF subset links reference included destination; omitted destination removed.');

@@ -1,3 +1,6 @@
+import { paperOnlyTemplate } from './paper-template-plan';
+import { selectPdfPages } from './page-export-dialog';
+import { exportPageSnapshots,listPageChoices,selectedPages } from './page-export-options';
 import { detectScratch } from './scratch-gesture';
 import { scratchBaseline, scratchTargetIds } from './scratch-target';
 import {normalizedNib,type Nib} from './ink-nibs';
@@ -1319,7 +1322,7 @@ export class PenbookView extends FileView {
     add('页面设置、标题与标签',()=>this.pageProperties());add(this.page.bookmark?'取消书签':'添加书签',()=>{const before=this.snapshot();this.page.bookmark=!this.page.bookmark;this.changed(before);this.drawSidebar();});
     add('复制页面',()=>this.copyPage());
     add('插入空白页面',()=>this.addPage());add('移动至页码…',()=>this.movePage());add('复制到其他笔记本…',()=>this.transferPage(false));add('移动到其他笔记本…',()=>this.transferPage(true));
-    add('复制页面链接',()=>this.copyLink());add('将此页设为纸张模板',()=>this.saveTemplate());add('更换图片背景',()=>this.importImageBackground());
+    add('复制页面链接',()=>this.copyLink());add('保存仅纸张模板（不含笔迹）',()=>this.saveTemplate(true));add('保存完整页面模板（含笔迹和背景）',()=>this.saveTemplate(false));add('更换图片背景',()=>this.importImageBackground());
     if(this.page.background)add('移除背景（可撤销）',()=>{const before=this.snapshot();delete this.page.background;this.changed(before);this.drawPages();this.drawSidebar();});
     if(this.page.background&&this.book.resources[this.page.background.resource]?.type==='pdf')add('裁切 PDF 页面…',()=>this.cropPdfPage());
     add('清空页面内容…',()=>this.clearPage());add('删除页面…',()=>this.deletePage());if(e)menu.showAtMouseEvent(e);else this.showMenu(menu);
@@ -1408,14 +1411,46 @@ export class PenbookView extends FileView {
   }
   private async importImageBackground(){const f=await localFile('image/png,image/jpeg,image/webp');if(!f)return;const bytes=new Uint8Array(await f.arrayBuffer()),key=uid(),before=this.snapshot();this.book.resources[key]={type:'image',name:f.name,mime:f.type,data:encode(bytes)};await this.renderer.image(key,this.book);this.page.background={resource:key};this.changed(before);this.drawPages();this.drawSidebar();}
   private async mergeNotebook(){const target=this.book,file=await pickFile(this.app,f=>f.extension==='penbook'&&f.path!==this.file?.path,'选择要合并的笔记本');if(!file)return;await readNotebook(this.app,file,async book=>{if(this.book!==target)return;const before=this.snapshot(),pages=copyPages(book.pages,book,target,id=>this.pageUrl(file.path,id));target.pages.splice(this.index+1,0,...pages);this.index++;this.changed(before);await this.flush();this.render()});}
-  private async saveTemplate(){const v=await form(this.app,'保存纸张模板',[{key:'name',name:'模板名称',value:this.page.title||'自定义模板'}]);if(!v)return;const book=newBook(v.name);book.pages=[clone(this.page)];const keys=new Set([this.page.background?.resource,...this.page.items.flatMap(o=>[o.resource,o.pdfNative?.resource])]);for(const k of keys)if(k)book.resources[k]=this.book.resources[k];const folder=await this.plugin.folder(`${this.plugin.settings.folder}/模板`),name=v.name.replace(/[\\/:*?"<>|]/g,'-'),path=await this.plugin.unique(`${folder}/${name}.penbook`);if(desktop(this.app))await backend(this.app).createDoc(full(this.app,path),book);else await this.app.vault.create(path,JSON.stringify(book));new Notice(`模板已保存：${path}`);}
+  private async saveTemplate(paperOnly:boolean){
+    const source=this.book,page=this.page,destination=normalizePath(`${this.plugin.settings.folder}/模板`);
+    const title=paperOnly?'保存仅纸张模板（不含原PDF、图片、笔迹和文字）':'保存完整页面模板（会复制笔迹、文字和背景原资源）';
+    const v=await form(this.app,title,[{key:'name',name:'模板名称 · 保存到 '+destination,value:paperOnly?'自定义纸张':page.title||'自定义模板'}],'保存模板');
+    if(!v)return;
+    if(this.book!==source||this.closed||!source.pages.includes(page))throw Error('原页面已变更，请重新打开模板保存。');
+    const titleName=v.name.trim();if(!titleName)throw Error('请输入模板名称。');
+    const book=paperOnly?paperOnlyTemplate(page,titleName):newBook(titleName);
+    if(!paperOnly){
+      book.pages=[clone(page)];
+      const keys=new Set([page.background?.resource,...page.items.flatMap(o=>[o.resource,o.pdfNative?.resource])]);
+      for(const k of keys)if(k){const r=source.resources[k];if(!r)throw Error('原页面引用的资源已经缺失。');book.resources[k]=r;}
+    }
+    const folder=await this.plugin.folder(destination),name=titleName.replace(/[\\/:*?"<>|]/g,'-'),path=await this.plugin.unique(`${folder}/${name}.penbook`);
+    if(desktop(this.app))await backend(this.app).createDoc(full(this.app,path),book);else await this.app.vault.create(path,JSON.stringify(book));
+    new Notice(`模板已保存：${path}`);
+  }
   private async loadTemplate(){const target=this.book,file=await pickFile(this.app,f=>f.extension==='penbook','选择模板笔记本（将插入第一页）');if(!file)return;await readNotebook(this.app,file,async book=>{if(this.book!==target)return;const before=this.snapshot(),[p]=copyPages([book.pages[0]],book,target,id=>this.pageUrl(file.path,id));target.pages.splice(this.index+1,0,p);this.index++;this.changed(before);await this.flush();this.render()});}
   private async insertMarkdown(){const f=await pickFile(this.app,f=>f.extension==='md','选择文本笔记');if(!f)return;const text=await this.app.vault.read(f),before=this.snapshot();this.page.items.push({...item('text',50,50,this.page.width-100,Math.min(this.page.height-100,500),this.color),text,fontSize:18});this.changed(before);this.repaint();this.drawSidebar();}
   private exportMenu(){const menu=new Menu();const add=(title:string,fn:()=>void|Promise<void>)=>menu.addItem(i=>i.setTitle(title).setIcon(`pb-${actionIcon(title)}`).onClick(()=>void this.run(fn)));
     add('导出 PDF…',()=>this.exportDialog());add('当前页 PNG',()=>this.exportPng());add('当前页 SVG（笔迹为矢量）',()=>this.exportSvg());add('Markdown 页面索引',()=>this.exportIndex());add('笔记本原始文件副本',async()=>{await this.flush();if(this.file){const base=await this.plugin.folder(this.plugin.settings.folder+'/导出'),out=await this.plugin.unique(base+'/'+this.safeName()+'.penbook');await this.app.vault.copy(this.file,out);new Notice('已保存：'+out)}});add('导出当前页预览供 Markdown 嵌入',()=>this.preview());this.showMenu(menu);
   }
-  async exportDialog(){const v=await form(this.app,'导出 PDF',[{key:'range',name:'页面范围',value:'all',options:{all:'整本笔记本',current:'当前页',custom:'指定页码'}},{key:'pages',name:'指定页码（例如 1,3-5）',value:''},{key:'mode',name:'内容',value:'all',options:{all:'背景与批注',ink:'仅笔迹与对象',background:'仅背景'}}]);if(!v)return;let pages=this.book.pages;if(v.range==='current')pages=[this.page];if(v.range==='custom'){const indices=new Set<number>();for(const part of v.pages.split(/[,，]/)){const m=part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);if(!m)throw new Error('页码格式不正确');const start=Number(m[1]),end=Number(m[2]??m[1]);if(start<1||end>this.book.pages.length||end<start)throw new Error('页码超出范围');for(let i=start;i<=end;i++)indices.add(i-1);}pages=[...indices].sort((a,b)=>a-b).map(i=>this.book.pages[i]);}if(!pages.length)throw new Error('未选择页面');await this.exportPdf(v.mode as 'all'|'ink'|'background',pages);}
-  private async exportPdf(mode:'all'|'ink'|'background',pages:Page[]){new Notice('正在生成 PDF…');await this.flush();const exportPages=clone(pages),book={...this.book,pages:exportPages,resources:{...this.book.resources}},name=`${this.safeName()}${pages.length===1?`-第${this.book.pages.indexOf(pages[0])+1}页`:''}${mode==='all'?'':'-'+mode}.pdf`,bytes=await this.pdfs.export(book,exportPages,this.renderer,mode);return this.plugin.writeBinary(name,bytes);}
+  async exportDialog(){
+    const book=this.book,current=this.page.id,destination=normalizePath(this.plugin.settings.folder+'/导出');
+    const choice=await selectPdfPages(this.app,listPageChoices(book.pages),current,destination);
+    if(!choice)return;
+    if(this.book!==book||this.closed)throw Error('笔记本已切换，请重新选择导出页面。');
+    const pages=selectedPages(book.pages,choice.ids);
+    await this.exportPdf(choice.mode,pages);
+  }
+  private async exportPdf(mode:'all'|'ink'|'background',pages:Page[]){
+    const source=this.book;new Notice('正在生成 PDF…');await this.flush();
+    const currentPages=new Set(source.pages);
+    if(this.book!==source||this.closed||pages.some(p=>!currentPages.has(p)))throw Error('原页面已变更，请重新选择导出页面。');
+    const resources={...source.resources},exportPages=exportPageSnapshots(pages,mode);
+    const book={...source,pages:exportPages,resources},name=`${this.safeName()}${pages.length===1?`-第${source.pages.indexOf(pages[0])+1}页`:''}${mode==='all'?'':'-'+mode}.pdf`;
+    const bytes=await this.pdfs.export(book,exportPages,this.renderer,mode);
+    if(this.book!==source||this.closed)throw Error('笔记本已切换，未写入导出文件。');
+    return this.plugin.writeBinary(name,bytes);
+  }
   private safeName(){return this.book.title.replace(/[\\/:*?"<>|]/g,'-');}
   private async exportPng(){const c=await this.pdfs.canvas(this.page,this.book,this.renderer,this.plugin.settings.exportScale);await this.plugin.writeBinary(`${this.safeName()}-第${this.index+1}页.png`,decode(c.toDataURL('image/png').split(',')[1]));}
   private async exportIndex(){const title=this.book.title.replace(/[\r\n]/g,' ');const text=[`# ${title}`,'',`笔记本：[[${this.file?.path}]]`,'',...this.book.pages.flatMap((p,i)=>[`## ${i+1}. ${p.title||'未命名页面'}`,'',`[打开此页](obsidian://penbook?vault=${encodeURIComponent(this.app.vault.getName())}&file=${encodeURIComponent(this.file?.path??'')}&page=${p.id})`,p.tags.length?'标签：'+p.tags.map(t=>'#'+t.replace(/\s/g,'-')).join(' '):'',...p.items.filter(o=>o.text).map(o=>o.text!),p.pdfText,''])].join('\n');const folder=await this.plugin.folder(this.plugin.settings.folder),path=await this.plugin.unique(`${folder}/${this.safeName()}-索引.md`),file=await this.app.vault.create(path,text);await this.app.workspace.getLeaf('tab').openFile(file);new Notice('页面索引已保存');}

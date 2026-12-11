@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict';
-import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdtemp, readFile, rm, symlink } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { build } from 'esbuild';
+import { pdfAssetsPlugin } from '../build-support.mjs';
 import { createCanvas, Image, Path2D, DOMMatrix } from '@napi-rs/canvas';
 import { PDFDocument, PDFDict, PDFName, PDFHexString, PDFString, PDFNumber, degrees } from 'pdf-lib';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 
-await build({entryPoints:['scripts/next-version-api.ts'],bundle:true,platform:'node',format:'esm',packages:'external',outfile:'release/annotation-api.mjs',logLevel:'silent',plugins:[{name:'worker',setup(b){b.onResolve({filter:/pdf\.worker\.mjs$/},a=>({path:resolve('node_modules',a.path),namespace:'worker'}));b.onLoad({filter:/.*/,namespace:'worker'},async a=>({contents:await readFile(a.path,'utf8'),loader:'text'}));}}]});
+const temp=await mkdtemp(join(tmpdir(),'penbook-native-pdf-'));
+try{
+await symlink(resolve('node_modules'),join(temp,'node_modules'),'junction');
+const modulePath=join(temp,'annotation-api.mjs');
+await build({entryPoints:['scripts/next-version-api.ts'],bundle:true,platform:'node',format:'esm',packages:'external',outfile:modulePath,logLevel:'silent',plugins:[await pdfAssetsPlugin(),{name:'worker',setup(b){b.onResolve({filter:/pdf\.worker\.mjs$/},a=>({path:resolve('node_modules',a.path),namespace:'worker'}));b.onLoad({filter:/.*/,namespace:'worker'},async a=>({contents:await readFile(a.path,'utf8'),loader:'text'}));}}]});
 const canvas=(w=1,h=1)=>{const c=createCanvas(w,h);c.toBlob=callback=>callback(new Blob([c.toBuffer('image/png')]));return c;};
-Object.assign(globalThis,{Image,Path2D,DOMMatrix,document:{createElement:()=>canvas()}});
-const api=await import('../release/annotation-api.mjs'),renderer=new api.Renderer(),pdfs=new api.PDFs(p=>p),fonts=resolve('node_modules/pdfjs-dist/standard_fonts')+'/';
+Object.assign(globalThis,{window:globalThis,requestAnimationFrame:f=>setTimeout(f,0),createEl:()=>canvas(),Image,Path2D,DOMMatrix,document:{createElement:()=>canvas()}});
+const api=await import(pathToFileURL(modulePath).href),renderer=new api.Renderer(),pdfs=new api.PDFs(p=>p),fonts=resolve('node_modules/pdfjs-dist/standard_fonts')+'/';
 pdfs.document=(key,book)=>{let p=pdfs.docs.get(key);if(!p){p=getDocument({data:api.decode(book.resources[key].data),standardFontDataUrl:fonts}).promise;pdfs.docs.set(key,p);}return p;};
 const source=await PDFDocument.create(),types=['Text','FreeText','Line','Square','Circle','Polygon','PolyLine','Highlight','Underline','Squiggly','StrikeOut','Stamp','Caret','Ink','FileAttachment','Sound','Movie','Screen','PrinterMark','TrapNet','Watermark','3D','Redact','Projection','RichMedia','Widget'];
 for(const rotation of[0,90,180,270]){
@@ -44,7 +51,32 @@ for(const rotation of[0,90,180,270]){
 const bytes=await source.save(),book=api.newBook('Annotation coverage');book.resources.source={type:'pdf',mime:'application/pdf',name:'annotations.pdf',data:api.encode(bytes)};
 const doc=await pdfs.document('source',book);book.pages=await api.importPdfPages(doc,'source','annotations.pdf',book);
 for(const page of book.pages){const present=new Set(page.items.map(o=>o.pdfNative?.subtype??o.pdfMarkup?.subtype));assert.deepEqual([...present].sort(),types.slice().sort());}
-const output=await pdfs.export(book,book.pages,renderer,'all');await writeFile('release/standard-annotations.pdf',output);
+const subset=[book.pages[2],book.pages[3]];
+const previousLinks=subset[0].pdfLinks;
+subset[0].pdfLinks=[{x:10,y:10,w:15,h:15,page:book.pages[3].id},{x:30,y:30,w:15,h:15,page:book.pages[0].id}];
+const selectedPdf=await PDFDocument.load(await pdfs.export(book,subset,renderer,'all'));
+assert.equal(selectedPdf.getPageCount(),2);
+assert.equal(selectedPdf.getPage(0).getRotation().angle,180);
+assert.equal(selectedPdf.getPage(1).getRotation().angle,270);
+const nativeAnnots=selectedPdf.getPage(0).node.Annots().asArray().map(ref=>selectedPdf.context.lookup(ref,PDFDict));
+const linked=nativeAnnots.filter(o=>o.get(PDFName.of('Subtype'))===PDFName.of('Link'));
+assert.equal(linked.length,1);
+assert.equal(linked[0].get(PDFName.of('Dest')).asArray()[0].toString(),selectedPdf.getPage(1).ref.toString());
+const selectedStamp=nativeAnnots.find(o=>o.get(PDFName.of('Subtype'))===PDFName.of('Stamp'));
+assert.ok(selectedStamp.get(PDFName.of('AP')));
+subset[0].pdfLinks=previousLinks;
+console.log('PASS original background rotations/native AP and exported-ID links in real PDF subset pipeline');
+let lazyReads=0;
+const huge={type:'pdf',get data(){lazyReads++;throw Error('large hidden resource read');}};
+const blank=api.newBook('large');blank.resources.src=huge;blank.pages[0].background={resource:'src',page:0};
+api.installHooks({sourceFor:r=>r===huge?{size:2151403624,read(){lazyReads++;throw Error('large source read');}}:undefined});
+await assert.rejects(()=>pdfs.export(blank,blank.pages,renderer,'all'),/32 MiB/);
+const ink=await PDFDocument.load(await pdfs.export(blank,blank.pages,renderer,'ink'));assert.equal(ink.getPageCount(),1);
+blank.pages[0].items.push({pdfNative:{resource:'src'}});
+await assert.rejects(()=>pdfs.export(blank,blank.pages,renderer,'ink'),/32 MiB/);
+assert.equal(lazyReads,0);
+console.log('PASS 2.15GB source guard never reads bytes; independent ink-only works; dependent native ink errors');
+const output=await pdfs.export(book,book.pages,renderer,'all');
 const out=await PDFDocument.load(output),parsed=await getDocument({data:output.slice(),standardFontDataUrl:fonts}).promise;
 for(let i=0;i<4;i++){
   const dictionaries=out.getPage(i).node.Annots().asArray().map(r=>out.context.lookup(r,PDFDict)),subtypes=dictionaries.map(d=>d.get(PDFName.of('Subtype')).decodeText());assert.deepEqual([...new Set(subtypes)].sort(),[...types,'Popup'].sort());
@@ -65,3 +97,4 @@ const copyParsed=await getDocument({data:copied,standardFontDataUrl:fonts}).prom
 const deleted=structuredClone(book);deleted.pages[0].items=deleted.pages[0].items.filter(o=>o.pdfNative?.subtype!=='Stamp'&&o.text!=='Text 中文备注');const deletedBytes=await pdfs.export(deleted,[deleted.pages[0]],renderer,'all'),deletedDoc=await PDFDocument.load(deletedBytes),remaining=deletedDoc.getPage(0).node.Annots().asArray().map(ref=>deletedDoc.context.lookup(ref,PDFDict));assert.ok(!remaining.some(d=>['Stamp','Popup'].includes(d.get(PDFName.of('Subtype')).decodeText())));
 const text=book.pages[0].items.find(o=>o.pdfNative?.subtype==='FreeText'),editedBook=api.newBook();editedBook.pages[0].items=api.pasteItems(api.selectionClipboard([text],book),editedBook);Object.assign(editedBook.pages[0].items[0],{text:'Changed FreeText 中文',fontSize:24,color:'#a00000',h:90,bh:90});const textBytes=await pdfs.export(editedBook,editedBook.pages,renderer,'ink'),textPdf=await getDocument({data:textBytes,standardFontDataUrl:fonts}).promise,textPage=await textPdf.getPage(1),textAnnotation=(await textPage.getAnnotations())[0];assert.equal(textAnnotation.subtype,'FreeText');assert.equal(textAnnotation.contentsObj.str,'Changed FreeText 中文');assert.equal(textAnnotation.defaultAppearanceData.fontSize,24);const tv=textPage.getViewport({scale:1}),tc=canvas(tv.width,tv.height);await textPage.render({canvas:tc,canvasContext:tc.getContext('2d'),viewport:tv}).promise;const pixels=tc.getContext('2d').getImageData(0,0,tc.width,tc.height).data;let red=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i]>100&&pixels[i+1]<60&&pixels[i+2]<60)red++;assert.ok(red>20,'FreeText appearance did not update after editing');await textPdf.loadingTask.destroy();
 await parsed.loadingTask.destroy();await pdfs.clear();console.log(`PASS: ${types.length} annotation subtypes × 4 rotations, native appearance comparison, popup parents, embedded files, forms, comments, round-trip and cross-notebook transformed copies.`);
+}finally{await rm(temp,{recursive:true,force:true});}

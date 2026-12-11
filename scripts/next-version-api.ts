@@ -8,3 +8,5 @@ export * from '../src/pdf-import';
 export * from '../src/pdf-annotations';
 export * from '../src/pdf';
 export * from '../src/render';
+
+export {installHooks} from '../src/storage-v2/hooks';

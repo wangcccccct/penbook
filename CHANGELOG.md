@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.15
+
+- Choose PDF export pages visually or with a typed range, preserving the original page order and valid links.
+- Save a paper-only template without the source background or annotations; keep complete page templates as a separate option.
+- Explain native export limits for V2 PDFs over 32 MiB before reading the original.
+
 ## 0.3.14
 
 - Add notebook-library favorites, sorting, scoped search, and optional recent notebooks and search terms.

@@ -1,7 +1,7 @@
-# Penbook 0.3.14
+# Penbook 0.3.15
 
-- The notebook library has favorites, sorting, and range filters for file names, notebook names and tags, or page contents. Search hits can open the matching page.
-- Notebook metadata and covers load for visible cards as needed. File-name-only search does not need notebook contents.
-- Recently opened notebooks and search terms are off by default. You can turn them on and clear them later. They are saved in Obsidian plugin settings, which may sync with Obsidian, and do not save note contents.
+- Select pages for PDF export with checkboxes or a typed range such as `1,3-5`. Export keeps notebook order and only links to included pages.
+- Save a reusable paper layout without copying the original PDF, images, handwriting, or text. You can still explicitly save the complete page as a template.
+- When an export needs the original V2 PDF and it exceeds 32 MiB, Penbook explains the limit rather than silently flattening it to images. You can still export ink that does not depend on that original.
 
 Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.

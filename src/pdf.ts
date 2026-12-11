@@ -234,6 +234,16 @@ export class PDFs {
     const native=new Map<Page,PDFPage>(),nativeAnnotations=new NativeAnnotations(out,{...book,pages}),keys=new Set([...pages.filter(p=>mode!=='ink'&&p.background&&book.resources[p.background.resource]?.type==='pdf').map(p=>p.background!.resource),...pages.flatMap(p=>mode==='background'?[]:p.items.flatMap(o=>o.pdfNative?[o.pdfNative.resource]:[]))]);
     for(const key of keys){
       const resource=book.resources[key];
+      if(!resource)throw Error('原生 PDF 资源缺失。');
+      // V2 editing can range-read a large PDF, but this native exporter needs
+      // the whole original to preserve vector content and annotation appearance.
+      const stream=ranged(resource);
+      if(stream&&stream.size>32*1024*1024)throw new Error(mode==='ink'
+        ?'所选笔迹包含依赖大于 32 MiB 原始 PDF 的原生批注。当前无法保留这些批注并导出，请另选页面。'
+        :'所选页面需要读取大于 32 MiB 的原始 PDF。当前无法原样导出这些页面，不会自动转成图片。可尝试仅导出笔迹（不含依赖原文件的批注）。');
+    }
+    for(const key of keys){
+      const resource=book.resources[key];
       const source=await PDFDocument.load(decode(resource.data)),requested=pages.filter(p=>mode!=='ink'&&p.background?.resource===key),indices=[...new Set(requested.map(p=>p.background!.page??0))],copied=await out.copyPages(source,indices);nativeAnnotations.prepare(key,source);
       for(const page of requested){
         const index=page.background!.page??0,base=copied[indices.indexOf(index)],node=base.node.clone(out.context),target=PDFPage.of(node,out.context.register(node),out);target.setRotation(degrees((target.getRotation().angle+(page.backgroundRotation??0))%360));applyPdfCrop(target,page);
