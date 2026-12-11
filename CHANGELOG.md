@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.49
+
+- The table tool first draws a placement frame on the page, then asks for rows and columns. Clicking alone does not open a dialog, and existing tables remain editable as before.
+
 ## 0.3.48
 
 - Show the visible length of the current ruler stroke while drawing; retracing already covered ink does not add to it. Ruler-guided strokes do not trigger Auto Shape.

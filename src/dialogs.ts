@@ -77,16 +77,19 @@ export function confirmAction(app:App,title:string,message:string,confirm=t("确
     new Confirmation(app).open();
   });
 }
-export function form(app:App,title:string,fields:Field[],confirm=t("确定")):Promise<Record<string,string>|null> {
+export function form(app:App,title:string,fields:Field[],confirm=t("确定"),signal?:AbortSignal):Promise<Record<string,string>|null> {
   return new Promise(resolve=>{
+    if(signal?.aborted){resolve(null);return;}
+    let abort:()=>void;
+    const settle=(value:Record<string,string>|null)=>{signal?.removeEventListener('abort',abort);resolve(value);};
     const anchor=toolAnchor();if(anchor){const values=Object.fromEntries(fields.map(f=>[f.key,f.value]));let done=false;
-      popover(anchor,(panel,close)=>{panel.createEl('h3',{text:title});for(const f of fields){const setting=new Setting(panel).setName(f.name);
+      popover(anchor,(panel,close)=>{abort=close;signal?.addEventListener('abort',abort,{once:true});panel.createEl('h3',{text:title});for(const f of fields){const setting=new Setting(panel).setName(f.name);
         if(f.options)setting.addDropdown(d=>d.addOptions(f.options!).setValue(f.value).onChange(v=>values[f.key]=v));
         else if(f.type==='color')colorControl(setting.controlEl,f.value,v=>values[f.key]=v);
         else if(f.type==='textarea')setting.addTextArea(t=>t.setValue(f.value).onChange(v=>values[f.key]=v));
         else setting.addText(t=>{t.inputEl.type=f.type??'text';t.setValue(f.value).onChange(v=>values[f.key]=v);});}
-        new Setting(panel).addButton(b=>b.setButtonText(t("取消")).onClick(()=>{resolve(null);close();})).addButton(b=>b.setButtonText(confirm).setCta().onClick(()=>{done=true;resolve(values);close();}));
-        const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();if(!done)resolve(null);}});observer.observe(panel.doc.body,{childList:true});});return;}
+        new Setting(panel).addButton(b=>b.setButtonText(t("取消")).onClick(()=>{settle(null);close();})).addButton(b=>b.setButtonText(confirm).setCta().onClick(()=>{done=true;settle(values);close();}));
+        const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();if(!done)settle(null);}});observer.observe(panel.doc.body,{childList:true});});return;}
     class Dialog extends Modal {
       done=false; values=Object.fromEntries(fields.map(f=>[f.key,f.value]));
       onOpen(){
@@ -96,11 +99,11 @@ export function form(app:App,title:string,fields:Field[],confirm=t("确定")):Pr
           else if(f.type==='textarea')s.addTextArea(t=>t.setValue(f.value).onChange(v=>this.values[f.key]=v));
           else s.addText(t=>{t.inputEl.type=f.type??'text';t.setValue(f.value).onChange(v=>this.values[f.key]=v);});
         }
-        new Setting(this.contentEl).addButton(b=>b.setButtonText(t("取消")).onClick(()=>this.close())).addButton(b=>b.setButtonText(confirm).setCta().onClick(()=>{this.done=true;resolve(this.values);this.close();}));
+        new Setting(this.contentEl).addButton(b=>b.setButtonText(t("取消")).onClick(()=>this.close())).addButton(b=>b.setButtonText(confirm).setCta().onClick(()=>{this.done=true;settle(this.values);this.close();}));
       }
-      onClose(){if(!this.done)resolve(null);this.contentEl.empty();}
+      onClose(){if(!this.done)settle(null);this.contentEl.empty();}
     }
-    new Dialog(app).open();
+    const dialog=new Dialog(app);abort=()=>dialog.close();signal?.addEventListener('abort',abort,{once:true});dialog.open();
   });
 }
 export function pickFile(app:App,filter:(file:TFile)=>boolean,title:string):Promise<TFile|null>{

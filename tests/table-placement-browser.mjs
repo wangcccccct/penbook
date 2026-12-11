@@ -1,0 +1,139 @@
+/* Mac headless Chromium only. Host DOM shims; real Penbook view/input/render and PDF.js. */
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
+import {build} from 'esbuild';
+import {pdfAssetsPlugin,pdfWorkerSourcePlugin} from '../build-support.mjs';
+
+const browser=process.env.PENBOOK_TEST_BROWSER;
+if(!browser){console.log('Skip table placement browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
+const stub={name:'obsidian-test',setup:b=>{
+  b.onResolve({filter:/^penbook:erase-worker$/},()=>({path:'worker',namespace:'obsidian-test-worker'}));
+  b.onLoad({filter:/.*/,namespace:'obsidian-test-worker'},()=>({loader:'js',contents:'export default "";'}));
+  b.onResolve({filter:/^obsidian$/},()=>({path:'test',namespace:'obsidian-test'}));
+  b.onLoad({filter:/.*/,namespace:'obsidian-test'},()=>({loader:'js',contents:`
+    export class FileView {constructor(leaf){this.app=leaf.app;this.contentEl=leaf.contentEl;}register(){}registerEvent(){}registerDomEvent(el,t,fn){el.addEventListener(t,fn);}}
+    export class Scope {register(){}}
+    export class Notice {constructor(s){throw Error(s)}}
+    export class Plugin {
+      constructor(app,storage){this.app=app;this.storage=storage;}
+      async loadData(){return structuredClone(this.storage.value);}
+      async saveData(value){this.storage.value=structuredClone(value);this.storage.writes++;}
+      registerView(){} registerExtensions(){} addRibbonIcon(){} addCommand(){} registerEvent(){}
+      registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(){}
+    }
+    export class Modal{constructor(app){this.app=app;this.titleEl=document.createElement('h2');this.contentEl=document.createElement('div');this.contentEl.className='modal';this.modalEl=this.contentEl;}
+      open(){document.body.append(this.titleEl,this.contentEl);this.onOpen();}close(){this.onClose();this.titleEl.remove();this.contentEl.remove();}} export class PluginSettingTab{}
+    export class Setting{
+      constructor(host){this.row=host.createDiv();}
+      setName(name){this.name=name;this.row.createSpan({text:name});return this;}
+      addButton(fn){const input=this.row.createEl('button');const f={setButtonText(v){input.textContent=v;return f;},setCta(){return f;},onClick(v){input.onclick=v;return f;}};fn(f);return this;}
+      addText(fn){const inputEl=this.row.createEl('input',{attr:{'aria-label':this.name}});const f={inputEl,setValue(v){inputEl.value=v;return f;},onChange(cb){inputEl.oninput=()=>cb(inputEl.value);return f;}};fn(f);return this;}
+      addDropdown(fn){const b={addOptions(){return b;},setValue(){return b;},onChange(){return b;}};fn(b);return this;}
+      addToggle(fn){const input=this.row.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
+        const field={setValue(value){input.checked=value;return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
+        fn(field);return this;}
+    }
+    export class SecretComponent{} export class FuzzySuggestModal{} export class Menu{} export class TFile{} export class FileSystemAdapter{}
+    export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
+  `}));
+}};
+const source=`
+ import {PenbookView} from './src/view'; import {newPage} from './src/model';
+ import PenbookPlugin from './src/main';
+ const close=(a,b,tol=.01)=>Math.abs(a-b)<=tol,check=(ok,msg)=>{if(!ok)throw Error(msg);};
+ const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
+ const wait=async(condition,msg)=>{const end=performance.now()+7000;while(!condition()&&performance.now()<end)await new Promise(ok=>setTimeout(ok,10));check(condition(),msg);};
+ const set=(el,o={})=>{if(typeof o==='string')o={cls:o};if(o.cls)el.className=o.cls;if(o.text)el.textContent=o.text;for(const [k,v]of Object.entries(o.attr??{}))el.setAttribute(k,v);if(o.value!==undefined)el.value=o.value;return el;};
+ const el=(tag,o)=>set(document.createElement(tag),o);
+ window.activeDocument=document;Node.prototype.instanceOf=function(c){return this instanceof c;};
+ window.createEl=el;window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
+ Object.defineProperties(HTMLElement.prototype,{doc:{get(){return this.ownerDocument;}},win:{get(){return this.ownerDocument.defaultView;}}});
+ Element.prototype.createSvg=function(tag){const a=createSvg(tag);this.append(a);return a;};
+ Object.assign(HTMLElement.prototype,{
+   createEl(tag,o){const e=el(tag,o);this.append(e);return e;},createDiv(o){return this.createEl('div',o);},createSpan(o){return this.createEl('span',o);},
+   addClass(...names){this.classList.add(...names);},removeClass(...names){this.classList.remove(...names);},
+   hasClass(n){return this.classList.contains(n);},toggleClass(n,enabled){this.classList.toggle(n,enabled);},
+   setCssProps(props){for(const [k,v]of Object.entries(props))this.style.setProperty(k,v);},setText(s){this.textContent=s;},empty(){this.replaceChildren();}
+ });
+ // Synthetic pointer events do not establish a trusted pointer in Chromium.
+ // Only capture is replaced; all Penbook handlers, mapping and commits are real.
+ HTMLElement.prototype.setPointerCapture=function(){};
+ const pointer=(el,type,id,x,y,pressure=.5,kind='pen')=>{
+  const e=new PointerEvent(type,{pointerId:id,clientX:x,clientY:y,button:0,buttons:type==='pointerup'?0:1,pointerType:kind,bubbles:true,cancelable:true,pressure});
+  el.dispatchEvent(e);
+ };
+ const run=async()=>{
+   let current;const handlers=new Map();
+   const app={scope:{},workspace:{on(type,cb){handlers.set(type,cb);},getActiveViewOfType:()=>current},vault:{on:()=>{}},loadLocalStorage:()=>null},content=el('div');
+   content.style.cssText='width:960px;height:770px;--interactive-accent:blue';document.body.append(content);
+   const plugin=new PenbookPlugin(app,{value:{},writes:0});await plugin.onload();
+   const view=new PenbookView({app,contentEl:content},plugin);current=view;view.drawSidebar=()=>{};view.valid=true;
+   await view.onOpen();
+   view.book.pages=[Object.assign(newPage('blank'),{width:500,height:500}),newPage('blank')];view.render();
+   const panel=()=>document.querySelector('.pb-popover'),h=()=>view.undoStack.length;
+   const button=(el,text)=>[...el.querySelectorAll('button')].find(b=>b.textContent===text);
+   const press=async()=>{const b=view.root.querySelector('[data-pb-writing-tool="table"]');check(b,'table button');b.click();await wait(()=>view.tool==='table','table mode not entered');};
+   const surface=()=>view.surfaces.find(s=>s.page===view.page),send=(name,id,x,y)=>{
+     const s=surface(),b=s.sheet.getBoundingClientRect();
+     pointer(s.ui,name,id,b.left+x*b.width/s.page.width,b.top+y*b.height/s.page.height,.5,'mouse');
+   };
+   const isPreview=()=>{const c=surface().ui,k=c.width/500,d=c.getContext('2d').getImageData(Math.round(79*k),Math.round(94*k),Math.ceil(3*k),Math.ceil(76*k)).data;return d.some((x,i)=>i%4===3&&x>0);};
+   await press();await wait(()=>surface().backgroundReady,'paper loaded');
+   send('pointerdown',1,80,90);send('pointerup',1,80,90);await tick();check(!panel()&&!view.page.items.length&&h()===0,'click created no modal/history');
+   send('pointerdown',2,80,90);send('pointermove',2,260,180);await tick();check(isPreview()&&!panel()&&h()===0,'visible provisional frame before release');
+   send('pointercancel',2,260,180);await tick();check(!panel()&&!isPreview()&&h()===0,'pointer cancellation');
+   send('pointerdown',3,80,90);send('pointermove',3,260,180);await tick();
+   view.root.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+   send('pointerup',3,260,180);await tick();check(!panel()&&!isPreview()&&h()===0,'Escape during drag');
+   const drag=(id,a,b)=>{send('pointerdown',id,...a);send('pointermove',id,...b);send('pointerup',id,...b);};
+   drag(4,[80,90],[260,180]);await wait(panel,'form appears after drag');check(isPreview()&&h()===0,'chosen frame remains visible in settings');
+   button(panel(),'取消').click();await tick();check(!panel()&&!isPreview()&&h()===0,'form cancel clears preview');
+   drag(5,[80,90],[260,180]);await wait(panel,'form for navigation test');view.goTo(1,'instant');await tick();check(!panel()&&!view.book.pages[0].items.length&&h()===0,'switching pages cancels');
+   view.goTo(0,'instant');await tick();drag(6,[80,90],[260,180]);await wait(panel,'form for tab-switch test');
+   current=undefined;handlers.get('active-leaf-change')?.({view:{}});current=view;await tick();check(!panel()&&h()===0,'leaving and returning to tab cancels');
+   drag(7,[80,90],[260,180]);await wait(panel,'form for window blur test');window.dispatchEvent(new Event('blur'));await tick();check(!panel()&&h()===0,'window blur cancels');
+   const finish=async(id,a,b,expected,rows,cols)=>{
+     drag(id,a,b);await wait(panel,'row and column form');
+     [...panel().querySelectorAll('input')].forEach((f,i)=>{f.value=String(i?cols:rows);f.dispatchEvent(new Event('input',{bubbles:true}));});
+     button(panel(),'确定').click();await tick();
+     const o=view.page.items.at(-1);check(o?.kind==='table'&&o.rows===rows&&o.columns===cols,'final row and column counts');
+     check([o.x,o.y,o.w,o.h].every((value,i)=>close(value,expected[i],.05)),JSON.stringify(o));
+     return o;
+   };
+   await finish(8,[75,90],[240,180],[75,90,165,90],5,2);check(h()===1,'single undo');
+   await view.undo();await tick();check(!view.page.items.length&&h()===0,'undo removes only table');await view.redo();await tick();check(view.page.items.length===1&&h()===1,'redo restores table');
+   view.zoom=1.45;view.drawPages();await wait(()=>surface().backgroundReady,'zoom applied');await press();
+   const o=await finish(9,[250,230],[90,115],[90,115,160,115],3,4);check(h()===2,'reverse draw is one undo');
+   const box=surface().sheet.getBoundingClientRect();
+   surface().ui.dispatchEvent(new MouseEvent('dblclick',{clientX:box.left+125*box.width/500,clientY:box.top+150*box.height/500,bubbles:true}));
+   await wait(()=>document.querySelector('.pb-table-dialog textarea'),'existing table opens existing cell editor');
+   const dialog=document.querySelector('.pb-table-dialog'),cell=dialog.querySelector('textarea');cell.value='kept';cell.dispatchEvent(new Event('input',{bubbles:true}));
+   button(dialog,'保存').click();await tick();check(o.cells[0][0]==='kept'&&close(o.w,160,.05),'existing editor still saves cell, preserving frame');
+ };
+ run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
+`;
+const {outputFiles:[bundle]}=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',external:['node:*','fs','path'],loader:{'.svg':'text'},plugins:[stub,pdfWorkerSourcePlugin,await pdfAssetsPlugin()]});
+const styles=await readFile('styles.css','utf8'),dir=await mkdtemp(join(tmpdir(),'penbook-table-place-'));
+let result;const done=new Promise(ok=>result=ok);
+const server=createServer(async(req,res)=>{
+  if(req.url==='/result'){const chunks=[];for await(const chunk of req)chunks.push(chunk);result(Buffer.concat(chunks).toString());res.end('ok');return;}
+  if(req.url==='/test.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.contents);return;}
+  if(req.url==='/style.css'){res.setHeader('Content-Type','text/css');res.end(styles);return;}
+  if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><script defer src="/test.js"></script>');return;}
+  res.writeHead(404).end();
+});
+try{
+  await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0.0.1',ok);});
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--disable-features=HeliumNoise','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
+  let log='';proc.stderr.setEncoding('utf8').on('data',s=>log+=s);
+  const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});
+  let stop;
+  try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
+  finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
+  console.log('PASS table tool previews/draws in both directions and at zoom; guarded form, one undo/redo and existing table cell editor.');
+}finally{server.close();await rm(dir,{recursive:true,force:true});}
