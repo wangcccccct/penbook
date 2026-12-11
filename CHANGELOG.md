@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.9
+
+- Add precise double-sided ruler snapping, a move handle, and direct angle entry.
+- Add adjustable writing-window margins and line height, plus optional guides and controlled line advance.
+
 ## 0.3.8
 
 - Add rectangular selection and persistent object-type filters without replacing freehand and polygon lassos.

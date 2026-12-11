@@ -1,6 +1,7 @@
-# Penbook 0.3.8
+# Penbook 0.3.9
 
-- Choose freehand, rectangle, or polygon in the lasso panel. Filter by ink, text, photos, shapes, and tape. The mode and filters are remembered. Groups stay together, and locked items are not moved.
-- Save dense V2 ink pages faster without a notebook conversion or changes to the original PDF. On a Mac fixture the median save time fell from 724 to 492 ms; the page contents and file size stayed the same.
+- Draw along either side of the ruler, including in the writing window. A stroke stays on the chosen edge. Move the whole ruler or enter an exact angle; length is measured in page units.
+- Set left and right writing margins and the line height in the writing window. Optional guides show where lines wrap. At the bottom of a page, the window does not turn the page.
+- The ruler and guides are not written into the notebook or its exports. No notebook format change.
 
 Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.

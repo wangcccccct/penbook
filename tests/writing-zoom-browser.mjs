@@ -22,15 +22,23 @@ const stub={name:'obsidian-test',setup:b=>{
     export class FileView {constructor(leaf){this.app=leaf.app;this.contentEl=leaf.contentEl;}}
     export class Scope {register(){}}
     export class Notice {constructor(s){throw Error(s)}}
-    export class Plugin{} export class Modal{} export class PluginSettingTab{} export class Setting{}
+    export class Plugin {
+      constructor(app,storage){this.app=app;this.storage=storage;}
+      async loadData(){return structuredClone(this.storage.value);}
+      async saveData(value){this.storage.value=structuredClone(value);this.storage.writes++;}
+      registerView(){} registerExtensions(){} addRibbonIcon(){} addCommand(){} registerEvent(){}
+      registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(){}
+    }
+    export class Modal{} export class PluginSettingTab{} export class Setting{}
     export class FuzzySuggestModal{} export class Menu{} export class TFile{} export class FileSystemAdapter{}
     export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
   `}));
 }};
 const source=`
  import {PenbookView} from './src/view'; import {newPage,stroke} from './src/model';
+ import {latchRuler,projectRulerStroke,rulerGeometry,RULER_DEPTH} from './src/ruler';
  import {zoomArea,zoomProjection} from './src/writing-zoom'; import {projectPoint} from './src/pen-input';
- import {DEFAULTS} from './src/main';
+ import PenbookPlugin from './src/main';
  const close=(a,b,tol=.01)=>Math.abs(a-b)<=tol,check=(ok,msg)=>{if(!ok)throw Error(msg);};
  const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
  const wait=async(condition,msg)=>{const end=performance.now()+7000;while(!condition()&&performance.now()<end)await new Promise(ok=>setTimeout(ok,10));check(condition(),msg);};
@@ -59,7 +67,10 @@ const source=`
    check(close(projectPoint({clientX:411,clientY:157,pressure:.2},rect,700,820,1)[1],a.y+a.h),'corner map');
    const clamp=zoomArea(999,999,500,300,90,90,1.5);check(close(clamp.x+clamp.w,90)&&close(clamp.y+clamp.h,90),'edge clamp');
    const content=el('div');document.body.append(content);
-   const view=new PenbookView({app:{scope:{},workspace:{}},contentEl:content},{settings:{...DEFAULTS,inkProfiles:{fountain:{autoShape:false}}}});
+   const app={scope:{},workspace:{on:()=>{}}},storage={value:{inkProfiles:{fountain:{autoShape:false}},writingLines:{left:-20,right:'bad',height:0,guide:'bad',follow:true}},writes:0};
+   const plugin=new PenbookPlugin(app,storage);await plugin.onload();
+   check(plugin.settings.writingLines.left===0&&plugin.settings.writingLines.right===0&&plugin.settings.writingLines.height===4&&!plugin.settings.writingLines.guide&&storage.writes===0,'loaded invalid legacy prefs normalized without automatic writes');
+   const view=new PenbookView({app,contentEl:content},plugin);
    view.valid=true;view.layout='single';view.root=content.createDiv('pb-root');view.root.style.cssText='width:680px;height:560px';
    view.contextRow=view.root.createDiv('pb-context-row');view.contextWrap=view.contextRow.createDiv('pb-context-wrap');view.contextEl=view.contextWrap.createDiv('pb-toolbar');
    view.stage=view.root.createDiv('pb-stage');view.pagesEl=view.stage.createDiv('pb-pages');
@@ -102,6 +113,80 @@ const source=`
    check(p.items.length===3&&(getArea()[0]>start[0]||getArea()[1]>start[1])&&view.page===p,'edge continuation pans only on the same page');
    panel.querySelector('[aria-label="切换书写到右边缘时自动前移"]').click();
    check(panel.querySelector('[aria-label="切换书写到右边缘时自动前移"]').getAttribute('aria-pressed')==='false','continuation can be disabled');
+   // The clock is independent of magnification: margins use page percentages
+   // and line height uses original page units after an actual lens resize.
+   panel.querySelector('summary').click();
+   const inputs=Array.from(panel.querySelectorAll('.pb-zoom-line-options input[type=number]'));
+   check(inputs.length===3&&panel.querySelector('details').open,'native margin and row controls open');
+   for(const [field,value] of inputs.map((field,i)=>[field,[20,25,42][i]])){
+     field.value=String(value);field.dispatchEvent(new Event('change',{bubbles:true}));
+   }
+   const guide=panel.querySelector('input[type=checkbox]');guide.click();await tick();
+   check(!panel.querySelector('.pb-zoom-line-guide').classList.contains('pb-zoom-hidden'),'guide toggles visibly');
+   check(Number(panel.querySelector('.pb-zoom-line-guide line').getAttribute('x1'))===100,'left guide exact page position');
+   check(Number(panel.querySelectorAll('.pb-zoom-line-guide line')[1].getAttribute('x1'))===375,'right guide exact page position');
+   panel.querySelector('[aria-label="切换书写到右边缘时自动前移"]').click();
+   const moveRight=()=>panel.querySelector('[aria-label="向右移动书写区域"]').click();
+   const moveDown=()=>panel.querySelector('[aria-label="向下移动书写区域"]').click();
+   const testStroke=(id,tx,ty)=>{
+     const metric=vector.getBoundingClientRect(),[zx,zy,zw,zh]=getArea();
+     const ex=metric.left+(tx-zx)/zw*metric.width,ey=metric.top+(ty-zy)/zh*metric.height;
+     check(ex>metric.left+12&&ex<=metric.right&&ey>=metric.top&&ey<=metric.bottom,'test stroke within visible crop '+[tx,ty,zx,zy,zw,zh]);
+     pointer(pane,'pointerdown',id,ex-12,ey,.37);pointer(pane,'pointermove',id,ex-2,ey,.58);pointer(pane,'pointerup',id,ex,ey,0);
+   };
+   for(let i=0;i<4;i++)moveRight();
+   const beforeWrap=getArea(),line1=beforeWrap[1]+beforeWrap[3]*.46;
+   testStroke(21,377,line1);await tick();
+   const wrapped=getArea();
+   check(close(wrapped[0],100,.1)&&close(wrapped[1],beforeWrap[1]+42,.1),'wrap to 20% left margin and exactly 42 page units, got '+wrapped);
+   view.root.style.width='545px';await tick();
+   const resized=getArea();check(resized[2]<wrapped[2]&&resized[0]>=0&&resized[0]+resized[2]<=500.001,'window resize preserves in-range crop');
+   for(let i=0;i<8;i++)moveRight();
+   for(let i=0;i<32;i++)moveDown();
+   const atEnd=getArea();
+   check(close(atEnd[0]+atEnd[2],500,.25)&&close(atEnd[1]+atEnd[3],640,.25),'viewport clamps to true page end '+atEnd);
+   const itemCount=p.items.length;
+   testStroke(22,377,631);await tick();
+   check(getArea().every((v,i)=>close(v,atEnd[i],.2))&&p.items.length===itemCount+1,'last row writes but does not wrap or move into next page');
+   check(storage.writes>0&&storage.value.writingLines.left===20&&storage.value.writingLines.right===25&&storage.value.writingLines.height===42&&storage.value.writingLines.guide,'form persists only to plugin settings');
+   const fresh=new PenbookPlugin(app,storage);await fresh.onload();view.plugin=fresh;
+   panel.querySelector('[aria-label="关闭放大书写"]').click();view.contextEl.querySelector('[aria-label="放大书写"]').click();await tick();
+   const reopened=view.root.querySelector('.pb-zoom-panel');
+   check(reopened.querySelector('.pb-zoom-line-options input[type=number]').value==='20'&&reopened.querySelector('input[type=checkbox]').checked,'separate plugin load restores margin controls and guide');
+   check(!('writingLines' in p)&&!('writingLines' in view.book),'preferences are never embedded in the notebook');
+   // Real ruler controls and code paths, using the main canvas as well as the lens.
+   view.root.querySelector('.pb-zoom-panel [aria-label="关闭放大书写"]').click();
+   view.contextEl.querySelector('[aria-label="显示或隐藏标尺"]').click();
+   const sheet=view.surfaces[0].sheet,rulerGuide=view.rulerPage.guide,original=rulerGeometry(rulerGuide),dragger=sheet.querySelector('.pb-ruler-body');
+   const sb=sheet.getBoundingClientRect(),r0=dragger.getBoundingClientRect();
+   pointer(dragger,'pointerdown',18,r0.left+52,r0.top+r0.height/2);pointer(dragger,'pointermove',18,r0.left+72,r0.top+r0.height/2+12);pointer(dragger,'pointercancel',18,0,0,0);
+   let g=rulerGeometry(rulerGuide);check(close(g.a[0]-original.a[0],20*p.width/sb.width)&&close(g.a[1]-original.a[1],12*p.height/sb.height)&&close(g.length,original.length),'body drag preserves grip, angle, length');
+   dragger.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));check(close(rulerGeometry(rulerGuide).a[0]-g.a[0],3),'body keyboard nudge');
+   const input=view.contextEl.querySelector('input[aria-label="标尺角度（度）"]');
+   input.value='30.125';input.dispatchEvent(new Event('change',{bubbles:true}));g=rulerGeometry(rulerGuide);
+   check(close(g.degrees,30.125,.000001),'exact angle');
+   const px=(r,along,across)=>[r.left+(g.a[0]+g.ux*along+g.nx*across)*r.width/p.width,r.top+(g.a[1]+g.uy*along+g.ny*across)*r.height/p.height];
+   const expected=(across,halfWidth)=>g.a[0]*g.nx+g.a[1]*g.ny+(across===0?-halfWidth:RULER_DEPTH+halfWidth);
+   const checkStroke=(s,d)=>{for(const [x,y] of s.points)check(close((s.x+x)*g.nx+(s.y+y)*g.ny,d,.02),'fixed ruler edge with clearance');};
+   const startTop=px(sb,45,-1),cross=px(sb,90,40),finish=px(sb,110,35);
+   for(const point of [startTop,px(sb,45,RULER_DEPTH+1)]){
+     const target=document.elementFromPoint(...point);
+     check(target===main,'both edge drawing lanes leave pointer input to page');
+   }
+   const bodyHit=document.elementFromPoint(...px(sb,110,RULER_DEPTH/2));
+   check(bodyHit?.closest('.pb-ruler-body')===dragger,'centre strip is a distinct pointer target');
+   const initCount=p.items.length;
+   pointer(main,'pointerdown',19,...startTop,.49);pointer(main,'pointermove',19,...cross,.72);pointer(main,'pointerup',19,...finish,0);await tick();
+   check(p.items.length===initCount+1,'one main ruler stroke');checkStroke(p.items.at(-1),expected(0,view.width+.8));
+   view.hover={surface:view.surfaces[0],point:[g.a[0]+g.ux*110+g.nx*RULER_DEPTH,g.a[1]+g.uy*110+g.ny*RULER_DEPTH,.5]};
+   view.contextEl.querySelector('[aria-label="放大书写"]').click();await tick();
+   const lens=view.root.querySelector('.pb-zoom-pane'),lensVector=lens.querySelector('.pb-zoom-vector'),lensGuide=lens.querySelector('.pb-zoom-ruler');
+   const box=lensVector.getAttribute('viewBox').split(' ').map(Number),actual=lensVector.getBoundingClientRect(),mapped=zoomProjection({x:box[0],y:box[1],w:box[2],h:box[3]},actual,p.width,p.height);
+   check(lensGuide.getAttribute('viewBox')===lensVector.getAttribute('viewBox')&&lensGuide.querySelector('rect').getBBox().height===RULER_DEPTH,'lens guide matches the real ruler');
+   pointer(lens,'pointerdown',20,...px(mapped,120,RULER_DEPTH+1),.36);pointer(lens,'pointermove',20,...px(mapped,130,2),.63);
+   pointer(lens,'pointerup',20,...px(mapped,140,-4),0);await tick();
+   check(p.items.length===initCount+2,'one lens ruler stroke');checkStroke(p.items.at(-1),expected(1,view.width+.8));
+   check(!('ruler' in p)&&!('ruler' in view.book)&&!view.surfaces[0].vectorInk.el.querySelector('[class*=ruler]'),'ruler stays out of notebook and ink layers');
    // Page change closes the lens, so late events cannot reach the next page.
    view.layout='continuous';view.drawPages();view.goTo(1,'instant');check(!view.root.querySelector('.pb-zoom-panel')&&second.items.length===0,'page change cannot commit into the wrong page');
    view.releaseSurfaces();await view.pdfs.clear();
@@ -127,5 +212,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom, automatic line continuation, and page guard.');
+  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, and main/lens ruler edge, body and angle controls.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

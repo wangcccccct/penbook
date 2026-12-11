@@ -1,3 +1,4 @@
+import {RULER_DEPTH,rulerGeometry,type Ruler} from './ruler';
 import type { Item } from './model';
 import { pageSvg } from './vector-ink';
 import { Renderer, usesMultiply } from './render';
@@ -7,6 +8,29 @@ export interface ZoomInput { rect:Pick<DOMRectReadOnly,'left'|'top'|'width'|'hei
 export interface ZoomSurface {page:{id:string;width:number;height:number};sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;usesInkBackdrop?:boolean;vectorInk:{el:SVGSVGElement}}
 const ns='http://www.w3.org/2000/svg';
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
+export interface WritingLineSettings { left:number; right:number; height:number; guide:boolean; follow:boolean }
+export const DEFAULT_WRITING_LINES:Readonly<WritingLineSettings>={left:0,right:0,height:24,guide:false,follow:true};
+export function normalizeWritingLines(input?:Partial<WritingLineSettings>):WritingLineSettings{
+  const n=(value:unknown,fallback:number,min:number,max:number)=>typeof value==='number'&&Number.isFinite(value)?clamp(Math.round(value),min,max):fallback;
+  return{
+    left:n(input?.left,DEFAULT_WRITING_LINES.left,0,40),right:n(input?.right,DEFAULT_WRITING_LINES.right,0,40),
+    height:n(input?.height,DEFAULT_WRITING_LINES.height,4,128),
+    guide:typeof input?.guide==='boolean'?input.guide:DEFAULT_WRITING_LINES.guide,
+    follow:typeof input?.follow==='boolean'?input.follow:DEFAULT_WRITING_LINES.follow,
+  };
+}
+export function nextWritingArea(area:ZoomArea,width:number,height:number,settings:WritingLineSettings,endX:number,endY:number,lineY:number){
+  const left=width*settings.left/100,right=width*(1-settings.right/100);
+  if(!settings.follow||endY<area.y||endY>area.y+area.h||right<=area.x||endX<left)return;
+  const seesRight=right<=area.x+area.w+1e-4;
+  const threshold=seesRight?(settings.right===0?Math.max(left,right-area.w*.1):Math.min(right,area.x+area.w)):area.x+area.w*.90;
+  if(endX<threshold)return;
+  if(!seesRight)return{x:Math.min(area.x+area.w*.72,right-area.w*.1)+area.w/2,y:area.y+area.h/2,lineY};
+  const baseline=lineY+settings.height;
+  if(baseline>=height-.5)return;
+  // Keep the baseline in the same relative vertical spot if page bounds allow.
+  return{x:left+area.w/2,y:area.y+area.h/2+(baseline-lineY),lineY:baseline};
+}
 export function zoomArea(cx:number,cy:number,paneWidth:number,paneHeight:number,pageWidth:number,pageHeight:number,scale:number):ZoomArea{
   const effective=Math.max(scale,paneWidth/pageWidth,paneHeight/pageHeight);
   const w=paneWidth/effective,h=paneHeight/effective;
@@ -24,6 +48,7 @@ interface Callbacks {
   up:(e:PointerEvent)=>void;
   cancel:(e:PointerEvent)=>void;
   close:()=>void;
+  lines?:{initial?:Partial<WritingLineSettings>;save:(value:WritingLineSettings)=>void};
 }
 export class WritingZoom{
   readonly pane:HTMLElement;
@@ -33,7 +58,10 @@ export class WritingZoom{
   private rasterInk:HTMLCanvasElement;
   private pdf:SVGUseElement;
   private ink:SVGUseElement;
+  private rulerShape:SVGRectElement;
   private previewCanvas:HTMLCanvasElement;
+  private guide:SVGSVGElement;
+  private guideLines:SVGLineElement[];
   private marker?:HTMLElement;
   private magnification:HTMLElement;
   private resize:ResizeObserver;
@@ -47,12 +75,16 @@ export class WritingZoom{
   private followBtn:HTMLButtonElement;
   private fingers=new Map<number,{x:number;y:number}>();
   private captured?:number;
+  private strokeArea?:ZoomArea;
+  private strokeViewport?:DOMRectReadOnly;
+  private lineY?:number;
+  private inkGesture=false;
   private frame?:number;
   private destroyed=false;
-  follow=true;
+  private lines:WritingLineSettings;
   scale=2.5;
   constructor(readonly host:HTMLElement,readonly pageId:string,centerX:number,centerY:number,private renderer:Renderer,private events:Callbacks){
-    this.cx=centerX;this.cy=centerY;
+    this.cx=centerX;this.cy=centerY;this.lines=normalizeWritingLines(events.lines?.initial);
     this.panel=host.createDiv({cls:'pb-zoom-panel',attr:{role:'region','aria-label':'放大书写'}});
     const controls=this.panel.createDiv('pb-zoom-controls');
     controls.createSpan({text:'放大书写',cls:'pb-zoom-title'});
@@ -64,8 +96,22 @@ export class WritingZoom{
     button('→','向右移动书写区域',()=>this.pan(.65,0));
     button('↑','向上移动书写区域',()=>this.pan(0,-.65));
     button('↓','向下移动书写区域',()=>this.pan(0,.65));
-    this.followBtn=button('续行','切换书写到右边缘时自动前移',()=>{this.follow=!this.follow;this.syncButtons();});
+    this.followBtn=button('续行','切换书写到右边缘时自动前移',()=>this.updateLines({follow:!this.lines.follow}));
     button('关闭','关闭放大书写',()=>this.events.close());
+    const details=this.panel.createEl('details',{cls:'pb-zoom-line-options'});
+    details.createEl('summary',{text:'续行设置'});
+    const fields=details.createDiv('pb-zoom-line-fields');
+    const number=(key:'left'|'right'|'height',name:string,min:number,max:number)=>{
+      const label=fields.createEl('label');label.createSpan({text:name});
+      const field=label.createEl('input',{attr:{type:'number',min:String(min),max:String(max),step:'1'}});
+      field.value=String(this.lines[key]);
+      field.onchange=()=>{this.updateLines({[key]:Number.isFinite(field.valueAsNumber)?field.valueAsNumber:this.lines[key]});field.value=String(this.lines[key]);};
+      field.addEventListener('keydown',e=>{if(e.key!=='Escape')e.stopPropagation();});
+    };
+    number('left','左边距（%）',0,40);number('right','右边距（%）',0,40);number('height','行高（页单位）',4,128);
+    const guideLabel=fields.createEl('label'),guideToggle=guideLabel.createEl('input',{attr:{type:'checkbox'}});
+    guideLabel.createSpan({text:'显示书写参考线'});guideToggle.checked=this.lines.guide;
+    guideToggle.onchange=()=>{this.updateLines({guide:guideToggle.checked});guideToggle.checked=this.lines.guide;};
     this.pane=this.panel.createDiv({cls:'pb-zoom-pane',attr:{tabindex:'0','aria-label':'放大书写区域。方向键移动，滚轮缩放，Esc 关闭'}});
     this.bg=this.pane.createEl('canvas',{cls:'pb-zoom-raster'});
     this.vector=pageSvg(1,1,'pb-zoom-vector');
@@ -73,6 +119,14 @@ export class WritingZoom{
     this.pdf=makeUse();this.ink=makeUse();this.pane.append(this.vector);
     this.rasterInk=this.pane.createEl('canvas',{cls:'pb-zoom-raster-ink'});
     this.previewCanvas=this.pane.createEl('canvas',{cls:'pb-zoom-preview'});
+    this.guide=pageSvg(1,1,'pb-zoom-line-guide');this.pane.append(this.guide);
+    this.guideLines=Array.from({length:4},(_,i)=>{const line=this.pane.doc.createElementNS(ns,'line');if(i>=2)line.classList.add('pb-zoom-baseline');this.guide.append(line);return line;});
+    const guide=pageSvg(1,1,'pb-zoom-ruler');
+    guide.setAttribute('aria-hidden','true');
+    this.rulerShape=this.pane.doc.createElementNS(ns,'rect');
+    this.rulerShape.setAttribute('height',String(RULER_DEPTH));
+    this.rulerShape.classList.add('pb-zoom-hidden');
+    guide.append(this.rulerShape);this.pane.append(guide);
     this.bg.width=this.bg.height=this.rasterInk.width=this.rasterInk.height=this.previewCanvas.width=this.previewCanvas.height=1;
     this.resize=new ResizeObserver(()=>this.requestRefresh());this.resize.observe(this.pane);
     this.pane.addEventListener('pointerdown',this.down);
@@ -88,7 +142,24 @@ export class WritingZoom{
     this.destroyed=true;this.resize.disconnect();if(this.frame!==undefined)this.host.win.cancelAnimationFrame(this.frame);this.frame=undefined;
     this.marker?.remove();this.panel.remove();this.bg.width=this.bg.height=this.rasterInk.width=this.rasterInk.height=this.previewCanvas.width=this.previewCanvas.height=1;
   }
-  private syncButtons(){this.magnification.setText(this.scale.toFixed(1)+'×');this.followBtn.setAttribute('aria-pressed',String(this.follow));}
+  private syncButtons(){this.magnification.setText(this.scale.toFixed(1)+'×');this.followBtn.setAttribute('aria-pressed',String(this.lines.follow));}
+  private updateLines(patch:Partial<WritingLineSettings>){
+    if(this.events.currentStroke())return;
+    this.lines=normalizeWritingLines({...this.lines,...patch});
+    this.events.lines?.save({...this.lines});this.syncButtons();this.requestRefresh();
+  }
+  private drawGuide(a:ZoomArea,pageWidth:number){
+    this.guide.classList.toggle('pb-zoom-hidden',!this.lines.guide);
+    if(!this.lines.guide)return;
+    this.guide.setAttribute('viewBox',[a.x,a.y,a.w,a.h].join(' '));
+    const l=pageWidth*this.lines.left/100,r=pageWidth*(1-this.lines.right/100),h=this.lines.height;
+    const active=this.lineY??a.y+a.h/2;
+    const y=active+Math.floor((a.y-active)/h)*h;
+    const offset=active>=a.y&&active<a.y+a.h?active:y+h;
+    for(const [i,v] of [[l,a.y,l,a.y+a.h],[r,a.y,r,a.y+a.h],[l,offset,r,offset],[l,offset+h,r,offset+h]].entries()){
+      ['x1','y1','x2','y2'].forEach((name,j)=>this.guideLines[i].setAttribute(name,String(v[j])));
+    }
+  }
   attach(source:ZoomSurface){
     if(source.page.id!==this.pageId)return;
     if(source!==this.source){
@@ -102,6 +173,14 @@ export class WritingZoom{
       }
     }
     this.requestRefresh();
+  }
+  setRuler(ruler:Ruler|undefined){
+    const shape=ruler&&rulerGeometry(ruler);
+    this.rulerShape.classList.toggle('pb-zoom-hidden',!shape);
+    if(shape){
+      this.rulerShape.setAttribute('width',String(shape.length));
+      this.rulerShape.setAttribute('transform',`translate(${shape.a[0]} ${shape.a[1]}) rotate(${shape.degrees})`);
+    }
   }
   requestRefresh(){
     if(this.destroyed||this.frame!==undefined)return;
@@ -122,7 +201,10 @@ export class WritingZoom{
     const a=this.area;
     this.marker?.setCssProps({'--pb-zoom-x':a.x/s.page.width*100+'%','--pb-zoom-y':a.y/s.page.height*100+'%',
       '--pb-zoom-w':a.w/s.page.width*100+'%','--pb-zoom-h':a.h/s.page.height*100+'%'});
-    this.vector.setAttribute('viewBox',[a.x,a.y,a.w,a.h].join(' '));
+    const viewBox=[a.x,a.y,a.w,a.h].join(' ');
+    this.vector.setAttribute('viewBox',viewBox);
+    this.rulerShape.ownerSVGElement?.setAttribute('viewBox',viewBox);
+    this.drawGuide(a,s.page.width);
     const pdfHidden=s.pdfSvg.classList.contains('pb-vector-hidden'),inkHidden=s.vectorInk.el.classList.contains('pb-vector-hidden');
     this.pdf.classList.toggle('pb-zoom-hidden',pdfHidden||!!s.usesInkBackdrop);
     this.ink.classList.toggle('pb-zoom-hidden',inkHidden);
@@ -175,7 +257,13 @@ export class WritingZoom{
     if(e.pointerType!=='touch'&&e.button!==0&&e.pointerType!=='pen')return;
     this.draw();const a=this.area;if(!a)return;const pane=this.vector.getBoundingClientRect();
     this.events.down(e,{rect:zoomProjection(a,pane,this.source.page.width,this.source.page.height),capture:this.pane,zoom:pane.width/a.w});
-    if(this.events.currentStroke()){this.captured=e.pointerId;this.fingers.clear();}
+    if(this.events.currentStroke()){
+      this.captured=e.pointerId;this.strokeArea=a;this.strokeViewport=pane;this.fingers.clear();
+      this.inkGesture=e.pointerType!=='pen'||e.button===0&&(e.buttons&32)===0;
+      const y=a.y+(e.clientY-pane.top)/pane.height*a.h;
+      if(this.lineY===undefined||Math.abs(this.lineY-y)>this.lines.height*.5)this.lineY=y;
+      this.drawGuide(a,this.source.page.width);
+    }
   };
   private move=(e:PointerEvent)=>{
     e.stopPropagation();
@@ -187,12 +275,12 @@ export class WritingZoom{
   };
   private up=(e:PointerEvent)=>{
     e.stopPropagation();this.fingers.delete(e.pointerId);if(this.captured!==e.pointerId)return;
-    this.captured=undefined;this.events.up(e);
-    const a=this.area,p=this.source?.page,r=this.vector.getBoundingClientRect();
-    if(this.follow&&a&&p&&e.clientX>=r.left+.9*r.width&&e.clientY>=r.top&&e.clientY<=r.bottom){
-      if(a.x+a.w<p.width-1)this.pan(.72,0);
-      else if(a.y+a.h<p.height-1){this.cx=a.w/2;this.cy+=a.h*.55;this.draw();}
-    }
+    const a=this.strokeArea,p=this.source?.page,r=this.strokeViewport,lineY=this.lineY;
+    this.captured=undefined;this.strokeArea=undefined;this.strokeViewport=undefined;this.events.up(e);
+    if(!this.inkGesture||!a||!p||!r||lineY===undefined||e.clientX>r.right+1)return;
+    const next=nextWritingArea(a,p.width,p.height,this.lines,a.x+(e.clientX-r.left)*a.w/r.width,a.y+(e.clientY-r.top)*a.h/r.height,lineY);
+    if(next){this.cx=next.x;this.cy=next.y;this.lineY=next.lineY;this.draw();}
+    else this.requestRefresh();
   };
-  private cancel=(e:PointerEvent)=>{this.fingers.delete(e.pointerId);if(this.captured===e.pointerId){this.captured=undefined;this.events.cancel(e);}};
+  private cancel=(e:PointerEvent)=>{this.fingers.delete(e.pointerId);if(this.captured===e.pointerId){this.captured=undefined;this.strokeArea=undefined;this.strokeViewport=undefined;this.events.cancel(e);this.requestRefresh();}};
 }

@@ -1,18 +1,33 @@
 import type { Point } from './model';
 
+export const RULER_DEPTH=28; // page units, shared by the guide and pen geometry
 export type Ruler={a:Point;b:Point};
+export type RulerLatch={x:number;y:number;ux:number;uy:number;edge:'top'|'bottom'};
 export function initialRuler(width:number,height:number):Ruler{
   return {a:[width*.24,height*.43,.5],b:[width*.76,height*.43,.5]};
 }
-export function projectToRuler(p:Point,{a,b}:Ruler,zoom:number,slop=10):Point{
-  const dx=b[0]-a[0],dy=b[1]-a[1],length2=dx*dx+dy*dy;
-  if(length2<1)return p;
-  const t=((p[0]-a[0])*dx+(p[1]-a[1])*dy)/length2;
-  const x=a[0]+dx*t,y=a[1]+dy*t;
-  // The physical edge has endpoints. Once latched, the same stroke extends
-  // along the edge line rather than sticking at the handle or jumping off it.
-  if(slop!==Infinity&&(t<-.02||t>1.02||Math.hypot(p[0]-x,p[1]-y)*zoom>slop))return p;
-  return [x,y,p[2]];
+export function rulerGeometry({a,b}:Ruler){
+  const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
+  if(length<1)return;
+  const ux=dx/length,uy=dy/length;
+  return {a,b,length,ux,uy,nx:-uy,ny:ux,degrees:Math.atan2(dy,dx)*180/Math.PI};
+}
+export function latchRuler(p:Point,ruler:Ruler,zoom:number,clearance:number,slop=10):RulerLatch|undefined{
+  const g=rulerGeometry(ruler);
+  if(!g||!(zoom>0))return;
+  const dx=p[0]-g.a[0],dy=p[1]-g.a[1],along=dx*g.ux+dy*g.uy;
+  if(along<-slop/zoom||along>g.length+slop/zoom)return;
+  const across=dx*g.nx+dy*g.ny;
+  const radius=Math.max(0,clearance),top=-radius,bottom=RULER_DEPTH+radius;
+  // Near either physical edge or the exposed nib centreline; the nearer physical edge wins.
+  const dTop=Math.abs(across),dBottom=Math.abs(across-RULER_DEPTH);
+  const edge=dTop<=dBottom?'top':'bottom',offset=edge==='top'?top:bottom;
+  if(Math.min(Math.abs(across-offset),edge==='top'?dTop:dBottom)*zoom>slop)return;
+  return {x:g.a[0]+g.nx*offset,y:g.a[1]+g.ny*offset,ux:g.ux,uy:g.uy,edge};
+}
+export function projectRulerStroke(p:Point,latch:RulerLatch):Point{
+  const t=(p[0]-latch.x)*latch.ux+(p[1]-latch.y)*latch.uy;
+  return [latch.x+latch.ux*t,latch.y+latch.uy*t,p[2]];
 }
 export function moveRulerHandle(ruler:Ruler,key:'a'|'b',point:Point,width:number,height:number):boolean{
   const p:Point=[Math.max(0,Math.min(width,point[0])),Math.max(0,Math.min(height,point[1])),point[2]];
@@ -20,40 +35,68 @@ export function moveRulerHandle(ruler:Ruler,key:'a'|'b',point:Point,width:number
   if(Math.hypot(other[0]-p[0],other[1]-p[1])<Math.min(width,height)*.025)return false;
   ruler[key]=p;return true;
 }
+function containedRuler(ruler:Ruler,dx:number,dy:number,width:number,height:number):Ruler|undefined{
+  const g=rulerGeometry(ruler);if(!g)return;
+  const xs=[g.a[0],g.b[0],g.a[0]+g.nx*RULER_DEPTH,g.b[0]+g.nx*RULER_DEPTH];
+  const ys=[g.a[1],g.b[1],g.a[1]+g.ny*RULER_DEPTH,g.b[1]+g.ny*RULER_DEPTH];
+  const minX=-Math.min(...xs),maxX=width-Math.max(...xs),minY=-Math.min(...ys),maxY=height-Math.max(...ys);
+  if(minX>maxX||minY>maxY)return;
+  dx=Math.max(minX,Math.min(maxX,dx));dy=Math.max(minY,Math.min(maxY,dy));
+  return {a:[g.a[0]+dx,g.a[1]+dy,g.a[2]],b:[g.b[0]+dx,g.b[1]+dy,g.b[2]]};
+}
+export function moveRulerBody(ruler:Ruler,from:Ruler,dx:number,dy:number,width:number,height:number):boolean{
+  const next=containedRuler(from,dx,dy,width,height);
+  if(!next)return false;Object.assign(ruler,next);return true;
+}
+export function setRulerAngle(ruler:Ruler,degrees:number,width:number,height:number):boolean{
+  const g=rulerGeometry(ruler);if(!g||!Number.isFinite(degrees))return false;
+  const rad=(degrees%360)*Math.PI/180,cx=(g.a[0]+g.b[0])/2,cy=(g.a[1]+g.b[1])/2;
+  const dx=Math.cos(rad)*g.length/2,dy=Math.sin(rad)*g.length/2;
+  return moveRulerBody(ruler,{a:[cx-dx,cy-dy,.5],b:[cx+dx,cy+dy,.5]},0,0,width,height);
+}
 
 /** View-local guide controls. The ruler is never part of an ink/export layer. */
-export function mountRuler(sheet:HTMLElement,ruler:Ruler,width:number,height:number):void{
+export function mountRuler(sheet:HTMLElement,ruler:Ruler,width:number,height:number,updated:(ruler:Ruler)=>void,blocked:()=>boolean):()=>void{
   sheet.querySelector('.pb-ruler')?.remove();
   const overlay=sheet.createDiv({cls:'pb-ruler',attr:{'aria-label':'标尺'}});
-  const edge=overlay.createDiv({cls:'pb-ruler-edge',attr:{'aria-hidden':'true'}});
+  const edge=overlay.createDiv({cls:'pb-ruler-edge'});
+  const body=edge.createEl('button',{cls:'pb-ruler-body',attr:{type:'button','aria-label':'移动整把标尺，可用方向键','title':'拖动中间，或用方向键移动整把标尺'}});
+  const label=body.createSpan({cls:'pb-ruler-length',attr:{'aria-hidden':'true'}});
   const handles={a:handle('a','标尺起点'),b:handle('b','标尺终点')};
   function draw(){
-    const {a,b}=ruler,dx=b[0]-a[0],dy=b[1]-a[1];
-    edge.setCssProps({'--pb-ruler-left':a[0]/width*100+'%','--pb-ruler-top':a[1]/height*100+'%','--pb-ruler-length':Math.hypot(dx,dy)/width*100+'%','--pb-ruler-angle':Math.atan2(dy,dx)+'rad'});
+    const g=rulerGeometry(ruler);if(!g)return;
+    edge.setCssProps({'--pb-ruler-left':g.a[0]/width*100+'%','--pb-ruler-top':g.a[1]/height*100+'%','--pb-ruler-length':g.length/width*100+'%','--pb-ruler-aspect':String(g.length/RULER_DEPTH),'--pb-ruler-angle':g.degrees+'deg','--pb-ruler-tick':10/g.length*100+'%'});
+    label.setText(g.length.toFixed(1)+' 页单位');
     for(const key of ['a','b'] as const)handles[key].setCssProps({'--pb-ruler-left':ruler[key][0]/width*100+'%','--pb-ruler-top':ruler[key][1]/height*100+'%'});
+    updated(ruler);
   }
-  function handle(key:'a'|'b',name:string){
-    const control=overlay.createEl('button',{cls:'pb-ruler-handle',attr:{type:'button','aria-label':name+'，可用方向键移动',title:name+'，可拖动或用方向键移动'}});
-    let drag:{id:number;dx:number;dy:number;rect:DOMRect}|undefined;
+  function place(control:HTMLButtonElement,move:(from:Ruler,dx:number,dy:number)=>boolean){
+    let drag:{id:number;x:number;y:number;from:Ruler}|undefined;
     control.addEventListener('pointerdown',e=>{
-      if(e.button!==0||drag)return;
-      e.stopPropagation();const rect=sheet.getBoundingClientRect();
-      drag={id:e.pointerId,dx:e.clientX-rect.left-ruler[key][0]/width*rect.width,dy:e.clientY-rect.top-ruler[key][1]/height*rect.height,rect};
+      if(e.button!==0||drag||blocked())return;
+      e.stopPropagation();const r=sheet.getBoundingClientRect();
+      drag={id:e.pointerId,x:(e.clientX-r.left)*width/r.width,y:(e.clientY-r.top)*height/r.height,from:{a:[...ruler.a],b:[...ruler.b]}};
       control.setPointerCapture(e.pointerId);
     });
     control.addEventListener('pointermove',e=>{
-      if(drag?.id!==e.pointerId)return;
-      const {dx,dy,rect}=drag;
-      if(moveRulerHandle(ruler,key,[(e.clientX-rect.left-dx)*width/rect.width,(e.clientY-rect.top-dy)*height/rect.height,.5],width,height))draw();
+      if(drag?.id!==e.pointerId||blocked())return;
+      const r=sheet.getBoundingClientRect(),dx=(e.clientX-r.left)*width/r.width-drag.x,dy=(e.clientY-r.top)*height/r.height-drag.y;
+      if(move(drag.from,dx,dy))draw();
     });
     control.addEventListener('lostpointercapture',()=>{drag=undefined;});
+    control.addEventListener('pointercancel',()=>{drag=undefined;});
     control.addEventListener('keydown',e=>{
       const directions:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]},v=directions[e.key];
       if(!v)return;e.preventDefault();e.stopPropagation();
-      const p=ruler[key],step=e.shiftKey?15:3;
-      if(moveRulerHandle(ruler,key,[p[0]+v[0]*step,p[1]+v[1]*step,p[2]],width,height))draw();
+      const step=e.shiftKey?15:3;if(!blocked()&&move(ruler,v[0]*step,v[1]*step))draw();
     });
+  }
+  function handle(key:'a'|'b',name:string){
+    const control=overlay.createEl('button',{cls:'pb-ruler-handle',attr:{type:'button','aria-label':name+'，可用方向键移动',title:name+'，可拖动或用方向键移动'}});
+    place(control,(from,dx,dy)=>moveRulerHandle(ruler,key,[from[key][0]+dx,from[key][1]+dy,.5],width,height));
     return control;
   }
+  place(body,(from,dx,dy)=>moveRulerBody(ruler,from,dx,dy,width,height));
   draw();
+  return draw;
 }

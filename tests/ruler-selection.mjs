@@ -11,7 +11,7 @@ const bundled=await build({
   `,resolveDir:process.cwd()},
   bundle:true,platform:'node',format:'esm',write:false,
 });
-const {initialRuler,moveRulerHandle,projectToRuler,corners,layoutSelection,movableUnits,movingEdges,targetEdges,snapOffset,polygonHits,appendInkPacket,appendRelease,SnapshotStore,item,newBook}=
+const {initialRuler,moveRulerHandle,moveRulerBody,latchRuler,projectRulerStroke,rulerGeometry,setRulerAngle,RULER_DEPTH,corners,layoutSelection,movableUnits,movingEdges,targetEdges,snapOffset,polygonHits,appendInkPacket,appendRelease,SnapshotStore,item,newBook}=
   await import('data:text/javascript;base64,'+Buffer.from(bundled.outputFiles[0].contents).toString('base64'));
 
 const ruler=initialRuler(250,250);
@@ -20,14 +20,29 @@ assert.deepEqual(ruler.b,[123,123,.5]);
 assert.ok(!moveRulerHandle(ruler,'a',[123,124,.5],250,250),'ruler must not collapse');
 assert.ok(moveRulerHandle(ruler,'a',[-20,300,.5],250,250));
 assert.deepEqual(ruler.a,[0,250,.5],'handle stays on the page');
-const horizontal={a:[0,100,.5],b:[200,100,.5]};
-for(const zoom of [.25,1,2,4]){
-  const near=[50,100+9/zoom,.37],far=[50,100+11/zoom,.42];
-  assert.deepEqual(projectToRuler(near,horizontal,zoom),[50,100,.37]);
-  assert.equal(projectToRuler(far,horizontal,zoom),far);
+const horizontal={a:[0,100,.5],b:[200,100,.5]},eps=1e-9;
+for(const zoom of [.15,.25,1,2.5,4,8]){
+  const top=[50,96-9/zoom,.37],bottom=[50,132+9/zoom,.42];
+  const high=latchRuler(top,horizontal,zoom,4),low=latchRuler(bottom,horizontal,zoom,4);
+  assert.equal(high?.edge,'top');assert.equal(low?.edge,'bottom');
+  assert.deepEqual(projectRulerStroke(top,high),[50,96,.37]);
+  assert.deepEqual(projectRulerStroke(bottom,low),[50,132,.42]);
+  assert.deepEqual(projectRulerStroke(top,low),[50,132,.37],'do not switch latched edge');
+  assert.equal(latchRuler([50,96-11/zoom,.42],horizontal,zoom,4),undefined);
+  assert.equal(latchRuler([201+10/zoom,100,.4],horizontal,zoom,4),undefined);
 }
+assert.equal(latchRuler([50,100+RULER_DEPTH/2,.5],horizontal,.15,1)?.edge,'top','ties deterministic');
+const body=initialRuler(250,250),original=structuredClone(body);assert.ok(moveRulerBody(body,original,15,23,250,250));
+assert.deepEqual(body.a,[75,130.5,.5]);assert.equal(rulerGeometry(body).length,rulerGeometry(original).length);
+assert.ok(setRulerAngle(body,37.125,250,250));
+assert.ok(Math.abs(rulerGeometry(body).degrees-37.125)<eps);assert.ok(Math.abs(rulerGeometry(body).length-rulerGeometry(original).length)<eps);
+assert.ok(moveRulerBody(body,structuredClone(body),100,100,250,250));const fitted=rulerGeometry(body);
+assert.ok(fitted.b[0]<=250+eps&&fitted.b[1]+fitted.ny*RULER_DEPTH<=250+eps);
+assert.equal(setRulerAngle(body,NaN,250,250),false);
+assert.equal(setRulerAngle({a:[0,0,.5],b:[240,0,.5]},90,250,100),false,'do not shrink guide to enter target angle');
 const angled={a:[0,0,.5],b:[100,100,.5]},rect={left:0,top:0,width:200,height:200};
-const points=[[1,1,.4]],snap=p=>projectToRuler(p,angled,1,Infinity);
+const latched=latchRuler([1,1,.4],angled,1,0);
+const points=[[1,1,.4]],snap=p=>projectRulerStroke(p,latched);
 appendInkPacket({clientX:999,clientY:999,pressure:.5,getCoalescedEvents:()=>[
   {clientX:31,clientY:29,pressure:.28},{clientX:68,clientY:36,pressure:.71},
 ]},points,rect,200,200,1,snap);
@@ -75,13 +90,13 @@ assert.equal(poly.length,4);
 assert.ok(polygonHits(rotating,[[48,5,.5],[52,5,.5],[52,55,.5],[48,55,.5]]),'crossing only an edge still selects a rotated object');
 assert.ok(polygonHits(rotating,[[49,24,.5],[51,24,.5],[51,26,.5],[49,26,.5]]),'polygon fully inside item selects');
 assert.ok(!polygonHits(rotating,[[-20,0,.5],[-10,0,.5],[-10,10,.5],[-20,10,.5]]));
-console.log('PASS: ruler reachability and pressure-preserving coalesced snap at 0.25× to 4×; rotated polygon hit test, grid/object snapping, group alignment/distribution and locked-safe undo/redo.');
+console.log('PASS: ruler reachability and pressure-preserving coalesced snap at 0.15× to 8×; rotated polygon hit test, grid/object snapping, group alignment/distribution and locked-safe undo/redo.');
 
 const {readFile}=await import('node:fs/promises');
 const viewCode=(await readFile('src/view.ts','utf8')).replace(/^import .*;\n/gm,'');
 const {outputFiles:[vBundle]}=await build({stdin:{contents:`
 import { projectPoint,appendInkPacket,appendRelease } from './src/pen-input';
-import { projectToRuler } from './src/ruler';
+import { projectRulerStroke } from './src/ruler';
 import { defaultLassoFilters,lassoSelection } from './src/lasso-options';
 const FileView=class{};
 `+viewCode,resolveDir:process.cwd(),loader:'ts'},bundle:true,write:false,format:'esm',platform:'node'});
@@ -91,13 +106,13 @@ const page={id:'ruler-page',width:200,height:200,items:[rotating,make('far',160,
 const surface={sheet:{getBoundingClientRect:()=>rect},page,ui:{style:{}}};
 let gestureCommitted=false,paints=0;
 Object.assign(view,{zoom:1,tool:'pen',book:{pages:[page]},index:0,touches:new Map(),plugin:{settings:{pressure:1}},
-gesture:{surface,pointer:7,tool:'pen',points:[[1,1,.4]],last:[1,1,.4],ruler:angled},
+gesture:{surface,pointer:7,tool:'pen',points:[[1,1,.4]],last:[1,1,.4],ruler:latched},
 scheduleShape(){},queuePreview(){},finishGesture(commit){gestureCommitted=commit;},run(fn){return fn();},paintUI(){paints++;},updateSelectionBar(){},repaint(){}});
 const pe={pointerType:'pen',pointerId:7,preventDefault(){},clientX:35,clientY:25,pressure:.58};
 view.pointerMove(pe,surface);
 view.pointerUp({...pe,clientX:60,clientY:80,pressure:0});
 assert.ok(gestureCommitted);
-assert.deepEqual(view.gesture.points,[[1,1,.4],[30,30,.58],[70,70,.58]]);
+assert.deepEqual(view.gesture.points.map(([x,y,p])=>[Math.round(x*1e9)/1e9,Math.round(y*1e9)/1e9,p]),[[1,1,.4],[30,30,.58],[70,70,.58]]);
 delete view.gesture;
 view.polygonPoint(surface,[17,7,.5]);
 view.polygonPoint(surface,[82,7,.5]);
