@@ -1,8 +1,7 @@
-## Mobile V2 notebooks / 手机与平板的 V2 笔记本
+## Large mobile V2 notebooks / 手机和平板的大笔记本
 
-- Penbook now opens, edits and saves V2 notebooks via Obsidian’s mobile vault adapter. New mobile notebooks use the same ZIP64 format as on desktop. Legacy JSON notebooks remain readable.
-- Mobile writes append changed entries and publish the checked commit marker last. A stale editor refuses to overwrite synced edits. Unchanged PDF resources are not appended on each pen stroke.
-- The portable adapter currently supports archives up to 32 MiB, up to 8 MiB per JSON entry, and 64 MiB expanded in total. Larger notebooks remain intact and can be opened on desktop. The limits apply to the local portable path, not to desktop.
-- Tested on Mac with a mobile-mode browser harness (actual editor open, pen, save and reopen), desktop cross-reading, interrupted writes and a competing writer. Not tested on physical phones or tablets.
+- Removed the 32 MiB mobile notebook limit without loading the entire notebook into memory. Embedded PDFs are opened through bounded reads, and only changed ZIP64 entries are appended. Existing notebooks and desktop compatibility are unchanged.
+- Android uses a local temporary chunk cache. Some older iOS hosts use a temporary native file copy for bounded reads. Allow enough local disk space; if the host doesn't expose safe reads or the disk is full, the previous notebook is kept intact. Per-JSON-entry and editor ink/image memory safeguards remain; these are not PDF or notebook file size limits.
+- Tested with a real synthetic 70 MiB embedded PDF on Mac simulations of both mobile adapters: open, edit, append, reopen, verify all PDF bytes, and recover after an interrupted write. Physical Android/iOS devices were not tested.
 
-移动端可新建、打开、编辑、保存 V2 笔记本，无须重新转换桌面或同步过来的文件。此次移动端限制为整个笔记本 32 MiB、单个 JSON 条目 8 MiB、总解压大小 64 MiB。超出限制不替换原件；请在桌面打开。未连接用户的同步服务器或修改其配置。
+移除 32 MiB 整本限制，大 PDF 分块读取。保留单条 JSON、笔迹和图片的移动端内存保护；临时磁盘空间不足或宿主不支持安全读写时不替换原件。笔记本格式不变。

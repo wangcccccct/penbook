@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.58
+
+- Remove the mobile V2 notebook size cutoff. Read large PDF resources in ranges and stage and verify changed ZIP64 entries before append; keep the previous generation after interrupted saves. Package contents remain desktop-compatible.
+
 ## 0.3.57
 
 - Open, edit, save and create V2 notebooks on the mobile vault adapter, including byte-preserving PDF resources. The same append-only ZIP64 generations work on desktop and with Entry Sync; mobile limits and test coverage are described in the release notes.

@@ -23,8 +23,12 @@ export function backend(app:App){
   if(!desktop(app)||!api)throw Error('此端未提供安全的本地随机读取与原子写入，无法使用 V2 笔记本；原件未修改。');
   return api;
 }
-export function documentBackend(app:App){return desktop(app)?backend(app):mobileStore(app.vault.adapter)}
-export async function kind(app:App,f:TFile){if(desktop(app))return backend(app).formatOf(full(app,f.path));if(f.stat.size>32*1024*1024)throw Error('此笔记本超过移动端 32 MiB 读写上限；请在桌面端打开。');const raw=new Uint8Array(await app.vault.readBinary(f));return raw[0]===80&&raw[1]===75?'v2':'v1'}
+export function documentBackend(app:App){return desktop(app)?backend(app):mobileStore(app.vault.adapter,window,{iOS:Platform.isIosApp,android:Platform.isAndroidApp})}
+export async function kind(app:App,f:TFile){
+ const reader=documentBackend(app);if(desktop(app))return reader.formatOf(full(app,f.path));
+ if(f.stat.size<=8*1024*1024){const b=new Uint8Array(await app.vault.readBinary(f));return b[0]===80&&b[1]===75?'v2':'v1'}
+ return reader.formatOf(f.path);
+}
 export async function legacy(app:App,f:TFile){if(f.stat.size>48*1024*1024)throw Error(t('旧笔记本太大，无法在当前入口读取。请在桌面端从文件列表重新打开。'));return parseBook(await app.vault.read(f))}
 function libraryMetadata(book:Notebook):Notebook {
   return {...book,pages:book.pages.map(p=>({...Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(p)).filter(([key])=>key!=='items').map(([key,entry])=>[key,entry.value])),items:[],indexedText:searchText(p)} as unknown as Page)),resources:{}};
