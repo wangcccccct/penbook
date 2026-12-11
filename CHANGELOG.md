@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.31
+
+- Clarify selection and object toolbar icons, including snapping, stroke width, outline nodes and connector bends. The workflow and toolbar layout are unchanged.
+
 ## 0.3.30
 
 - Create connected shapes from directional ports in Quick Diagram mode.

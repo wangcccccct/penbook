@@ -38,6 +38,7 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
+ import {ICONS,SELECTION_ICONS,selectionSwatchInk} from './src/icons';
  import {connectorHandles,connectorItemPath,foldedHandle,pointAtConnector,snapConnector} from './src/connectors'; import {PenbookView} from './src/view'; import {contourWorldNodes} from './src/shape-contour'; import {DEFAULT_INK,newPage,item,stroke} from './src/model';
  import PenbookPlugin from './src/main';
  const check=(ok,msg)=>{if(!ok)throw Error(msg);};
@@ -137,6 +138,8 @@ const source=`
    const editWire=()=>byLabel(v.selectionBar,'编辑连接线折点');
    const addPoint=()=>byLabel(v.selectionBar,'添加折点');
    check(editWire(),'dedicated bend editor available on selected wire');
+   check(editWire().querySelector('svg path').getAttribute('d')===SELECTION_ICONS.bends&&SELECTION_ICONS.bends!==SELECTION_ICONS.contour,'angular wire glyph distinct from smooth contour');
+
    editWire().click();await tick();
    addPoint().click();await tick();addPoint().click();await tick();
    check(editing.connector.bends.length>=2,'native action adds multiple independently addressable bends');
@@ -258,6 +261,49 @@ const source=`
    check(buttons.filter(b=>b.tabIndex===0).length===1,'floating object toolbar has one tab entry');
    buttons[0].focus();buttons[0].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
    check(document.activeElement===buttons[1]&&buttons[1].tabIndex===0&&buttons[0].tabIndex===-1,'arrow navigation moves object actions');
+   const pathOf=b=>b.querySelector('svg path').getAttribute('d');
+   const expect=(b,d,grid)=>{
+     check(b?.getAttribute('aria-label')&&b.title&&b.textContent.trim()===''&&pathOf(b)===d,'named icon-only action '+b?.title);
+     const icon=b.querySelector('svg');check(icon.getAttribute('aria-hidden')==='true'&&icon.getBBox().width>5,'visible named native icon '+b.title);
+     if(grid)check(icon.getAttribute('viewBox')==='0 0 '+grid+' '+grid&&icon.getBBox().width<=grid,'glyph fits native viewport '+b.title);
+   };
+   const modeToggle=()=>Array.from(v.contextEl.querySelectorAll('button')).find(b=>b.title==='套索类型');
+   for(const [tool,art] of [['矩形框选',SELECTION_ICONS.box],['多边形套索',SELECTION_ICONS.polygon],['手绘套索',ICONS.lasso]]){
+     expect(modeToggle(),ICONS.lasso);check(modeToggle().querySelectorAll('svg').length===2,'stable rope and small caret in mode button');
+     modeToggle().click();await tick();const choice=button(panel(),tool);check(pathOf(choice)===art,'type-specific art only inside menu');
+     choice.click();await wait(()=>modeToggle()?.getAttribute('aria-label')==='套索类型：'+tool,'readable actual tool selection');
+   }
+   expect(byLabel(v.contextEl,'套索对象筛选'),SELECTION_ICONS.filter);
+   const snap=byLabel(v.contextEl,'移动吸附');
+   expect(snap,SELECTION_ICONS.snap);snap.click();await tick();
+   byLabel(panel(),'页面网格').click();await tick();check(snap.classList.contains('is-active')&&snap.getAttribute('aria-pressed')==='true'&&pathOf(snap)===SELECTION_ICONS.snap,'same magnet while active with exposed state');
+   byLabel(panel(),'页面网格').click();byLabel(panel(),'关闭').click();
+   const swatch=byLabel(bottom,'修改描边和填充颜色'),trash=byLabel(bottom,'删除选区（可撤销）');
+   expect(swatch,SELECTION_ICONS.fill);expect(byLabel(bottom,'修改图形线条'),SELECTION_ICONS.lineWeight);
+   expect(byLabel(bottom,'编辑轮廓'),SELECTION_ICONS.contour);expect(byLabel(bottom,'剪切选区'),SELECTION_ICONS.scissors);
+   expect(byLabel(bottom,'复制选区副本'),SELECTION_ICONS.duplicate,24);check(SELECTION_ICONS.duplicate!==ICONS.copy,'make immediately visible duplicate distinct from clipboard copy');expect(trash,ICONS.delete);expect(byLabel(bottom,'更多对象操作'),ICONS.more);
+   check(selectionSwatchInk('#777')==='#000000'&&selectionSwatchInk('#333')==='#ffffff','higher-contrast black/white foreground');
+   swatch.dataset.pbIconSample='swatch';trash.dataset.pbIconSample='trash';
+   const pseudo=async (target,mode)=>{
+     const r=await fetch('/pseudo?target='+target+'&mode='+mode);
+     check(r.ok,'Chromium pseudo state '+await r.text());
+   };
+   const tokenValues=[['--text-normal','#233243','#e8eef4'],['--text-error','#a02c3a','#ff8498'],['--background-primary','#fff','#171d26'],['--background-modifier-hover','#edf0f3','#303b49'],['--interactive-accent','#264fa5','#a1baf5']];
+   const originalTokens=tokenValues.map(([k])=>v.root.style.getPropertyValue(k));
+   for(const theme of [1,2]){
+     for(const tokens of tokenValues)v.root.style.setProperty(tokens[0],tokens[theme]);
+     const before=()=>[getComputedStyle(swatch).backgroundColor,getComputedStyle(swatch).color,getComputedStyle(trash).color];
+     await tick();await new Promise(r=>setTimeout(r,155));const ordinary=before();check(ordinary[0]!=='rgba(0, 0, 0, 0)'&&ordinary[0]!==ordinary[1],'visible color swatch in theme');
+     await pseudo('swatch','hover');await new Promise(r=>setTimeout(r,155));
+     check(swatch.matches(':hover')&&getComputedStyle(swatch).boxShadow!=='none','actual native CSS hover on swatch');
+     check(before().every((v,i)=>v===ordinary[i]),'hover retains selected color and destructive icon contrast '+JSON.stringify({ordinary,hovered:before(),theme}));
+     await pseudo('swatch','active');await new Promise(r=>setTimeout(r,155));check(swatch.matches(':active')&&before().every((v,i)=>v===ordinary[i]),'active/focus swatch remains legible');
+     await pseudo('swatch','clear');
+     await pseudo('trash','hover');await new Promise(r=>setTimeout(r,155));
+     check(trash.matches(':hover')&&getComputedStyle(trash).color===ordinary[2],'actual trash hover retains theme danger color '+JSON.stringify({ordinary,hovered:before(),theme}));
+     await pseudo('trash','clear');
+   }
+   tokenValues.forEach(([k],i)=>originalTokens[i]?v.root.style.setProperty(k,originalTokens[i]):v.root.style.removeProperty(k));
    const beforeStyle=v.undoStack.length;
    byLabel(bottom,'修改描边和填充颜色').click();changeFill(panel(),'选区填充','custom','#48b644');await tick();
    check(round.fillColor==='#48b644'&&round.fill&&v.undoStack.length===beforeStyle+1,'floating color chip applies shape fill without losing outline');
@@ -288,7 +334,11 @@ const source=`
    v.root.style.width='280px';v.root.addClass('pb-sidebar-hidden');tracked.x=v.page.width-tracked.w-8;v.stage.scrollLeft=v.stage.scrollWidth;v.stage.scrollTop=Math.max(0,(tracked.y+tracked.h/2)*v.zoom-v.stage.clientHeight/2);v.queueSelectionTools();await tick();
    const edge=v.selectionBar.getBoundingClientRect(),stage=v.stage.getBoundingClientRect();
    check(!v.selectionBar.hidden&&edge.left>=stage.left+5&&edge.right<=stage.right-4&&v.selectionBar.scrollWidth>=v.selectionBar.clientWidth,'narrow clamp '+JSON.stringify({hidden:v.selectionBar.hidden,edge,stage,scroll:v.selectionBar.scrollWidth,width:v.selectionBar.clientWidth}));
-   button(openMore(),'取消选区').click();await tick();check(v.selectionBar.hidden&&v.selection.size===0,'cancel closes lower bar');
+   const touchMore=byLabel(v.selectionBar,'更多对象操作');
+   touchMore.scrollIntoView({block:'nearest',inline:'nearest'});await tick();
+   touchMore.dataset.pbIconSample='touch';
+   await pseudo('touch','tap');await wait(()=>panel()?.textContent.includes('选中对象'),'native touch open from narrow toolbar');
+   button(panel(),'取消选区').click();await tick();check(v.selectionBar.hidden&&v.selection.size===0,'cancel closes lower bar');
    v.root.style.width='680px';v.root.removeClass('pb-sidebar-hidden');v.stage.scrollLeft=0;
    const styled={...item('shape',170,250,110,60,'#224466'),shape:'rectangle',rotation:25,fill:true,fillColor:'#336699',shapeMirror:1,text:'原标签'};
    v.page.items.push(styled);v.selection=new Set([styled.id]);v.repaint();v.updateSelectionBar();await tick();
@@ -311,7 +361,54 @@ const source=`
 const {outputFiles:[bundle]}=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',external:['node:*','fs','path'],loader:{'.svg':'text'},plugins:[stub,pdfWorkerSourcePlugin,await pdfAssetsPlugin()]});
 const styles=await readFile('styles.css','utf8'),dir=await mkdtemp(join(tmpdir(),'penbook-shape-ui-'));
 let result;const done=new Promise(ok=>result=ok);
+let client;let serial=0;
+async function cdp(){
+  if(client)return client;
+  const [port]=String(await readFile(join(dir,'profile','DevToolsActivePort'),'utf8')).split('\n');
+  const pages=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
+  const session=new WebSocket(pages.find(page=>page.type==='page'&&page.url.startsWith('http://127.0.0.1:')).webSocketDebuggerUrl);
+  await new Promise((ok,fail)=>{session.addEventListener('open',ok,{once:true});session.addEventListener('error',fail,{once:true});});
+  const waiting=new Map();session.addEventListener('message',e=>{
+    const out=JSON.parse(e.data),hook=waiting.get(out.id);if(!hook)return;
+    waiting.delete(out.id);clearTimeout(hook.timer);if(out.error)hook.fail(new Error(out.error.message));else hook.ok(out.result);
+  });
+  const send=(method,params={})=>new Promise((ok,fail)=>{
+    const id=++serial,timer=setTimeout(()=>{waiting.delete(id);fail(Error('CDP timeout '+method));},2000);
+    waiting.set(id,{ok,fail,timer});session.send(JSON.stringify({id,method,params}));
+  });
+  await send('DOM.enable');await send('CSS.enable');
+  client={send,close:()=>session.close()};return client;
+}
+async function nativeInteraction(target,mode){
+  assert(['swatch','trash','touch'].includes(target));
+  assert(['hover','active','clear','tap'].includes(mode));
+  const {send}=await cdp(),selector='[data-pb-icon-sample="'+target+'"]';
+  const evaluated=await send('Runtime.evaluate',{expression:`(()=>{const b=document.querySelector('${selector}'),r=b.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return {x,y,visible:b.contains(document.elementFromPoint(x,y))}})()`,returnByValue:true});
+  const {x,y,visible}=evaluated.result.value;
+  if(mode!=='clear')assert(visible,'icon target obscured '+target+' '+JSON.stringify({x,y}));
+  if(mode==='tap'){
+    await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
+    try{
+      await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+      await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await new Promise(r=>setTimeout(r,100));
+    }finally{await send('Emulation.setTouchEmulationEnabled',{enabled:false});}
+  }else if(mode==='clear'){
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
+    await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:1,y:1,button:'left',clickCount:1});
+  }else if(mode==='hover'){
+    await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+  }else{
+    await send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',buttons:1,clickCount:1});
+  }
+}
+
 const server=createServer(async(req,res)=>{
+  if(req.url?.startsWith('/pseudo?')){
+    const p=new URL(req.url,'http://localhost').searchParams;
+    try{await nativeInteraction(p.get('target'),p.get('mode'));res.end('ok');}catch(error){res.writeHead(500).end(String(error));}
+    return;
+  }
   if(req.url==='/result'){const chunks=[];for await(const chunk of req)chunks.push(chunk);result(Buffer.concat(chunks).toString());res.end('ok');return;}
   if(req.url==='/test.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.contents);return;}
   if(req.url==='/style.css'){res.setHeader('Content-Type','text/css');res.end(styles);return;}
@@ -321,11 +418,11 @@ const server=createServer(async(req,res)=>{
 try{
   await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0.0.1',ok);});
   const url='http://127.0.0.1:'+server.address().port+'/';
-  const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
+  const proc=spawn(browser,['--headless','--remote-debugging-port=0','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
   let log='';proc.stderr.setEncoding('utf8').on('data',s=>log+=s);
   const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
-  finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS real shape toolbar: fill and contour legacy cases, semantic connectors, four quick-side buttons and paired undo, multiple draggable bends, endpoint rebind and invalid-drop cancellation.');
+  finally{clearTimeout(stop);client?.close();proc.kill();await closed.catch(()=>{});}
+  console.log('PASS accessible selection glyphs, native light/dark hover and narrow touch; real shape toolbar: fill and contour legacy cases, semantic connectors, four quick-side buttons and paired undo, multiple draggable bends, endpoint rebind and invalid-drop cancellation.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

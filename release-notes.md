@@ -1,8 +1,8 @@
-# Penbook 0.3.30
+# Penbook 0.3.31
 
-- In Quick Diagram mode, choose one of a shape’s four directional points to create another connected shape. One undo removes both the new shape and its connector.
-- Edit a connector’s bends individually and snap an end to another outline without mixing connector handles with shape resize or outline handles.
-- Add searchable text that stays inside a shape, or explicitly change a regular shape’s type in its style menu.
-- [操作说明](https://github.com/wangcccccct/penbook/blob/0.3.30/docs/QUICK-DIAGRAM.zh-CN.md).
+- Refresh the selection and object toolbar icons to make their actions easier to distinguish in light and dark mode.
+- Selection mode, filters, and snapping stay in the upper toolbar. Editing actions stay in the separate object toolbar. Outline nodes, resizing, connector bends, and rotation have distinct indicators.
+
+- [操作说明](https://github.com/wangcccccct/penbook/blob/0.3.31/docs/SELECTION-ICONS.zh-CN.md).
 
 Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.

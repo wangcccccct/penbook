@@ -307,8 +307,10 @@
 .pb-selection-float .pb-button{min-width:34px;height:34px;flex:none;display:flex;align-items:center;justify-content:center;padding:4px;border:0;border-radius:8px;box-shadow:none;background:transparent;color:inherit}
 .pb-selection-float .pb-button:hover,.pb-selection-float .pb-button:focus-visible{background:var(--background-modifier-hover)}
 .pb-selection-float .pb-selection-divider{border-inline-start:1px solid var(--background-modifier-border);border-radius:0}
-.pb-selection-float .pb-selection-danger{color:var(--text-error)}
-.pb-selection-float .pb-object-swatch{background:var(--pb-selected-color);color:var(--pb-selected-contrast,white);border-radius:50%;min-width:28px;height:28px;margin:0 3px}
+.pb-root .pb-selection-float .pb-selection-danger{color:var(--text-error)}
+.pb-root .pb-selection-float .pb-object-swatch{background:var(--pb-selected-color);color:var(--pb-selected-contrast,white);border-radius:50%;min-width:28px;height:28px;margin:0 3px}
+.pb-root .pb-selection-float .pb-object-swatch:is(:hover,:active,:focus-visible){background:var(--pb-selected-color);color:var(--pb-selected-contrast,white);box-shadow:inset 0 0 0 1px currentColor}
+.pb-root .pb-selection-float .pb-selection-danger:hover{color:var(--text-error)}
 .pb-selection-more{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 @media print{.pb-selection-float{display:none}}
 .pb-sheet:not(.is-reading) .pb-text-layer.pb-dated-links{display:block}

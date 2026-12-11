@@ -18,11 +18,11 @@ import { connectorHit, connectorItemPath, validConnector, watchConnectorGeometry
 export { item,lassoFiltersOf,lassoModeOf };
 const FileView=class{},Notice=class{};
 const rememberAnchor=()=>{},panelHeader=()=>{},section=panel=>panel;
-const ICONS={lasso:'lasso'},SHAPE_ICONS={rectangle:'rect',triangle:'tri'},UI_ICONS={tune:'tune'},pathIcon=()=>{},dropdownIcon=()=>{};
+const ICONS={lasso:'lasso'},SELECTION_ICONS={box:'rect',polygon:'poly',filter:'filter',snap:'magnet'},pathIcon=()=>{},dropdownIcon=()=>{};
 let palette=null;
 const popover=(_anchor,draw)=>{palette={createEl(){},toggles:new Map(),rows:new Map()};draw(palette,()=>{});};
 const toggle=(panel,label,value,onChange)=>panel.toggles.set(label,{value,onChange});
-const row=(panel,label,action,mark)=>panel.rows.set(label,{action,mark});
+const row=(panel,label,action,mark)=>{const option={action,mark,prepend(){}};panel.rows.set(label,option);return option;};
 export const getPalette=()=>palette;
   `+viewCode,resolveDir:process.cwd(),loader:'ts'},
   bundle:true,write:false,format:'esm',platform:'node',
@@ -60,7 +60,7 @@ Object.assign(view,{
     async saveSettings(){saved.push(JSON.parse(JSON.stringify(settings)));}},
   root,surfaces:[surface],selection:new Set(),touches:new Map(),contentEl:{doc:{activeElement:null}},
   async run(fn){return fn();},drawContext(){},drawSelectionActions(){},updateSelectionBar(){},queueSelectionTools(){},repaint(){},drawSidebar(){},
-  button(_parent,_label,title,action,active){const button={title,action,active,setText(label){this.text=label;},toggleClass(){},setAttribute(){}};
+  button(_parent,_label,title,action,active){const button={title,label:title,action,active,removeAttribute(){},setText(label){this.text=label;},toggleClass(){},setAttribute(){}};
     rendered.push(button);return button;},
   paintUI(_surface,_item,path){if(path)currentPreview=path;},queuePreview(fn){fn();},snapshot(){counts.push++;return {};},
   changed(){throw Error('Selecting or trying to move a locked group cannot mutate the notebook');},
@@ -70,15 +70,15 @@ const pos=(x,y)=>({clientX:rect.left+x*zoom(),clientY:rect.top+y*zoom(),pointerI
 const click=(x,y)=>{view.pointerDown(pos(x,y),surface);view.pointerUp(pos(x,y));};
 const ids=()=>[...view.selection].sort();
 const top=label=>controls().find(b=>b.title.startsWith(label));
-async function choose(name){top('套索类型：').action();const entry=getPalette().rows.get(name);assert.ok(entry);await entry.action();await Promise.resolve();}
+async function choose(name){top('套索类型').action();const entry=getPalette().rows.get(name);assert.ok(entry);await entry.action();await Promise.resolve();}
 configureZoom(1);
 assert.equal(controls().length,3,'top has type, filter and snapping only');
 assert.ok(controls().every(b=>!b.text),'upper toolbar presents icons without persistent text labels');
-assert.equal(top('套索类型：').title,'套索类型：手绘套索');
-top('套索类型：').action();assert.equal(getPalette().rows.get('手绘套索').mark,'✓');
+assert.equal(top('套索类型').label,'套索类型：手绘套索');
+top('套索类型').action();assert.equal(getPalette().rows.get('手绘套索').mark,'✓');
 await choose('矩形框选');
 assert.equal(saved.at(-1).lassoMode,'rectangle');
-assert.equal(top('套索类型：').title,'套索类型：矩形框选');
+assert.equal(top('套索类型').label,'套索类型：矩形框选');
 top('移动吸附').action();assert.deepEqual([...getPalette().toggles.keys()],['页面网格','对象边缘与中心']);
 for(const z of [.25,1,3.5]){
   configureZoom(z);view.selection.clear();

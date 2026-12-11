@@ -1,3 +1,11 @@
+import filterIconSvg from '@phosphor-icons/core/assets/regular/funnel.svg';
+import snapIconSvg from '@phosphor-icons/core/assets/regular/magnet-straight.svg';
+import fillIconSvg from '@phosphor-icons/core/assets/regular/paint-bucket.svg';
+import contourIconSvg from '@phosphor-icons/core/assets/regular/bezier-curve.svg';
+import scissorsIconSvg from '@phosphor-icons/core/assets/regular/scissors.svg';
+import squareSelectIconSvg from '@phosphor-icons/core/assets/regular/selection.svg';
+import polygonSelectIconSvg from '@phosphor-icons/core/assets/regular/polygon.svg';
+import rotateHandleSvg from '@phosphor-icons/core/assets/regular/arrows-clockwise.svg';
 import { addIcon } from 'obsidian';
 import penNibSvg from '@phosphor-icons/core/assets/regular/pen-nib.svg';
 import eraserSvg from '@phosphor-icons/core/assets/regular/eraser.svg';
@@ -150,7 +158,26 @@ export const LASER_ICON=laser;
 export const UI_ICONS={check,close,tune,eyedropper,bold,italic,alignLeft,alignCenter,alignRight,lineHeight,pin,tape,dot};
 export const PEN_ICONS={fountain:penNib,ballpoint:pen,brush,pencil,highlighter:marker};
 export const SHAPE_ICONS={auto:shapes,rectangle,ellipse:circle,triangle,line:minus,arrow,diamond,rounded};
-export function pathIcon(el:HTMLElement,pathData:string,size=20){const svg=el.createSvg('svg');svg.setAttribute('viewBox','0 0 256 256');svg.setAttribute('width',String(size));svg.setAttribute('height',String(size));svg.setAttribute('aria-hidden','true');svg.classList.add('pb-icon');const path=svg.createSvg('path');path.setAttribute('d',pathData);path.setAttribute('fill','currentColor');return svg;}
+/** Selection functions use recognizable system-shaped actions, not generic sliders/shapes. */
+export const SELECTION_ICONS = {
+  filter:outline(filterIconSvg),snap:outline(snapIconSvg),fill:outline(fillIconSvg),contour:outline(contourIconSvg),
+  scissors:outline(scissorsIconSvg),box:outline(squareSelectIconSvg),polygon:outline(polygonSelectIconSvg),rotateHandle:outline(rotateHandleSvg),
+  // Original 24-unit glyphs: increasing stroke widths; orthogonal path with hollow square nodes.
+  duplicate:'M5.25 2.75h8a.75.75 0 1 1 0 1.5h-8A1.25 1.25 0 0 0 4 5.5v8.25a.75.75 0 1 1-1.5 0V5.5a2.75 2.75 0 0 1 2.75-2.75ZM9 6.75h10A2.5 2.5 0 0 1 21.5 9.25v9.5a2.5 2.5 0 0 1-2.5 2.5H9a2.5 2.5 0 0 1-2.5-2.5v-9.5A2.5 2.5 0 0 1 9 6.75Zm0 1.5a1 1 0 0 0-1 1v9.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-9.5a1 1 0 0 0-1-1H9Zm4.25 2.5a.75.75 0 1 1 1.5 0v2.5h2.5a.75.75 0 1 1 0 1.5h-2.5v2.5a.75.75 0 1 1-1.5 0v-2.5h-2.5a.75.75 0 1 1 0-1.5h2.5v-2.5Z',
+  lineWeight:'M4 4h16a.75.75 0 1 1 0 1.5H4A.75.75 0 1 1 4 4Zm0 6.75h16a1.125 1.125 0 0 1 0 2.25H4a1.125 1.125 0 0 1 0-2.25Zm0 7h16a1.5 1.5 0 1 1 0 3H4a1.5 1.5 0 0 1 0-3Z',
+  bends:'M4.25 7.5h1.5v6h-1.5ZM7.5 15.25h9v1.5h-9ZM18.25 10h1.5v3.5h-1.5ZM2.5 2.5h5v5h-5Zm1.3 1.3v2.4h2.4V3.8ZM2.5 13.5h5v5h-5Zm1.3 1.3v2.4h2.4v-2.4ZM16.5 13.5h5v5h-5Zm1.3 1.3v2.4h2.4v-2.4ZM16.5 5h5v5h-5Zm1.3 1.3v2.4h2.4V6.3Z',
+} as const;
+
+export function selectionSwatchInk(hex:string):'#000000'|'#ffffff'{
+  const input=hex.trim().replace(/^#/,'');
+  const color=/^[0-9a-f]{3}$/i.test(input)?Array.from(input,c=>c+c).join(''):input;
+  if(!/^[0-9a-f]{6}$/i.test(color))return '#ffffff';
+  const value=parseInt(color,16),linear=(c:number)=>c<=.04045?c/12.92:((c+.055)/1.055)**2.4;
+  const luminance=.2126*linear((value>>16)/255)+.7152*linear(((value>>8)&255)/255)+.0722*linear((value&255)/255);
+  return luminance>Math.sqrt(.0525)-.05?'#000000':'#ffffff';
+}
+
+export function pathIcon(el:HTMLElement,pathData:string,size=20,grid:24|256=256){const svg=el.createSvg('svg');svg.setAttribute('viewBox',`0 0 ${grid} ${grid}`);svg.setAttribute('width',String(size));svg.setAttribute('height',String(size));svg.setAttribute('aria-hidden','true');svg.classList.add('pb-icon');const path=svg.createSvg('path');path.setAttribute('d',pathData);path.setAttribute('fill','currentColor');return svg;}
 export function registerIcons(){for(const[name,path]of Object.entries(ICONS))addIcon(`pb-${name}`,`<g transform="scale(0.390625)"><path fill="currentColor" stroke="none" d="${path}"/></g>`);}
 export function icon(el:HTMLElement,name:IconName,size=20){return pathIcon(el,ICONS[name],size);}
 export function dropdownIcon(el:HTMLElement){return pathIcon(el,down,18);}
