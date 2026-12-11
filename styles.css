@@ -193,3 +193,5 @@
 .pb-ruler .pb-ruler-handle{pointer-events:auto;width:22px;height:22px;padding:0;border:2px solid var(--interactive-accent);border-radius:50%;transform:translate(-50%,-50%);background:var(--background-primary);cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
 .pb-ruler .pb-ruler-handle:active{cursor:grabbing}
 .pb-ruler .pb-ruler-handle:focus-visible{outline:2px solid var(--text-normal);outline-offset:2px}
+
+.pb-lasso-filter-hint{margin:0 0 8px;color:var(--text-muted);font-size:var(--font-ui-smaller)}

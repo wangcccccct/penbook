@@ -14,11 +14,12 @@ const installed=resolve(process.argv[2]??'release/current/penbook'),dir=await mk
 const req=createRequire(import.meta.url),origin=Module._load;
 class FileSystemAdapter{constructor(base){this.base=base;}getFullPath(path){return join(this.base,path);}async exists(path){return stat(this.getFullPath(path)).then(()=>true,()=>false);}}
 class TFile{constructor(path,bytes){this.path=path;this.extension=path.split('.').at(-1);this.basename=basename(path,'.'+this.extension);this.stat={size:bytes};}}
+let makeView;
 class Plugin{constructor(app){this.app=app;this.manifest={id:'penbook'};}loadData(){return Promise.resolve(undefined);}
- registerView(){}registerExtensions(){}addRibbonIcon(){}addCommand(){}registerEvent(){}registerObsidianProtocolHandler(){}registerMarkdownCodeBlockProcessor(){}addSettingTab(){}}
+ registerView(_type,factory){makeView=factory;}registerExtensions(){}addRibbonIcon(){}addCommand(){}registerEvent(){}registerObsidianProtocolHandler(){}registerMarkdownCodeBlockProcessor(){}addSettingTab(){}}
 class Notice{constructor(){}}
 const normalizePath=x=>String(x).replace(/\/{2,}/g,'/').replace(/^\//,'').replace(/\/$/,'');
-const mock={FileSystemAdapter,TFile,Plugin,Notice,normalizePath,FileView:class{},Modal:class{},PluginSettingTab:class{},addIcon(){},Platform:{isDesktopApp:true}};
+const mock={FileSystemAdapter,TFile,Plugin,Notice,normalizePath,FileView:class{constructor(leaf){this.app=leaf.app;this.contentEl={setText(){},win:{clearTimeout}};}},Scope:class{register(){}},Modal:class{},PluginSettingTab:class{},addIcon(){},Platform:{isDesktopApp:true}};
 let plugin;
 try{
  assert.deepEqual((await readdir(installed)).sort(),['main.js','manifest.json','styles.css']);
@@ -60,6 +61,25 @@ try{
  // Verify legacy data and source PDF bytes end-to-end without a full buffer.
  const migratedTo=adapter.getFullPath(migrated.path),book=await openDoc(migratedTo);
  const elapsed=performance.now()-start;
+ let actualReadBytes=0, editSaveMs=0;
+ try{
+   // Use the same bundled view load and queued save as the editor.
+   const view=makeView({app:plugin.app});view.render=()=>{};
+   const sample=Array.from({length:5000},(_,i)=>({id:`ink-${i}`,kind:'stroke',x:i,y:i,width:3,points:[[0,0,.125],[1.2345678912345,3,1]]}));
+   view.file=migrated;await view.onLoadFile(migrated);assert.equal(view.valid,true);
+   try{
+     view.book.pages.at(-1).items.push(...sample,{id:'unicode',kind:'text',text:'笔迹 📄 مرحبا'});
+     const edit=performance.now();view.dirty=true;await view.saveForMigration();editSaveMs=performance.now()-edit;
+   }finally{await view.store.close();}
+   const reopened=await openDoc(migratedTo);
+   try{
+     assert.deepEqual(reopened.book.pages.at(-1).items,[...legacy.pages.at(-1).items,...sample,{id:'unicode',kind:'text',text:'笔迹 📄 مرحبا'}]);
+     assert.ok(reopened.book.pages.at(-1).background.resource==='source');
+     actualReadBytes=reopened.h.d.readBytes;
+     assert.ok(actualReadBytes<8*1024*1024);
+   }finally{await reopened.close();}
+ }catch(error){await book.close();throw error;}
+
  try{
    assert.equal(book.book.pages.length,count);assert.deepEqual(book.book.pages.at(-1).items,legacy.pages.at(-1).items);
    const source=book.source('source'),digest=createHash('sha256');
@@ -67,6 +87,6 @@ try{
    assert.equal(digest.digest('hex'),sourceHash.digest('hex'));
    const untouched=createHash('sha256');for await(const bytes of createReadStream(v1))untouched.update(bytes);
    assert.equal(untouched.digest('hex'),origHash.digest('hex'));
-   console.log(JSON.stringify({version:JSON.parse(await readFile(join(install,'manifest.json'),'utf8')).version,pages:count,pdfBytes:source.size,migratedFileBytes:(await stat(migratedTo)).size,migrationMs:elapsed,peakRSS:process.resourceUsage().maxRSS*1024,readReopen:true,originalUnchanged:true,usingActualThreeAssets:true},null,2));
+   console.log(JSON.stringify({version:JSON.parse(await readFile(join(install,'manifest.json'),'utf8')).version,pages:count,pdfBytes:source.size,migratedFileBytes:(await stat(migratedTo)).size,migrationMs:elapsed,peakRSS:process.resourceUsage().maxRSS*1024,readReopen:true,originalUnchanged:true,usingActualThreeAssets:true,readAfterEditBytes:actualReadBytes,editSaveMs,verifiedStrokes:5000},null,2));
  }finally{await book.close();}
 }finally{Module._load=origin;await rm(dir,{recursive:true,force:true});}

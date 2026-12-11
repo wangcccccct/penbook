@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';import {spawnSync}from'node:child_process';import {tmpdir} from 'node:os';import {join} from 'node:path';import {createHash,randomBytes} from 'node:crypto';import {mkdtemp,readFile,writeFile,rm,open,stat,appendFile,readdir} from 'node:fs/promises';
-import {createRequire} from 'node:module';import * as lib from '../src/storage-v2/doc.mjs';
+import {createRequire} from 'node:module';import {pathToFileURL} from 'node:url';import * as lib from '../src/storage-v2/doc.mjs';
 const backend=process.argv[2]?createRequire(import.meta.url)(process.argv[2]):lib;
 const {createDoc,openDoc,migrateV1,formatOf,pendingPage,snapshotStub}=backend,dir=await mkdtemp(join(tmpdir(),'penbook-v032-product-'));
 try{
@@ -11,5 +11,39 @@ const conflict=await openDoc(dest);const before=(await stat(dest)).size;b.pages[
 const reopened=await openDoc(dest);assert.deepEqual(JSON.parse(JSON.stringify(reopened.book)),expected);assert.ok((await stat(dest)).size-before<pdf.length);await reopened.close();
 await assert.rejects(()=>migrateV1(path,dest),e=>e.code==='EEXIST');assert.equal(await readFile(path,'utf8'),ss);
 const broken=join(dir,'bad.penbook'),target=join(dir,'never.penbook');await writeFile(broken,ss.replace(pdf.toString('base64').slice(0,12),'!!!!!!!!!!!!'));await assert.rejects(()=>migrateV1(broken,target));assert.equal((await readdir(dir)).includes('never.penbook'),false);
+// Test capture immutability and committed bytes with the previous reader, if supplied.
+const previous=process.env.PENBOOK_PREVIOUS_DOC?await import(pathToFileURL(process.env.PENBOOK_PREVIOUS_DOC).href):lib;
+const seed={format:'penbook',version:1,title:'编辑相容',pages:[{id:'a',items:[{id:'ink',kind:'stroke',points:[[1e-40,2.123456789123456,.3],[2,3,.99]]}]}],resources:{}};
+const oldGen=join(dir,'old-gen.penbook'),newGen=join(dir,'new-gen.penbook');
+await previous.createDoc(oldGen,seed);await createDoc(newGen,seed);
+const label={id:'note',kind:'text',text:'中文 📄 مرحبا',value:[0,-0,1e-100,NaN,Infinity,undefined,null]};
+const append=async(api,file,updateDuringPlan)=>{
+ const edit=await api.openDoc(file);
+ try{
+   const a=edit.book.pages[0];a.items.push(structuredClone(label));const plan=edit.capture();
+   if(updateDuringPlan)a.items[1].text='保存过程中继续修改';
+   await edit.save(plan);
+   if(updateDuringPlan){
+     const committed=await previous.openDoc(file);try{assert.equal(committed.book.pages[0].items[1].text,label.text);}finally{await committed.close();}
+     await edit.save(edit.capture());
+     a.items[1].text=label.text;
+     await edit.save(edit.capture());
+     const before=(await stat(file)).size;a.items[1].text='🙂'.repeat(7*1024*1024);
+     assert.throws(()=>edit.capture(),/超出安全大小/);assert.equal((await stat(file)).size,before);
+   }
+ }finally{await edit.close();}
+};
+await append(previous,newGen,false);await append(backend,oldGen,true);
+const keys=['notebook.json','pages/'+createHash('sha256').update('a').digest('hex')+'.json'];
+const entries=[];
+for(const [api,file] of [[previous,oldGen],[backend,newGen]]){
+ const read=await api.openDoc(file);try{
+   const a=read.book.pages[0];assert.equal(a.items[0].points[0][1],2.123456789123456);
+   assert.deepEqual(a.items[1],JSON.parse(JSON.stringify(label)));
+   entries.push(keys.map(key=>{const ref=read.h.descriptor(key);return {crc:ref.crc,method:ref.method,json:read.h.syncData(ref,24*1024*1024)};}));
+ }finally{await read.close();}
+}
+assert.deepEqual(entries[0],entries[1]);
+console.log('PASS previous/current V2 cross-read and append, unchanged CRC/method/uncompressed entry bytes, UTF-8 size guard and post-capture edits');
 console.log('PASS migration original bytes, total preservation, page order & cross-links, range resource, lazy pages/history, update, concurrency rejection, reopen, collision, corrupt input rollback');
 }finally{await rm(dir,{recursive:true,force:true})}

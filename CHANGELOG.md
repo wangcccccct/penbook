@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.8
+
+- Add rectangular selection and persistent object-type filters without replacing freehand and polygon lassos.
+- Reduce work when saving dense V2 pages without changing the file format.
+
 ## 0.3.7
 
 - Add a magnified writing window with pressure-sensitive ink and optional line advance.

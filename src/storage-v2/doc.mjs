@@ -63,13 +63,21 @@ export async function openDoc(path){
  lazyResources.set(r,{source:src,md,ref,id});return r}
  for(const p of meta.pages){if(pageMap.has(p.id))throw Error('重复页面');const ref=h.descriptor(pkey(p.id));pageMap.set(p.id,ref);book.pages.push(page({...p},ref,meta.inkText?.[p.id]??''))}
  for(const [id,md]of Object.entries(meta.resources)){const ref=h.descriptor(md.entry);if(md.byteLength!==ref.us||ref.method!==0)throw Error('资源索引错误');resMap.set(id,{ref,md});book.resources[id]=resource(id,md,ref)}
- const capture=()=>{const resources=Object.create(null),adds=[],desired=new Set(['notebook.json']),pages=[];for(const p of book.pages){const x=lazyPages.get(p),entry=pkey(p.id);let value=null;
- if(!x||x.items||x.ref.offset!==pageMap.get(p.id)?.offset){if(!x||!pageMap.has(p.id)||x.ref.offset!==pageMap.get(p.id)?.offset||digest(x.items)!==x.digest)value=JSON.stringify(limited({id:p.id,items:p.items},PAGE))}
- desired.add(entry);if(value!==null){adds.push([entry,new RangeReader(baseBytes(Buffer.from(value))),6]);pages.push([p,entry,JSON.parse(value).items])}}
+ const capture=()=>{const resources=Object.create(null),adds=[],desired=new Set(['notebook.json']),pages=[];for(const p of book.pages){const x=lazyPages.get(p),entry=pkey(p.id),ref=pageMap.get(p.id),changedRef=!x||!ref||x.ref.offset!==ref.offset;
+ desired.add(entry);
+ if(!changedRef&&!x.items)continue;
+ // A save plan owns serialized bytes, not a second decoded copy of every dirty page.
+ // Track the committed digest even if another edit occurs before save(plan) finishes.
+ const value=JSON.stringify(p.items),savedDigest=hash(value);
+ if(!changedRef&&savedDigest===x.digest)continue;
+ const prefix='{"id":'+JSON.stringify(p.id)+',"items":';
+ if(Buffer.byteLength(prefix)+Buffer.byteLength(value)+1>PAGE)throw Error('条目超出安全大小限制，原文件未修改');
+ const bytes=Buffer.from(prefix+value+'}');
+ adds.push([entry,new RangeReader(baseBytes(bytes)),6]);pages.push([p,entry,savedDigest]);}
  const applied=[];for(const [id,r]of Object.entries(book.resources)){const old=lazyResources.get(r);const data=old?.source??baseSource(r.data);const md=resourceDesc(id,r,data.size);resources[id]=md;desired.add(md.entry);if(!old||old.md.entry!==md.entry||old.ref!==resMap.get(id)?.ref){adds.push([md.entry,new RangeReader(data),0]);applied.push([id,r,md])}}
  const md=metaFor(book,resources);adds.push(['notebook.json',jsonReader(md),6]);const drops=[...pageMap.keys()].map(pkey).concat([...resMap.values()].map(v=>v.md.entry)).filter(n=>!desired.has(n));return {adds,drops,applied,pages,md}};
  return {book,capture,h,pin(id){pinId=id},restore(p){if('_pbSnapshotRef' in p){const ref=p._pbSnapshotRef;delete p._pbSnapshotRef;const search=p._pbSnapshotSearch??'';delete p._pbSnapshotSearch;page(p,ref,search)}return p},
- async save(plan){if(closed)throw Error('笔记本已关闭');const {adds,drops,applied,pages,md}=plan;const result=await transact(path,revision,adds,drops);const fresh=await openBook(path);try{if(fresh.generation!==result.generation)throw Error('存在并发写入，请重新打开');h.d.size=fresh.d.size;revision=fresh.revision;for(const [p,n,saved]of pages){const ref=fresh.descriptor(n);pageMap.set(p.id,ref);const x=lazyPages.get(p);if(x){x.ref=ref;x.digest=digest(saved);x.search=md.inkText?.[p.id]??''}else if(digest(p.items)===digest(saved))page(p,ref,md.inkText?.[p.id]??'')}
+ async save(plan){if(closed)throw Error('笔记本已关闭');const {adds,drops,applied,pages,md}=plan;const result=await transact(path,revision,adds,drops);const fresh=await openBook(path);try{if(fresh.generation!==result.generation)throw Error('存在并发写入，请重新打开');h.d.size=fresh.d.size;revision=fresh.revision;for(const [p,n,savedDigest]of pages){const ref=fresh.descriptor(n);pageMap.set(p.id,ref);const x=lazyPages.get(p);if(x){x.ref=ref;x.digest=savedDigest;x.search=md.inkText?.[p.id]??''}else if(digest(p.items)===savedDigest)page(p,ref,md.inkText?.[p.id]??'')}
  for(const [id,r,md]of applied){const ref=fresh.descriptor(md.entry);resMap.set(id,{ref,md});if(book.resources[id]===r)book.resources[id]=resource(id,md,ref)}
  const alive=new Set(md.pages.map(p=>p.id));for(const id of pageMap.keys())if(!alive.has(id))pageMap.delete(id);for(const id of resMap.keys())if(!(id in md.resources))resMap.delete(id);
  }finally{await fresh.close()}return result},

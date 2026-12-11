@@ -82,7 +82,7 @@ const viewCode=(await readFile('src/view.ts','utf8')).replace(/^import .*;\n/gm,
 const {outputFiles:[vBundle]}=await build({stdin:{contents:`
 import { projectPoint,appendInkPacket,appendRelease } from './src/pen-input';
 import { projectToRuler } from './src/ruler';
-import { polygonHits,lassoBounds } from './src/selection-layout';
+import { defaultLassoFilters,lassoSelection } from './src/lasso-options';
 const FileView=class{};
 `+viewCode,resolveDir:process.cwd(),loader:'ts'},bundle:true,write:false,format:'esm',platform:'node'});
 const {PenbookView}=await import('data:text/javascript;base64,'+Buffer.from(vBundle.text).toString('base64'));
