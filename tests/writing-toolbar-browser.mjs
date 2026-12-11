@@ -42,6 +42,7 @@ const stub={name:'obsidian-test',setup:b=>{
 }};
 const source=`
  import {PenbookView} from './src/view';
+ import {LASER_ICON,PEN_ICONS} from './src/icons';
  import PenbookPlugin from './src/main';
  const close=(a,b,tol=.01)=>Math.abs(a-b)<=tol,check=(ok,msg)=>{if(!ok)throw Error(msg);};
  const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
@@ -85,6 +86,13 @@ const source=`
       check(b,'fixed options expose editor');b.click();return document.querySelector('.modal');
    };
    const start=center();check(start[0]==='lasso'&&start.length===13&&new Set(start).size===13,'original order, no malformed/duplicate/pinned hide');
+   const laser=view.toolbar.querySelector('[data-pb-writing-tool="laser"]'),glyphLaser=laser?.querySelector('svg path');
+   check(laser?.getAttribute('aria-label')==='激光笔'&&glyphLaser?.getAttribute('d')===LASER_ICON&&
+     glyphLaser.getAttribute('fill')==='currentColor'&&!Object.values(PEN_ICONS).includes(LASER_ICON),
+     'distinct laser pointer vector in the original toolbar slot');
+   check(glyphLaser.isPointInFill(new DOMPoint(135,123))&&glyphLaser.isPointInFill(new DOMPoint(196,62))&&
+     !glyphLaser.isPointInFill(new DOMPoint(203,69)),'at icon size a focused dot is visibly separated from its ring and joined by a straight beam');
+
    let editor=openEditor(),up=editor.querySelector('[aria-label="上移钢笔"]');
    up.focus();up.click();
    check(document.activeElement.getAttribute('aria-label')==='下移钢笔'&&editor.querySelector('[role=status]').textContent.includes('第 1 位'),'button-trigger reorder keeps keyboard focus');

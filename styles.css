@@ -192,22 +192,31 @@
 .pb-zoom-pane{position:relative;isolation:isolate;overflow:hidden;touch-action:none;cursor:crosshair;height:clamp(90px,24vh,220px);background:white;border:1px solid var(--background-modifier-border)}
 .pb-zoom-pane>canvas,.pb-zoom-pane>.pb-zoom-vector,.pb-zoom-pane>.pb-zoom-ruler{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .pb-zoom-pane .pb-zoom-hidden{display:none}
-.pb-zoom-ruler>rect{fill:var(--background-secondary);fill-opacity:.65;stroke:var(--interactive-accent);stroke-width:2px;vector-effect:non-scaling-stroke}
+.pb-zoom-ruler>rect{pointer-events:all;cursor:grab;fill:var(--background-secondary);fill-opacity:.65;stroke:var(--interactive-accent);stroke-width:2px;vector-effect:non-scaling-stroke}
+.pb-zoom-ruler>rect.pb-ruler-selected{stroke-width:4px}
 .pb-zoom-multiply{mix-blend-mode:multiply}
 .pb-zoom-marker{position:absolute;pointer-events:none;z-index:6;inset:var(--pb-zoom-y) auto auto var(--pb-zoom-x);width:var(--pb-zoom-w);height:var(--pb-zoom-h);outline:2px solid var(--interactive-accent);outline-offset:-2px}
 @media print{.pb-zoom-panel,.pb-zoom-marker{display:none}}
 
 .pb-sheet>.pb-ruler{position:absolute;inset:0;z-index:6;pointer-events:none}
 .pb-ruler-edge,.pb-ruler-handle{position:absolute;left:var(--pb-ruler-left);top:var(--pb-ruler-top)}
-.pb-ruler-edge{box-sizing:border-box;width:var(--pb-ruler-length);aspect-ratio:var(--pb-ruler-aspect);transform-origin:top left;transform:rotate(var(--pb-ruler-angle));border-block:1px solid var(--interactive-accent);border-radius:3px;background:color-mix(in srgb,var(--background-secondary) 78%,transparent)}
+.pb-ruler-edge{box-sizing:border-box;width:var(--pb-ruler-length);aspect-ratio:var(--pb-ruler-aspect);transform-origin:top left;transform:rotate(var(--pb-ruler-angle));box-shadow:inset 0 1px var(--interactive-accent),inset 0 -1px var(--interactive-accent);border-radius:3px;overflow:hidden;background:color-mix(in srgb,var(--background-secondary) 78%,transparent)}
 .pb-ruler-edge::after{content:"";position:absolute;top:0;left:0;width:100%;height:25%;background-image:linear-gradient(90deg,var(--interactive-accent) 0 1px,transparent 1px);background-size:var(--pb-ruler-tick) 100%;pointer-events:none}
-.pb-ruler .pb-ruler-body{position:absolute;inset:27% 22px;pointer-events:auto;overflow:hidden;white-space:nowrap;display:flex;justify-content:center;align-items:center;height:auto;box-shadow:none;border:0;padding:0;background:transparent;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
+.pb-ruler .pb-ruler-body{position:absolute;inset:0;pointer-events:auto;overflow:hidden;white-space:nowrap;display:flex;justify-content:center;align-items:center;height:auto;box-shadow:none;border:0;padding:0;background:transparent;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
 .pb-ruler .pb-ruler-length{font-size:var(--font-smallest);pointer-events:none}
+.pb-workspace{position:relative}
+.pb-ruler-gesture-length{position:absolute;inset-block-start:8px;inset-inline-end:14px;z-index:7;pointer-events:none;user-select:none;max-inline-size:calc(100% - 28px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid var(--background-modifier-border);border-radius:999px;background:var(--background-primary);color:var(--text-normal);padding:2px 8px;font-size:var(--font-smallest);font-variant-numeric:tabular-nums}
+.pb-left .pb-workspace>.pb-ruler-gesture-length{inset-inline-end:auto;inset-inline-start:14px}
+@media print{.pb-ruler-gesture-length{display:none}}
 .pb-ruler-angle{display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 .pb-ruler-angle input{width:5em}
 .pb-ruler .pb-ruler-handle{pointer-events:auto;width:22px;height:22px;padding:0;border:2px solid var(--interactive-accent);border-radius:50%;transform:translate(-50%,-50%);background:var(--background-primary);cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none}
 .pb-ruler .pb-ruler-body:active,.pb-ruler .pb-ruler-handle:active{cursor:grabbing}
 .pb-ruler .pb-ruler-body:focus-visible,.pb-ruler .pb-ruler-handle:focus-visible{outline:2px solid var(--text-normal);outline-offset:2px}
+.pb-ruler:not(.pb-ruler-selected) .pb-ruler-handle{display:none}
+.pb-ruler.pb-ruler-selected .pb-ruler-edge{box-shadow:inset 0 0 0 2px var(--interactive-accent)}
+.pb-ruler .pb-ruler-body:focus-visible{outline-offset:-3px}
+.pb-root button.pb-ruler-delete[hidden]{display:none}
 
 .pb-shape-fill{display:grid;gap:6px;padding:5px 8px 8px}
 .pb-shape-fill label{display:flex;align-items:center;justify-content:space-between;gap:8px}

@@ -40,9 +40,32 @@ export function projectRulerStroke(p:Point,latch:RulerLatch):Point{
   const t=(p[0]-latch.x)*latch.ux+(p[1]-latch.y)*latch.uy;
   return [latch.x+latch.ux*t,latch.y+latch.uy*t,p[2]];
 }
-/** Translate the existing nib geometry; do not clip it or change pressure,
- * caps, texture, dashes, or stored point coordinates. Only newly drawn
- * ruler-latched marks call this. The nearest real outline touches the guide. */
+/** Track the visible span from accepted projected samples, not total pointer travel. */
+export class RulerStrokeLength {
+  private count=0;
+  private min=0;
+  private max=0;
+  update(points:readonly Point[],ruler:RulerLatch){
+    const first=points[0];if(!first)return 0;
+    for(;this.count<points.length;this.count++){
+      const p=points[this.count],along=(p[0]-first[0])*ruler.ux+(p[1]-first[1])*ruler.uy;
+      this.min=Math.min(this.min,along);this.max=Math.max(this.max,along);
+    }
+    return this.max-this.min;
+  }
+}
+
+/** Keep the readout in the active pane without announcing every pointer sample. */
+export function showRulerStrokeLength(host:HTMLElement,distance:number|undefined,label?:HTMLElement){
+  if(distance===undefined){label?.remove();return;}
+  label??=host.createDiv('pb-ruler-gesture-length');
+  const text=t("本笔：{0}",t("{0} 页单位",distance.toFixed(1)));
+  if(label.textContent!==text)label.setText(text);
+  return label;
+}
+
+/** Translate the existing nib geometry; don't apply clipping or change caps,
+ * texture or dashes. The nearest real outline touches the guide. */
 export function rulerEdgeOffset(latch:RulerLatch,x:number,y:number,geometry:readonly (readonly number[])[],radius=0):[number,number]{
   const side=latch.edge==='top'?-1:1,nx=-latch.uy*side,ny=latch.ux*side;
   let nearest=Infinity;
@@ -80,7 +103,7 @@ export function setRulerAngle(ruler:Ruler,degrees:number,width:number,height:num
 }
 
 /** View-local guide controls. The ruler is never part of an ink/export layer. */
-export function mountRuler(sheet:HTMLElement,ruler:Ruler,width:number,height:number,updated:(ruler:Ruler)=>void,blocked:()=>boolean):()=>void{
+export function mountRuler(sheet:HTMLElement,ruler:Ruler,width:number,height:number,updated:(ruler:Ruler)=>void,blocked:()=>boolean,select?:()=>void):()=>void{
   sheet.querySelector('.pb-ruler')?.remove();
   const overlay=sheet.createDiv({cls:'pb-ruler',attr:{'aria-label':t("标尺")}});
   const edge=overlay.createDiv({cls:'pb-ruler-edge'});
@@ -98,7 +121,7 @@ export function mountRuler(sheet:HTMLElement,ruler:Ruler,width:number,height:num
     let drag:{id:number;x:number;y:number;from:Ruler}|undefined;
     control.addEventListener('pointerdown',e=>{
       if(e.button!==0||drag||blocked())return;
-      e.stopPropagation();const r=sheet.getBoundingClientRect();
+      select?.();e.stopPropagation();const r=sheet.getBoundingClientRect();
       drag={id:e.pointerId,x:(e.clientX-r.left)*width/r.width,y:(e.clientY-r.top)*height/r.height,from:{a:[...ruler.a],b:[...ruler.b]}};
       control.setPointerCapture(e.pointerId);
     });
@@ -109,10 +132,11 @@ export function mountRuler(sheet:HTMLElement,ruler:Ruler,width:number,height:num
     });
     control.addEventListener('lostpointercapture',()=>{drag=undefined;});
     control.addEventListener('pointercancel',()=>{drag=undefined;});
+    control.addEventListener('click',()=>{if(!blocked())select?.();});
     control.addEventListener('keydown',e=>{
       const directions:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]},v=directions[e.key];
       if(!v)return;e.preventDefault();e.stopPropagation();
-      const step=e.shiftKey?15:3;if(!blocked()&&move(ruler,v[0]*step,v[1]*step))draw();
+      const step=e.shiftKey?15:3;if(!blocked()){select?.();if(move(ruler,v[0]*step,v[1]*step))draw();}
     });
   }
   function handle(key:'a'|'b',name:string){

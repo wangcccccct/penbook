@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.48
+
+- Show the visible length of the current ruler stroke while drawing; retracing already covered ink does not add to it. Ruler-guided strokes do not trigger Auto Shape.
+- The ruler's full visible band can be selected without clicking through to the paper. Only the selected ruler shows handles and a Delete action. The same guide works in the writing zoom pane; removing it leaves existing ink intact.
+- Redesigned the laser pointer toolbar icon without changing the tool.
+
 ## 0.3.47
 
 - Dedicated Auto Shape fits freeform drawing as editable vector geometry: preserve corners, smooth curves and support both within one path. Recognized primitives and ordinary pens behave as before.

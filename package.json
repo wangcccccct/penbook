@@ -1,6 +1,6 @@
 {
   "name": "obsidian-penbook",
-  "version": "0.3.47",
+  "version": "0.3.48",
   "license": "MIT",
   "description": "A Goodnotes-inspired handwriting experience for Obsidian, independently implemented from scratch.",
   "author": "Penbook contributors",
@@ -47,7 +47,7 @@
     "test:shape-style": "node tests/selection-toolbar-position.mjs && node tests/connectors.mjs && node tests/shape-style.mjs && node tests/shape-style-ui.mjs && node tests/selection-width-browser.mjs && node tests/shape-style-browser.mjs && node tests/pdf-line-source.mjs",
     "test:text-input": "node tests/text-input-browser.mjs",
     "test:optional-ink": "node tests/iink-core.mjs && node tests/android-ink-core.mjs && node tests/external-scratch-host.mjs && node tests/text-scratch-store.mjs && node tests/iink-ui-browser.mjs && node tests/android-ink-browser.mjs && node tests/text-scratch-browser.mjs",
-    "test:writing-toolbar": "node tests/writing-toolbar-browser.mjs",
+    "test:writing-toolbar": "node tests/writing-toolbar-browser.mjs && node tests/ruler-delete-browser.mjs",
     "test:planner": "node tests/dated-planner.mjs && node tests/dated-planner-cache.mjs && node tests/dated-planner-browser.mjs",
     "test:sticky": "node tests/sticky-appearance.mjs && node tests/sticky-ui.mjs",
     "test:library-folders": "node tests/library-folders.mjs && node tests/library-browser.mjs",

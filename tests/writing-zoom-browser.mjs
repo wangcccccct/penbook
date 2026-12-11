@@ -192,17 +192,51 @@ const source=`
    const initCount=p.items.length;
    pointer(main,'pointerdown',19,...startTop,.49);pointer(main,'pointermove',19,...cross,.72);await tick();checkStroke(shown,false);pointer(main,'pointerup',19,...finish,0);await tick();
    check(p.items.length===initCount+1,'one main ruler stroke');checkStroke(p.items.at(-1),false);check(p.items.at(-1).width===view.width&&p.items.at(-1).points.every(p=>p[2]===.5),'real ruler stroke stores selected width with neutral pressure');
+   const badge=()=>view.root.querySelector('.pb-ruler-gesture-length'),length=want=>check(badge()?.textContent==='本笔：'+want.toFixed(1)+' 页单位','rendered ruler stroke length '+want+' got '+badge()?.textContent);
+   check(!badge(),'ruler move and completed ink do not display a live reading');
+   const mainRuler=(type,id,along,across=-1)=>pointer(main,type,id,...px(sb,along,across));
+   view.plugin.settings.inkProfiles[view.pen]={...view.ink,autoShape:true};
+   mainRuler('pointerdown',618,45);await tick();length(0);
+   const pack=(id,segments,aggregate=123)=>{
+     const [x,y]=px(sb,aggregate,-3);
+     const e=new PointerEvent('pointermove',{pointerId:id,clientX:x,clientY:y,buttons:1,pointerType:'pen',bubbles:true,cancelable:true,pressure:.6});
+     Object.defineProperty(e,'getCoalescedEvents',{value:()=>segments.map(([along,across])=>{const [clientX,clientY]=px(sb,along,across);return{clientX,clientY,pressure:.6};})});
+     main.dispatchEvent(e);
+   };
+   pack(618,[[55,17],[52,-33]]);
+   await tick();length(10);
+   check(view.gesture.points.length===3,'uses actual accepted coalesced samples, not event aggregate');
+   view.drawContext();view.paintUI(view.surfaces[0],shown);await tick();length(10);
+   const measureLabel=badge();
+   check(getComputedStyle(measureLabel).pointerEvents==='none'&&measureLabel.getBoundingClientRect().right<=view.root.getBoundingClientRect().right,'badge is visible, in bounds and does not intercept drawing');
+   pack(618,[[42,21],[60,-32],[46,15]]);
+   await tick();length(18);
+   await new Promise(ok=>setTimeout(ok,570));length(18);
+   check(!view.gesture.holdShape,'ruler-latched pen ignores enabled auto-shape even after holding');
+   mainRuler('pointerup',618,46);await tick();
+   const covered=p.items.at(-1);
+   check(!badge()&&covered.kind==='stroke'&&covered.width===view.width&&!('rulerLength' in covered),'latched held trace commits unchanged stroke and clears readout');
+   mainRuler('pointerdown',619,50,85);mainRuler('pointermove',619,70,85);await tick();check(!badge(),'off-guide pen has no badge');
+   mainRuler('pointercancel',619,70,85);await tick();
+   mainRuler('pointerdown',620,56);mainRuler('pointermove',620,64);await tick();length(8);
+   mainRuler('pointercancel',620,64);await tick();check(!badge()&&p.items.at(-1)===covered,'cancel clears the badge and adds nothing');
    view.hover={surface:view.surfaces[0],point:[g.a[0]+g.ux*110+g.nx*RULER_DEPTH,g.a[1]+g.uy*110+g.ny*RULER_DEPTH,.5]};
    view.contextEl.querySelector('[aria-label="放大书写"]').click();await tick();
    const lens=view.root.querySelector('.pb-zoom-pane'),lensVector=lens.querySelector('.pb-zoom-vector'),lensGuide=lens.querySelector('.pb-zoom-ruler');
    const box=lensVector.getAttribute('viewBox').split(' ').map(Number),actual=lensVector.getBoundingClientRect(),mapped=zoomProjection({x:box[0],y:box[1],w:box[2],h:box[3]},actual,p.width,p.height);
    check(lensGuide.getAttribute('viewBox')===lensVector.getAttribute('viewBox')&&lensGuide.querySelector(':scope > rect').getBBox().height===RULER_DEPTH,'lens guide matches the real ruler');
    pointer(lens,'pointerdown',20,...px(mapped,120,RULER_DEPTH+1),.36);pointer(lens,'pointermove',20,...px(mapped,130,2),.63);
-   await tick();checkStroke(shown,true);pointer(lens,'pointerup',20,...px(mapped,140,-4),0);await tick();
-   check(p.items.length===initCount+2,'one lens ruler stroke');checkStroke(p.items.at(-1),true);check(p.items.at(-1).points.every(p=>p[2]===.5),'ruler lens also disregards hardware pressure');
+   await tick();checkStroke(shown,true);length(10);check(badge()?.parentElement===lens,"badge belongs to the magnifier during its own stroke");pointer(lens,'pointerup',20,...px(mapped,140,-4),0);await tick();
+   check(!badge()&&p.items.length===initCount+3,'one lens ruler stroke and its readout cleared');checkStroke(p.items.at(-1),true);check(p.items.at(-1).points.every(p=>p[2]===.5),'ruler lens also disregards hardware pressure');
    const lensEdge=lensGuide.querySelector(':scope > rect'),clipName=lensEdge.getAttribute('clip-path').slice(5,-1);
    const lensClip=document.getElementById(clipName).querySelector('rect');
    check(lensClip.getAttribute('width')===lensEdge.getAttribute('width')&&lensClip.getAttribute('height')===lensEdge.getAttribute('height'),'writing lens border clips inward to same visible guide geometry');
+   view.destroyWritingZoom();view.setTool('shape');view.automaticShape=false;view.shape='line';
+   mainRuler('pointerdown',621,50);mainRuler('pointermove',621,70,40);await tick();length(20);
+   mainRuler('pointermove',621,62,-30);await tick();length(12);
+   mainRuler('pointerup',621,62,-30);await tick();
+   check(!badge()&&p.items.at(-1).shape==='line','one manually drawn line tracks current endpoints and clears on release');
+   view.setTool('pen');
    view.paintUI=priorPaint;
    // Test actual raster edges, not the nominal centerline. Also check a saved/copy
    // round trip preserves the same edge without storing a ruler reference.
@@ -294,6 +328,14 @@ const source=`
        tool().click();
        check(centered.rulerPage.id===s.page.id&&centered.index===0&&centered.stage.scrollLeft===at[0]&&centered.stage.scrollTop===at[1],'show ruler uses visible page and never navigates to stale selection');
        checkPosition(point,'centers clipped page on both scaled axes '+index);await tick();
+       if(index===1){
+         centered.index=index;
+         const {a,ux,uy,nx,ny}=rulerGeometry(centered.rulerPage.guide),sheetBox=s.sheet.getBoundingClientRect();
+         const xy=u=>[sheetBox.left+(a[0]+u*ux-nx)*sheetBox.width/s.page.width,sheetBox.top+(a[1]+u*uy-ny)*sheetBox.height/s.page.height];
+         pointer(s.ui,'pointerdown',623,...xy(100));pointer(s.ui,'pointermove',623,...xy(126));await tick();
+         check(centered.root.querySelector('.pb-ruler-gesture-length')?.textContent.endsWith('26.0 页单位'),'main page zoom 1.35 and scroll offsets do not change ruler document units');
+         pointer(s.ui,'pointercancel',623,...xy(126));await tick();check(!centered.root.querySelector('.pb-ruler-gesture-length'),'cancel after page zoom clears readout');
+       }
        const old=[...centerGuide()];centered.stage.scrollTop+=30;centered.stage.dispatchEvent(new Event('scroll'));await tick();
        checkPosition(old,'scrolling does not move an existing ruler');
      }
@@ -718,5 +760,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),60000))]),'pass');}
   finally{clearTimeout(stop);client?.close();proc.kill();await closed.catch(()=>{});}
-  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, body and angle controls, plus actual named-pen favorite toolbar, IME, palette nib previews, scoped profiles/settings, one-stroke isolation, and painted AutoShape fixed stroke width and rotation with real mouse capture and synthetic pen, unchanged release coordinates/projection across zooms, timed hold and cancellation on page and lens.');
+  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, live visible span, body and angle controls, plus actual named-pen favorite toolbar, IME, palette nib previews, scoped profiles/settings, one-stroke isolation, and painted AutoShape fixed stroke width and rotation with real mouse capture and synthetic pen, unchanged release coordinates/projection across zooms, timed hold and cancellation on page and lens.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

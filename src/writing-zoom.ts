@@ -1,6 +1,6 @@
 import {t} from './i18n';
 import {clientClip,clipRect,paperWindow,viewportRect} from './ruler-viewport';
-import {RULER_DEPTH,rulerGeometry,type Ruler} from './ruler';
+import {RULER_DEPTH,rulerGeometry,moveRulerBody,showRulerStrokeLength,type Ruler} from './ruler';
 import type { Item } from './model';
 import { pageSvg } from './vector-ink';
 import { Renderer, usesMultiply } from './render';
@@ -50,6 +50,8 @@ interface Callbacks {
   up:(e:PointerEvent)=>boolean|void;
   cancel:(e:PointerEvent)=>void;
   close:()=>void;
+  pickRuler?:(guide:Ruler)=>void;
+  moveRuler?:(guide:Ruler)=>void;
   lines?:{initial?:Partial<WritingLineSettings>;save:(value:WritingLineSettings)=>void};
 }
 export class WritingZoom{
@@ -61,6 +63,8 @@ export class WritingZoom{
   private pdf:SVGUseElement;
   private ink:SVGUseElement;
   private rulerShape:SVGRectElement;
+  private ruler?:Ruler;
+  private rulerDrag?:{pointer:number;x:number;y:number;sx:number;sy:number;guide:Ruler;from:Ruler};
   private rulerClip:SVGRectElement;
   private heldMarker:SVGCircleElement;
   private heldPoint?:[number,number];
@@ -199,7 +203,17 @@ export class WritingZoom{
     const area=this.captured!==undefined&&this.area?this.area:zoomArea(this.cx,this.cy,screen.width,screen.height,s.page.width,s.page.height,this.scale);
     return paperWindow(screen,visible,area);
   }
+  private rulerLengthLabel?:HTMLElement;
+  setRulerStrokeLength(distance?:number){
+    this.rulerLengthLabel=showRulerStrokeLength(this.pane,distance,this.rulerLengthLabel);
+  }
+  setRulerSelected(selected:boolean){this.rulerShape.classList.toggle('pb-ruler-selected',selected);}
   setRuler(ruler:Ruler|undefined){
+    if(this.rulerDrag&&this.rulerDrag.guide!==ruler){
+      const {pointer}=this.rulerDrag;this.rulerDrag=undefined;
+      if(this.pane.hasPointerCapture(pointer))this.pane.releasePointerCapture(pointer);
+    }
+    this.ruler=ruler;
     const shape=ruler&&rulerGeometry(ruler);
     this.rulerShape.classList.toggle('pb-zoom-hidden',!shape);
     if(shape){
@@ -289,7 +303,14 @@ export class WritingZoom{
     else if(e.target===this.pane&&d[e.key]&&!this.events.currentStroke()){e.preventDefault();e.stopPropagation();this.pan(...d[e.key]);}
   };
   private down=(e:PointerEvent)=>{
-    e.preventDefault();e.stopPropagation();if(this.captured!==undefined||this.events.currentStroke()||!this.source)return;
+    e.preventDefault();e.stopPropagation();if(this.captured!==undefined||this.rulerDrag||this.events.currentStroke()||!this.source)return;
+    if(e.target===this.rulerShape){
+      const guide=this.ruler,area=this.area,r=this.vector.getBoundingClientRect();
+      if(e.button!==0||this.fingers.size||!guide||!area||!r.width||!r.height)return;
+      this.events.pickRuler?.(guide);this.pane.setPointerCapture(e.pointerId);
+      this.rulerDrag={pointer:e.pointerId,x:e.clientX,y:e.clientY,sx:area.w/r.width,sy:area.h/r.height,guide,from:{a:[...guide.a],b:[...guide.b]}};
+      return;
+    }
     if(e.pointerType==='touch'&&!this.events.fingerWrites()){this.pane.setPointerCapture(e.pointerId);this.fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});return;}
     if(e.pointerType!=='touch'&&e.button!==0&&e.pointerType!=='pen')return;
     this.draw();const a=this.area;if(!a)return;const pane=this.vector.getBoundingClientRect();
@@ -304,6 +325,13 @@ export class WritingZoom{
   };
   private move=(e:PointerEvent)=>{
     e.stopPropagation();
+    const drag=this.rulerDrag,page=this.source?.page;
+    if(drag){
+      if(drag.pointer===e.pointerId&&page&&moveRulerBody(drag.guide,drag.from,(e.clientX-drag.x)*drag.sx,(e.clientY-drag.y)*drag.sy,page.width,page.height)){
+        this.setRuler(drag.guide);this.events.moveRuler?.(drag.guide);
+      }
+      return;
+    }
     const old=this.fingers.get(e.pointerId);
     if(old){const r=this.vector.getBoundingClientRect();if(this.fingers.size>1){const other=[...this.fingers.entries()].find(([id])=>id!==e.pointerId)?.[1];if(other){const from=Math.hypot(old.x-other.x,old.y-other.y),to=Math.hypot(e.clientX-other.x,e.clientY-other.y);if(from>3&&to>3)this.changeScale(this.scale*to/from,clamp(((e.clientX+other.x)/2-r.left)/r.width,0,1),clamp(((e.clientY+other.y)/2-r.top)/r.height,0,1));}}
       else this.pan((old.x-e.clientX)/r.width,(old.y-e.clientY)/r.height);
@@ -311,7 +339,8 @@ export class WritingZoom{
     if(this.captured===e.pointerId)this.events.move(e);
   };
   private up=(e:PointerEvent)=>{
-    e.stopPropagation();this.fingers.delete(e.pointerId);if(this.captured!==e.pointerId)return;
+    e.stopPropagation();if(this.rulerDrag?.pointer===e.pointerId){this.rulerDrag=undefined;return;}
+    this.fingers.delete(e.pointerId);if(this.captured!==e.pointerId)return;
     const a=this.strokeArea,p=this.source?.page,r=this.strokeViewport,lineY=this.lineY;
     this.captured=undefined;this.strokeArea=undefined;this.strokeViewport=undefined;const heldShape=this.events.up(e);
     if(heldShape){this.requestRefresh();return;}
@@ -320,5 +349,5 @@ export class WritingZoom{
     if(next){this.cx=next.x;this.cy=next.y;this.lineY=next.lineY;this.draw();}
     else this.requestRefresh();
   };
-  private cancel=(e:PointerEvent)=>{this.fingers.delete(e.pointerId);if(this.captured===e.pointerId){this.captured=undefined;this.strokeArea=undefined;this.strokeViewport=undefined;this.events.cancel(e);this.requestRefresh();}};
+  private cancel=(e:PointerEvent)=>{if(this.rulerDrag?.pointer===e.pointerId)this.rulerDrag=undefined;this.fingers.delete(e.pointerId);if(this.captured===e.pointerId){this.captured=undefined;this.strokeArea=undefined;this.strokeViewport=undefined;this.events.cancel(e);this.requestRefresh();}};
 }

@@ -3,7 +3,7 @@ import {build} from 'esbuild';
 
 const result=await build({stdin:{contents:"export * from './src/ruler-viewport';export * from './src/ruler';",resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'node',external:['obsidian']});
 const built=result.outputFiles[0].text.replace(/import \{ getLanguage \} from "obsidian";/g,'const getLanguage = () => "zh";');
-const {clipRect,paperWindow,visibleSheet,rulerInViewport,rulerEdgeOffset,latchRuler,projectRulerStroke,rulerGeometry,RULER_DEPTH}=await import('data:text/javascript;base64,'+Buffer.from(built).toString('base64'));
+const {clipRect,paperWindow,visibleSheet,rulerInViewport,rulerEdgeOffset,latchRuler,projectRulerStroke,rulerGeometry,RULER_DEPTH,RulerStrokeLength}=await import('data:text/javascript;base64,'+Buffer.from(built).toString('base64'));
 const rect=(left,top,right,bottom)=>({left,top,right,bottom});
 const sheet=(sheet,bounds,width=500,height=640)=>({sheet,bounds,width,height});
 const port=rect(10,10,410,410);
@@ -46,3 +46,15 @@ for(const angle of [-115,0,42,90,168]){
   }
 }
 console.log('PASS ruler ink tangency: measured pressure-outline and analytic stroke width on both edges at five angles');
+
+for(const angle of [0, .7, 2.9]){
+ const guide={a:[45,32,.5],b:[45+200*Math.cos(angle),32+200*Math.sin(angle),.5]};
+ const g=rulerGeometry(guide),q=(u,v)=>[g.a[0]+g.ux*u+g.nx*v,g.a[1]+g.uy*u+g.ny*v,.5];
+ const latch=latchRuler(q(40,-1),guide,1,3),L=new RulerStrokeLength(),ps=[projectRulerStroke(q(40,-1),latch)];
+ approx(L.update(ps,latch),0);
+ ps.push(projectRulerStroke(q(50,10),latch),projectRulerStroke(q(47,-36),latch));
+ approx(L.update(ps,latch),10);approx(L.update(ps,latch),10);
+ ps.push(projectRulerStroke(q(36,60),latch),projectRulerStroke(q(52,-80),latch));
+ approx(L.update(ps,latch),16);approx(new RulerStrokeLength().update(ps.slice(-1),latch),0);
+}
+console.log('PASS ruler length: rotated accepted points, reversal, new extrema on both ends, repeated frames and new stroke');

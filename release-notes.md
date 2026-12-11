@@ -1,9 +1,11 @@
-## Penbook 0.3.47
+## Penbook 0.3.48
 
-- Dedicated Auto Shape fits freeform paths into editable vectors, keeping distinct corners and smooth curves, even in the same drawing. Ordinary pens and recognized primitives are unchanged.
-- Resizing a shape does not change its stroke weight. Zooming the whole page still magnifies the drawing as usual.
+- Ruler strokes show their current visible span in page units. Retracing does not count twice; held ruler strokes stay ruler strokes rather than snapping to other shapes.
+- The entire visible ruler is interactive in the page and writing zoom. Select it to reveal its two handles and the Delete action. Deleting the ruler leaves previous lines intact.
+- The laser pointer icon now shows a beam aimed at a visible dot.
 
 ## 简体中文
 
-- 专用 Auto Shape 会把自由画的折线、曲线和混合路径拟合成可编辑的矢量图形：明确的拐点保留，曲线平滑。普通笔和常规图形识别不变。
-- 拖动图形控制点或调整吸附后的图形时，保持原描边粗细；整页缩放保持原行为。
+- 沿尺绘制实时显示本笔已经覆盖的长度，折返不重复计；沿尺停笔不会触发 Auto Shape。
+- 主画布和放大书写区的整个可见尺身都能命中。选中才显示两个控制点和删除按钮，单独删除标尺不会删笔迹。
+- 重画激光笔图标，保留原操作。
