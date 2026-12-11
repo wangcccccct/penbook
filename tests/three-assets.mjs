@@ -28,7 +28,7 @@ try{
  const main=join(install,'main.js');
  Module._load=function(name,parent,isMain){if(name==='obsidian')return mock;assert.notEqual(basename(name),'storage.cjs','a community install has no sidecar');return origin.call(this,name,parent,isMain)};
  const adapter=new FileSystemAdapter(root);
- const vault={adapter,getAbstractFileByPath(file){const real=adapter.getFullPath(file);try{return new TFile(file,req('node:fs').statSync(real).size);}catch{return null;}},
+ const vault={adapter,on(){return{};},getAbstractFileByPath(file){const real=adapter.getFullPath(file);try{return new TFile(file,req('node:fs').statSync(real).size);}catch{return null;}},
    async createFolder(path){await mkdir(adapter.getFullPath(path),{recursive:true});},
    async create(path,string){await writeFile(adapter.getFullPath(path),string,{flag:'wx'});return this.getAbstractFileByPath(path);}};
  const workspace={on(){return{}},getActiveViewOfType(){return null},getLeaf(){return{async openFile(){},view:null};}};

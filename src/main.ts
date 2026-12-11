@@ -5,14 +5,15 @@ import {issues,issueLabels,type Issue} from './diagnostics';
 import {backend,desktop,full,metadata,initializeDesktop} from './storage-v2/bridge';
 import { Plugin, PluginSettingTab, Notice, TFile, normalizePath, Modal, type SettingDefinitionItem } from 'obsidian';
 import { newBook, Notebook, Paper, Pen, InkProfile } from './model';
-import { notebookWizard, PAPER_NAMES, coverPreview } from './templates';
+import { notebookWizard, PAPER_NAMES } from './templates';
 import { PRESET_COLORS } from './palette';
 import { pickFile } from './dialogs';
 import { PenbookView, VIEW_TYPE } from './view';
 import { icon, registerIcons } from './icons';
 import { SHORTCUTS, shortcutHint } from './shortcuts';
 import { SelectionClipboard } from './selection-clipboard';
-import { indexNotebook, matchNotebook, normalizeQuery, type BookHit, type BookSearchIndex } from './search';
+import {Library} from './library';
+import {normalizeLibraryState,recordLibraryOpen,recordLibraryTerm,remapLibraryPath,type LibraryState} from './library-state';
 
 export interface Preferences {
   folder:string; paper:Paper; penColor:string; penWidth:number; pressure:number; fingerInk:boolean;
@@ -22,6 +23,7 @@ export interface Preferences {
   penFavorites:InkPreset[]; inkNibProfiles:Partial<Record<'flat'|'gel',InkProfile>>;
   lassoMode:LassoMode; lassoFilters:LassoFilters;
   writingLines?:WritingLineSettings;
+  library?:LibraryState;
   penEnabled:boolean;scratchErase:boolean; scrollDirection:'vertical'|'horizontal'; showResolved:boolean;
 }
 export const DEFAULTS:Preferences={folder:'手写笔记',paper:'ruled',penColor:'#000000',penWidth:3,pressure:1,fingerInk:false,leftHanded:false,toolbarBottom:false,language:'zh',exportScale:1.5,eraser:'stroke',customColors:[],presetColors:PRESET_COLORS,colorHistory:[],inkProfiles:{},eraserPrecision:'standard',eraserOnly:'all',eraserAutoPrevious:false,penFavorites:[],inkNibProfiles:{},lassoMode:'free',lassoFilters:defaultLassoFilters,penEnabled:true,scratchErase:false,scrollDirection:'vertical',showResolved:false};
@@ -29,6 +31,7 @@ export const DEFAULTS:Preferences={folder:'手写笔记',paper:'ruled',penColor:
 export default class PenbookPlugin extends Plugin {
   settings:Preferences={...DEFAULTS};
   selectionClipboard:SelectionClipboard|null=null;
+  private librarySave=Promise.resolve();
   async onload(){
     await initializeDesktop(this.app);
     registerIcons();
@@ -38,6 +41,13 @@ export default class PenbookPlugin extends Plugin {
     this.settings.presetColors=[...new Set([...this.settings.presetColors,...this.settings.customColors])];this.settings.inkProfiles={...this.settings.inkProfiles};this.settings.colorHistory=[...this.settings.colorHistory];
     this.settings.lassoMode=lassoModeOf(this.settings.lassoMode);this.settings.lassoFilters=lassoFiltersOf(this.settings.lassoFilters);
     this.settings.writingLines=normalizeWritingLines(this.settings.writingLines);
+    this.settings.library=normalizeLibraryState(this.settings.library);
+    this.registerEvent(this.app.workspace.on('file-open',file=>{
+      const s=this.settings.library;if(s?.keepHistory&&file?.extension==='penbook')this.updateLibrary(recordLibraryOpen(s,file.path));
+    }));
+    const remap=(oldPath:string,path?:string)=>{const s=this.settings.library;if(s)this.updateLibrary(remapLibraryPath(s,oldPath,path));};
+    this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>remap(oldPath,file.path)));
+    this.registerEvent(this.app.vault.on('delete',file=>remap(file.path)));
     this.settings.penFavorites=readInkPresets(this.settings.penFavorites);
     const nibs=this.settings.inkNibProfiles;
     this.settings.inkNibProfiles={};
@@ -77,6 +87,12 @@ export default class PenbookPlugin extends Plugin {
     this.addSettingTab(new PenbookSettings(this));
   }
 
+  updateLibrary(next:LibraryState){
+    if(JSON.stringify(next)===JSON.stringify(this.settings.library))return;
+    this.settings.library=next;
+    this.librarySave=this.librarySave.then(()=>this.saveSettings()).catch(error=>{new Notice('保存笔记本偏好失败：'+String(error));});
+  }
+  rememberLibrarySearch(term:string){const s=this.settings.library;if(s?.keepHistory)this.updateLibrary(recordLibraryTerm(s,term));}
   async saveSettings(){await this.saveData(this.settings);}
   async folder(path:string){const p=normalizePath(path);if(p&&p!== '/'&&!await this.app.vault.adapter.exists(p))await this.app.vault.createFolder(p);return p==='/'?'':p;}
   async unique(path:string){let p=normalizePath(path),i=1;const dot=p.lastIndexOf('.');while(await this.app.vault.adapter.exists(p)){p=`${path.slice(0,dot)} ${i++}${path.slice(dot)}`;}return p;}
@@ -97,70 +113,6 @@ export default class PenbookPlugin extends Plugin {
 }
 export const PAPERS=PAPER_NAMES;
 
-class Library extends Modal {
-  constructor(private plugin:PenbookPlugin){super(plugin.app);}
-  private epoch=0;
-  onClose(){this.epoch++;this.contentEl.empty();}
-  async onOpen(){
-    const epoch=++this.epoch;
-    this.titleEl.setText('Penbook · 笔记本');
-    const search=this.contentEl.createEl('search').createEl('input',{cls:'pb-library-search',attr:{placeholder:'搜索名称、标签、页面内容…','aria-label':'搜索名称、标签、页面内容',type:'search'}});
-    const status=this.contentEl.createEl('p',{cls:'pb-search-status',attr:{role:'status'}});
-    const list=this.contentEl.createDiv('pb-library');
-    const entries:{file:TFile;book:Notebook;index:BookSearchIndex}[]=[];
-    const files=this.app.vault.getFiles().filter(f=>f.extension==='penbook').sort((a,b)=>b.stat.mtime-a.stat.mtime);
-    let finished=0,skipped=0,limit=40,matches:{file:TFile;book:Notebook;hit:BookHit}[]=[];
-    let query='';
-    const draw=()=>{
-      list.empty();
-      for(const {file,book,hit} of matches.slice(0,limit)){
-        const card=list.createEl('button',{cls:'pb-library-card',attr:{type:'button'}});
-        const cover=card.createDiv({cls:'pb-book-cover'});
-        if(book.hasCover!==false)coverPreview(cover,book);else cover.setCssStyles({background:book.pages[0].color});
-        card.createEl('strong',{text:book.title});
-        const description=hit.kind==='book'?`${book.pages.length} 页 · ${file.path}`:
-          `第 ${hit.index+1} 页`+(book.pages[hit.index].title?' · '+book.pages[hit.index].title:'');
-        card.createEl('small',{text:description});
-        card.onclick=async()=>{
-          const selectedQuery=query;
-          try{
-            const leaf=this.app.workspace.getLeaf(false);
-            this.close();
-            await leaf.openFile(file);
-            if(hit.kind!=='book'&&leaf.view instanceof PenbookView)await leaf.view.goToSearchHit(hit,selectedQuery);
-          }catch(e){new Notice(`Penbook：${String(e)}`);}
-        };
-      }
-      if(matches.length>limit)list.createEl('button',{text:'显示更多结果',attr:{type:'button'}}).onclick=()=>{
-        limit+=40;draw();
-        list.querySelectorAll<HTMLButtonElement>('.pb-library-card')[limit-40]?.focus();
-      };
-      status.setText(finished<files.length?`正在读取笔记本索引（${finished}/${files.length}）`:matches.length?`${matches.length} 条结果${skipped?` · ${skipped} 本无法读取`:''}`:`没有匹配的笔记本${skipped?` · ${skipped} 本无法读取`:''}。`);
-    };
-    const append=({file,book,index}:typeof entries[number])=>{for(const hit of matchNotebook(index,query))matches.push({file,book,hit});};
-    const filter=()=>{
-      const next=normalizeQuery(search.value);
-      if(next===query)return;
-      query=next;limit=40;matches=[];entries.forEach(append);draw();
-    };
-    search.addEventListener('input',e=>{if(!('isComposing' in e&&e.isComposing))filter();});
-    search.addEventListener('compositionend',filter);
-    draw();
-    for(const file of files){
-      let book:Notebook;
-      try{book=await metadata(this.app,file);}catch{if(epoch!==this.epoch)return;finished++;skipped++;continue;}
-      if(epoch!==this.epoch)return;
-      const entry={file,book,index:indexNotebook(book,file.basename)};
-      entries.push(entry);append(entry);finished++;
-      if(finished%12===0){
-        draw();
-        await new Promise<void>(resolve=>search.win.setTimeout(resolve,0));
-        if(epoch!==this.epoch)return;
-      }
-    }
-    draw();
-  }
-}
 class DiagnosticsPanel extends Modal {
   constructor(private plugin:PenbookPlugin){super(plugin.app);}
   onOpen(){

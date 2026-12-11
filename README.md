@@ -83,6 +83,8 @@ Desktop notebooks can use V2: a single ZIP64 container with on-demand page acces
 
 Penbook does not run system commands. It filters vault file names when you open a notebook list or file picker; it does not scan note contents at startup. Only the explicit “Copy page link” action writes to the system clipboard. Paste is handled from the event you initiate; copied ink selections stay in memory. Workers for PDFs and erasing are bundled locally; Penbook does not download code or upload documents.
 
+The notebook library stores favorite file paths. Recently opened notebooks and recently used searches are optional and off by default; if enabled, Obsidian may sync the plugin settings. You can clear them in the library. Notebook contents are not saved in this history.
+
 ## License
 
 Penbook is licensed under the [MIT License](LICENSE). Third-party components retain their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

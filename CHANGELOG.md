@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.14
+
+- Add notebook-library favorites, sorting, scoped search, and optional recent notebooks and search terms.
+- Show the library immediately and load visible covers and metadata on demand.
+
 ## 0.3.13
 
 - Restrict pen-hold shape recognition to common basic shapes, with better rejection of ambiguous strokes.

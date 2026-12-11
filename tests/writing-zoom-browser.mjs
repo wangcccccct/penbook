@@ -74,7 +74,7 @@ const source=`
    check(close(projectPoint({clientX:411,clientY:157,pressure:.2},rect,700,820,1)[1],a.y+a.h),'corner map');
    const clamp=zoomArea(999,999,500,300,90,90,1.5);check(close(clamp.x+clamp.w,90)&&close(clamp.y+clamp.h,90),'edge clamp');
    const content=el('div');document.body.append(content);
-   const app={scope:{},workspace:{on:()=>{}}},storage={value:{inkProfiles:{fountain:{autoShape:false}},writingLines:{left:-20,right:'bad',height:0,guide:'bad',follow:true}},writes:0};
+   const app={scope:{},workspace:{on:()=>{}},vault:{on:()=>{}}},storage={value:{inkProfiles:{fountain:{autoShape:false}},writingLines:{left:-20,right:'bad',height:0,guide:'bad',follow:true}},writes:0};
    const plugin=new PenbookPlugin(app,storage);await plugin.onload();
    check(plugin.settings.writingLines.left===0&&plugin.settings.writingLines.right===0&&plugin.settings.writingLines.height===4&&!plugin.settings.writingLines.guide&&storage.writes===0,'loaded invalid legacy prefs normalized without automatic writes');
    const view=new PenbookView({app,contentEl:content},plugin);

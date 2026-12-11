@@ -1,7 +1,7 @@
-# Penbook 0.3.13
+# Penbook 0.3.14
 
-- With pen-hold recognition enabled, draw a line, circle or oval, rectangle, or triangle and hold briefly. Drag the highlighted control point to adjust it. Lift the pen to keep the shape, or press Esc to cancel.
-- Ambiguous handwriting stays as ink. Scratch-to-erase keeps its own gesture path. The dedicated shape tool still has its other presets.
-- Older manually drawn triangles now show their full outline on the page and in SVG export. No changes to stored notebook formats.
+- The notebook library has favorites, sorting, and range filters for file names, notebook names and tags, or page contents. Search hits can open the matching page.
+- Notebook metadata and covers load for visible cards as needed. File-name-only search does not need notebook contents.
+- Recently opened notebooks and search terms are off by default. You can turn them on and clear them later. They are saved in Obsidian plugin settings, which may sync with Obsidian, and do not save note contents.
 
 Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.
