@@ -1,8 +1,9 @@
+import {issues, type Counts} from './diagnostics';
 import { Item, Point } from './model';
 import { eraseStroke, eraserMayTouch, erasureClipPath, splitErasedStroke } from './erase';
 
 export interface EraseJob { id:number; session?:string; items:{id?:string;item?:Item;outline?:number[][]}[]; segments:{from:Point;to:Point}[]; radius:number; standard:boolean; whole:boolean; split?:boolean }
-export interface EraseResult { id:number; changes:{id:string;items:{item:Item;clip:string}[]}[]; error?:string }
+export interface EraseResult { id:number; changes:{id:string;items:{item:Item;clip:string}[]}[]; error?:string; diagnostics?:Counts }
 const scope=self as unknown as {onmessage:(event:MessageEvent<EraseJob>)=>void;postMessage:(result:EraseResult)=>void};
 let session:string|undefined;const sources=new Map<string,{item:Item;outline:number[][]}>();
 scope.onmessage=({data:job})=>{
@@ -29,6 +30,6 @@ scope.onmessage=({data:job})=>{
       }
       if(changed)changes.push({id:item.id,items:removed?[]:[{item,clip:erasureClipPath(item)}]});
     }
-    scope.postMessage({id:job.id,changes});if(job.split)sources.clear();
-  }catch(error){scope.postMessage({id:job.id,changes:[],error:String(error)});}
+    scope.postMessage({id:job.id,changes,diagnostics:issues.drain()});if(job.split)sources.clear();
+  }catch(error){scope.postMessage({id:job.id,changes:[],error:String(error),diagnostics:issues.drain()});}
 };

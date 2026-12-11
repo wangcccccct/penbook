@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.7
+
+- Add a magnified writing window with pressure-sensitive ink and optional line advance.
+- Add a rotatable ruler with optional snapping, a polygon lasso, and selection alignment, distribution and snapping.
+- Add a local session diagnostics command for erase and geometry failures. No notebook format or settings migration.
+
 ## 0.3.6
 
 - Fix coalesced input sampling and pressure retention; add an opt-in local ink performance counter.

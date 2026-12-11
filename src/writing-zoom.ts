@@ -1,0 +1,198 @@
+import type { Item } from './model';
+import { pageSvg } from './vector-ink';
+import { Renderer, usesMultiply } from './render';
+
+export interface ZoomArea { x:number; y:number; w:number; h:number }
+export interface ZoomInput { rect:Pick<DOMRectReadOnly,'left'|'top'|'width'|'height'>; capture:HTMLElement; zoom:number }
+export interface ZoomSurface {page:{id:string;width:number;height:number};sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;usesInkBackdrop?:boolean;vectorInk:{el:SVGSVGElement}}
+const ns='http://www.w3.org/2000/svg';
+const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v));
+export function zoomArea(cx:number,cy:number,paneWidth:number,paneHeight:number,pageWidth:number,pageHeight:number,scale:number):ZoomArea{
+  const effective=Math.max(scale,paneWidth/pageWidth,paneHeight/pageHeight);
+  const w=paneWidth/effective,h=paneHeight/effective;
+  return{x:clamp(cx-w/2,0,Math.max(0,pageWidth-w)),y:clamp(cy-h/2,0,Math.max(0,pageHeight-h)),w,h};
+}
+export function zoomProjection(area:ZoomArea,pane:Pick<DOMRectReadOnly,'left'|'top'|'width'|'height'>,pageWidth:number,pageHeight:number){
+  const sx=pane.width/area.w,sy=pane.height/area.h;
+  return{left:pane.left-area.x*sx,top:pane.top-area.y*sy,width:pageWidth*sx,height:pageHeight*sy};
+}
+interface Callbacks {
+  currentStroke:()=>boolean;
+  fingerWrites:()=>boolean;
+  down:(e:PointerEvent,input:ZoomInput)=>void;
+  move:(e:PointerEvent)=>void;
+  up:(e:PointerEvent)=>void;
+  cancel:(e:PointerEvent)=>void;
+  close:()=>void;
+}
+export class WritingZoom{
+  readonly pane:HTMLElement;
+  private panel:HTMLElement;
+  private bg:HTMLCanvasElement;
+  private vector:SVGSVGElement;
+  private rasterInk:HTMLCanvasElement;
+  private pdf:SVGUseElement;
+  private ink:SVGUseElement;
+  private previewCanvas:HTMLCanvasElement;
+  private marker?:HTMLElement;
+  private magnification:HTMLElement;
+  private resize:ResizeObserver;
+  private source?:ZoomSurface;
+  private area?:ZoomArea;
+  private stroke?:Item;
+  private pixelW=1;
+  private pixelH=1;
+  private cx:number;
+  private cy:number;
+  private followBtn:HTMLButtonElement;
+  private fingers=new Map<number,{x:number;y:number}>();
+  private captured?:number;
+  private frame?:number;
+  private destroyed=false;
+  follow=true;
+  scale=2.5;
+  constructor(readonly host:HTMLElement,readonly pageId:string,centerX:number,centerY:number,private renderer:Renderer,private events:Callbacks){
+    this.cx=centerX;this.cy=centerY;
+    this.panel=host.createDiv({cls:'pb-zoom-panel',attr:{role:'region','aria-label':'放大书写'}});
+    const controls=this.panel.createDiv('pb-zoom-controls');
+    controls.createSpan({text:'放大书写',cls:'pb-zoom-title'});
+    const button=(text:string,title:string,fn:()=>void)=>{const b=controls.createEl('button',{text,attr:{type:'button',title,'aria-label':title}});b.onclick=()=>{if(!this.events.currentStroke())fn();};return b;};
+    button('−','缩小书写区域',()=>this.changeScale(this.scale/1.25));
+    this.magnification=controls.createSpan({cls:'pb-zoom-scale',attr:{'aria-live':'polite'}});
+    button('+','放大书写区域',()=>this.changeScale(this.scale*1.25));
+    button('←','向左移动书写区域',()=>this.pan(-.65,0));
+    button('→','向右移动书写区域',()=>this.pan(.65,0));
+    button('↑','向上移动书写区域',()=>this.pan(0,-.65));
+    button('↓','向下移动书写区域',()=>this.pan(0,.65));
+    this.followBtn=button('续行','切换书写到右边缘时自动前移',()=>{this.follow=!this.follow;this.syncButtons();});
+    button('关闭','关闭放大书写',()=>this.events.close());
+    this.pane=this.panel.createDiv({cls:'pb-zoom-pane',attr:{tabindex:'0','aria-label':'放大书写区域。方向键移动，滚轮缩放，Esc 关闭'}});
+    this.bg=this.pane.createEl('canvas',{cls:'pb-zoom-raster'});
+    this.vector=pageSvg(1,1,'pb-zoom-vector');
+    const makeUse=()=>{const u=this.pane.doc.createElementNS(ns,'use');this.vector.append(u);return u;};
+    this.pdf=makeUse();this.ink=makeUse();this.pane.append(this.vector);
+    this.rasterInk=this.pane.createEl('canvas',{cls:'pb-zoom-raster-ink'});
+    this.previewCanvas=this.pane.createEl('canvas',{cls:'pb-zoom-preview'});
+    this.bg.width=this.bg.height=this.rasterInk.width=this.rasterInk.height=this.previewCanvas.width=this.previewCanvas.height=1;
+    this.resize=new ResizeObserver(()=>this.requestRefresh());this.resize.observe(this.pane);
+    this.pane.addEventListener('pointerdown',this.down);
+    this.pane.addEventListener('pointermove',this.move);
+    this.pane.addEventListener('pointerup',this.up);
+    this.pane.addEventListener('pointercancel',this.cancel);
+    this.pane.addEventListener('lostpointercapture',this.cancel);
+    this.pane.addEventListener('wheel',this.wheel,{passive:false});
+    this.panel.addEventListener('keydown',this.key);
+    this.syncButtons();
+  }
+  destroy(){
+    this.destroyed=true;this.resize.disconnect();if(this.frame!==undefined)this.host.win.cancelAnimationFrame(this.frame);this.frame=undefined;
+    this.marker?.remove();this.panel.remove();this.bg.width=this.bg.height=this.rasterInk.width=this.rasterInk.height=this.previewCanvas.width=this.previewCanvas.height=1;
+  }
+  private syncButtons(){this.magnification.setText(this.scale.toFixed(1)+'×');this.followBtn.setAttribute('aria-pressed',String(this.follow));}
+  attach(source:ZoomSurface){
+    if(source.page.id!==this.pageId)return;
+    if(source!==this.source){
+      this.marker?.remove();
+      this.marker=source.sheet.createDiv({cls:'pb-zoom-marker',attr:{'aria-hidden':'true'}});
+      this.source=source;
+      for(const [target,id] of [[source.pdfSvg,this.pdf],[source.vectorInk.el,this.ink]] as const){
+        if(!target.id)target.id='pb-zoom-source-'+crypto.randomUUID();
+        id.setAttribute('href','#'+target.id);
+        id.setAttribute('width',String(source.page.width));id.setAttribute('height',String(source.page.height));
+      }
+    }
+    this.requestRefresh();
+  }
+  requestRefresh(){
+    if(this.destroyed||this.frame!==undefined)return;
+    this.frame=this.host.win.requestAnimationFrame(()=>{this.frame=undefined;this.draw();});
+  }
+  preview(value?:Item){
+    this.stroke=value;
+    this.drawPreview();
+  }
+  private draw(){
+    const s=this.source;if(!s||this.destroyed||!s.sheet.isConnected)return;
+    const bounds=this.vector.getBoundingClientRect();
+    if(bounds.width<1||bounds.height<1)return;
+    if(this.captured===undefined||!this.area){
+      const a=zoomArea(this.cx,this.cy,bounds.width,bounds.height,s.page.width,s.page.height,this.scale);
+      this.area=a;this.cx=a.x+a.w/2;this.cy=a.y+a.h/2;
+    }
+    const a=this.area;
+    this.marker?.setCssProps({'--pb-zoom-x':a.x/s.page.width*100+'%','--pb-zoom-y':a.y/s.page.height*100+'%',
+      '--pb-zoom-w':a.w/s.page.width*100+'%','--pb-zoom-h':a.h/s.page.height*100+'%'});
+    this.vector.setAttribute('viewBox',[a.x,a.y,a.w,a.h].join(' '));
+    const pdfHidden=s.pdfSvg.classList.contains('pb-vector-hidden'),inkHidden=s.vectorInk.el.classList.contains('pb-vector-hidden');
+    this.pdf.classList.toggle('pb-zoom-hidden',pdfHidden||!!s.usesInkBackdrop);
+    this.ink.classList.toggle('pb-zoom-hidden',inkHidden);
+    const pixels=Math.min(2,this.host.win.devicePixelRatio,Math.sqrt(1_000_000/(bounds.width*bounds.height)));
+    const w=Math.max(1,Math.round(bounds.width*pixels)),h=Math.max(1,Math.round(bounds.height*pixels));
+    this.pixelW=w;this.pixelH=h;
+    const copy=(canvas:HTMLCanvasElement,dest:HTMLCanvasElement)=>{
+      if(dest.width!==w)dest.width=w;if(dest.height!==h)dest.height=h;
+      const ctx=dest.getContext('2d')!;ctx.clearRect(0,0,w,h);
+      if(canvas.width<=1||canvas.height<=1)return;
+      const x=canvas.width/s.page.width,y=canvas.height/s.page.height;
+      ctx.drawImage(canvas,a.x*x,a.y*y,a.w*x,a.h*y,0,0,w,h);
+    };
+    if(pdfHidden)copy(s.bg,this.bg);else if(this.bg.width!==1||this.bg.height!==1)this.bg.width=this.bg.height=1;
+    if(inkHidden)copy(s.ink,this.rasterInk);else if(this.rasterInk.width!==1||this.rasterInk.height!==1)this.rasterInk.width=this.rasterInk.height=1;
+    this.drawPreview();
+  }
+  private drawPreview(){
+    const a=this.area,o=this.stroke,c=this.previewCanvas;
+    if(!a||!o){if(c.width!==1||c.height!==1)c.width=c.height=1;return;}
+    if(c.width!==this.pixelW)c.width=this.pixelW;if(c.height!==this.pixelH)c.height=this.pixelH;
+    c.classList.toggle('pb-zoom-multiply',usesMultiply(o));
+    const ctx=c.getContext('2d')!;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,c.width,c.height);
+    ctx.scale(c.width/a.w,c.height/a.h);ctx.translate(-a.x,-a.y);this.renderer.draw(ctx,o);
+  }
+  private pan(dx:number,dy:number){const a=this.area;if(!a)return;this.cx+=a.w*dx;this.cy+=a.h*dy;this.draw();}
+  private changeScale(scale:number,anchorX=.5,anchorY=.5){
+    const source=this.source,old=this.area,r=this.vector.getBoundingClientRect();
+    if(!source||!old)return;
+    this.scale=clamp(scale,1.5,8);
+    const next=zoomArea(this.cx,this.cy,r.width,r.height,source.page.width,source.page.height,this.scale);
+    this.cx=old.x+old.w*anchorX+next.w*(.5-anchorX);this.cy=old.y+old.h*anchorY+next.h*(.5-anchorY);
+    this.draw();this.syncButtons();
+  }
+  private wheel=(e:WheelEvent)=>{
+    e.preventDefault();e.stopPropagation();if(this.events.currentStroke())return;
+    if(e.shiftKey){this.pan(e.deltaY/300,0);return;}
+    const r=this.vector.getBoundingClientRect();
+    const scale=this.scale*Math.exp(clamp(-e.deltaY*.002,-.3,.3));
+    this.changeScale(scale,clamp((e.clientX-r.left)/r.width,0,1),clamp((e.clientY-r.top)/r.height,0,1));
+  };
+  private key=(e:KeyboardEvent)=>{
+    const d:Record<string,[number,number]>={ArrowLeft:[-.35,0],ArrowRight:[.35,0],ArrowUp:[0,-.35],ArrowDown:[0,.35]};
+    if(e.key==='Escape'&&!this.events.currentStroke()){e.preventDefault();e.stopPropagation();this.events.close();}
+    else if(e.target===this.pane&&d[e.key]&&!this.events.currentStroke()){e.preventDefault();e.stopPropagation();this.pan(...d[e.key]);}
+  };
+  private down=(e:PointerEvent)=>{
+    e.preventDefault();e.stopPropagation();if(this.captured!==undefined||this.events.currentStroke()||!this.source)return;
+    if(e.pointerType==='touch'&&!this.events.fingerWrites()){this.pane.setPointerCapture(e.pointerId);this.fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});return;}
+    if(e.pointerType!=='touch'&&e.button!==0&&e.pointerType!=='pen')return;
+    this.draw();const a=this.area;if(!a)return;const pane=this.vector.getBoundingClientRect();
+    this.events.down(e,{rect:zoomProjection(a,pane,this.source.page.width,this.source.page.height),capture:this.pane,zoom:pane.width/a.w});
+    if(this.events.currentStroke()){this.captured=e.pointerId;this.fingers.clear();}
+  };
+  private move=(e:PointerEvent)=>{
+    e.stopPropagation();
+    const old=this.fingers.get(e.pointerId);
+    if(old){const r=this.vector.getBoundingClientRect();if(this.fingers.size>1){const other=[...this.fingers.entries()].find(([id])=>id!==e.pointerId)?.[1];if(other){const from=Math.hypot(old.x-other.x,old.y-other.y),to=Math.hypot(e.clientX-other.x,e.clientY-other.y);if(from>3&&to>3)this.changeScale(this.scale*to/from,clamp(((e.clientX+other.x)/2-r.left)/r.width,0,1),clamp(((e.clientY+other.y)/2-r.top)/r.height,0,1));}}
+      else this.pan((old.x-e.clientX)/r.width,(old.y-e.clientY)/r.height);
+      this.fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});return;}
+    if(this.captured===e.pointerId)this.events.move(e);
+  };
+  private up=(e:PointerEvent)=>{
+    e.stopPropagation();this.fingers.delete(e.pointerId);if(this.captured!==e.pointerId)return;
+    this.captured=undefined;this.events.up(e);
+    const a=this.area,p=this.source?.page,r=this.vector.getBoundingClientRect();
+    if(this.follow&&a&&p&&e.clientX>=r.left+.9*r.width&&e.clientY>=r.top&&e.clientY<=r.bottom){
+      if(a.x+a.w<p.width-1)this.pan(.72,0);
+      else if(a.y+a.h<p.height-1){this.cx=a.w/2;this.cy+=a.h*.55;this.draw();}
+    }
+  };
+  private cancel=(e:PointerEvent)=>{this.fingers.delete(e.pointerId);if(this.captured===e.pointerId){this.captured=undefined;this.events.cancel(e);}};
+}

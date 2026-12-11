@@ -1,3 +1,4 @@
+import {issues,issueLabels,type Issue} from './diagnostics';
 import {backend,desktop,full,metadata,initializeDesktop} from './storage-v2/bridge';
 import { Plugin, PluginSettingTab, Notice, TFile, normalizePath, Modal, type SettingDefinitionItem } from 'obsidian';
 import { newBook, Notebook, Paper, Pen, InkProfile } from './model';
@@ -33,6 +34,7 @@ export default class PenbookPlugin extends Plugin {
     this.addCommand({id:'new-notebook',name:'新建手写笔记本',callback:()=>void this.createNotebook()});
     this.addCommand({id:'library',name:'笔记本列表',callback:()=>new Library(this).open()});
     this.addCommand({id:'import-pdf',name:'从 PDF 创建手写笔记本',callback:()=>void this.fromPdf()});
+    this.addCommand({id:'open-local-diagnostics',name:'查看本次会话的本地诊断',callback:()=>new DiagnosticsPanel(this).open()});
     this.addCommand({id:'toggle-ink-diagnostics',name:'切换本页笔迹性能统计',checkCallback:checking=>{const view=this.app.workspace.getActiveViewOfType(PenbookView);if(!view)return false;if(!checking)view.toggleInkDiagnostics();return true;}});
     for(const [id,label] of SHORTCUTS){
       const hint=shortcutHint(id),name=hint?`${label}（${hint}）`:label;
@@ -144,6 +146,20 @@ class Library extends Modal {
     }
     draw();
   }
+}
+class DiagnosticsPanel extends Modal {
+  constructor(private plugin:PenbookPlugin){super(plugin.app);}
+  onOpen(){
+    this.titleEl.setText('本地诊断');
+    const counts=issues.snapshot(),keys=(Object.keys(issueLabels) as Issue[]).filter(k=>counts[k]);
+    this.contentEl.createEl('p',{text:'只统计本次启动以来的问题数。不会收集笔记内容、坐标、文件名或路径，也不会自动上传。'});
+    for(const k of keys)this.contentEl.createEl('p',{text:issueLabels[k]+'：'+counts[k]});
+    if(!keys.length)this.contentEl.createEl('p',{text:'本次会话尚未记录到擦除异常。'});
+    const out=this.contentEl.createEl('textarea',{attr:{'aria-label':'可复制的诊断报告',readonly:'',rows:'5'}});
+    out.value=issues.report(this.plugin.manifest.version);
+    this.contentEl.createEl('button',{text:'选中报告以复制',attr:{type:'button'}}).onclick=()=>{out.focus();out.select();};
+  }
+  onClose(){this.contentEl.empty();}
 }
 class PenbookSettings extends PluginSettingTab {
   constructor(private plugin:PenbookPlugin){super(plugin.app,plugin);}
