@@ -1,7 +1,7 @@
-# Penbook 0.3.16
+# Penbook 0.3.17
 
-- Export the lasso selection as a cropped PNG, with a transparent background by default and optional paper or PDF content.
-- Preview the crop at 1×–4×, then explicitly save to the vault or copy the image to the clipboard on supported systems. Preview alone does not write either.
-- Your original page, editable vectors and PDF remain unchanged.
+- Open **页面录音** in the page menu. Recording requires an explicit click and microphone permission. Stop and preview before saving; switching pages or tabs discards unsaved audio.
+- Saved recordings are separate vault attachments in `Penbook Audio/`. Playback is local, and recordings are not embedded in notebooks, templates, or PDF exports. Your vault's existing sync settings may sync the audio file.
+- Removing the page link or undoing it keeps the attachment file. Recording depends on microphone access and format support in Obsidian.
 
 Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.

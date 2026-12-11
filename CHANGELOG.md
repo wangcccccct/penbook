@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.17
+
+- Add opt-in page recordings with local preview and playback. Audio is saved as separate vault attachments, never embedded in PDF exports or templates.
+
 ## 0.3.16
 
 - Add cropped PNG export for selected objects with preview, optional page/PDF background, and explicit vault save or clipboard copy.

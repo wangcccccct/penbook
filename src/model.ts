@@ -1,3 +1,4 @@
+import type { AudioRecording } from './page-audio';
 export type Point = [number, number, number];
 export type Paper = 'blank' | 'ruled' | 'grid' | 'dots' | 'cornell' | 'music' | 'planner' | 'tasks' | 'swot' | 'kanban' | 'finance';
 export type Pen = 'ballpoint' | 'fountain' | 'brush' | 'pencil' | 'highlighter';
@@ -30,6 +31,7 @@ export interface Page {
   pdfLinks?:{x:number;y:number;w:number;h:number;page?:string;url?:string}[];
   pdfBookmarks?:{title:string;level:number}[];
   pdfAnnotationIds?:string[];
+  audio?:AudioRecording[];
 }
 export interface Resource { type: 'pdf' | 'image'; name: string; mime: string; data: string; size?:number }
 export interface Notebook {
