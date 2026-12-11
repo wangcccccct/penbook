@@ -1,3 +1,5 @@
+import {registerEmptyTabAction,type EmptyTabTarget} from './empty-tab';
+import {t} from './i18n';
 import { datedPlannerWizard } from './dated-planner-dialog';
 import {normalizeShapeFillStyle,type ShapeFillStyle} from './shape-style';
 import {copyInkProfile,readInkPresets,type InkPreset} from './ink-presets';
@@ -41,6 +43,7 @@ export default class PenbookPlugin extends Plugin {
   settings:Preferences={...DEFAULTS};
   selectionClipboard:SelectionClipboard|null=null;
   private librarySave=Promise.resolve();
+  private notebookWrites=Promise.resolve();
   async onload(){
     await initializeDesktop(this.app);
     registerIcons();
@@ -67,8 +70,9 @@ export default class PenbookPlugin extends Plugin {
     if(nibs?.flat)this.settings.inkNibProfiles.flat={...copyInkProfile(nibs.flat,'highlighter'),nib:'flat',style:'solid'};
     if(nibs?.gel)this.settings.inkNibProfiles.gel={...copyInkProfile(nibs.gel,'ballpoint'),nib:'gel',style:'solid'};
     this.registerView(VIEW_TYPE,leaf=>new PenbookView(leaf,this));this.registerExtensions(['penbook'],VIEW_TYPE);
-    this.addRibbonIcon('pb-pen','新建手写笔记本',()=>void this.createNotebook());
-    this.addCommand({id:'new-notebook',name:'新建手写笔记本',callback:()=>void this.createNotebook()});
+    this.addRibbonIcon('pb-pen','新建手写笔记本',()=>void this.startNotebook());
+    this.addCommand({id:'new-notebook',name:'新建手写笔记本',callback:()=>void this.startNotebook()});
+    registerEmptyTabAction(this,target=>this.startNotebook(target));
     this.addCommand({id:'new-dated-planner',name:'新建手写计划本',callback:()=>{
       void datedPlannerWizard(this.app).then(async book=>{if(book)await this.createNotebook(book.title,book);})
         .catch(()=>{new Notice('无法创建手写计划本，请检查资料库文件夹和存储空间。');});
@@ -117,11 +121,27 @@ export default class PenbookPlugin extends Plugin {
     const base=await this.folder(`${this.settings.folder}/导出`),path=await this.unique(`${base}/${name}`);
     const data=new Uint8Array(bytes).buffer;await this.app.vault.createBinary(path,data);new Notice(`已保存：${path}`);return path;
   }
-  async createNotebook(title?:string,book?:Notebook){
+  private async startNotebook(target?:EmptyTabTarget){
+    try{await this.createNotebook(undefined,undefined,target);}
+    catch(error){console.error('Penbook',error);new Notice(t('无法创建手写笔记本，请检查资料库文件夹和存储空间。'));}
+  }
+  async createNotebook(title?:string,book?:Notebook,target?:EmptyTabTarget){
     if(!title){const draft=await notebookWizard(this.app,this.settings.paper);if(!draft)return;book=draft;title=draft.title;}
-    const safe=title.replace(/[\\/:*?"<>|#[\]]/g,'-'),folder=await this.folder(this.settings.folder);
-    const path=await this.unique(`${folder?folder+'/':''}${safe}.penbook`);const data=book??newBook(title,this.settings.paper);let file:TFile;if(desktop(this.app)){await backend(this.app).createDoc(full(this.app,path),data);file=await this.waitFile(path)}else file=await this.app.vault.create(path,JSON.stringify(data));
-    const leaf=this.app.workspace.getLeaf(false);await leaf.openFile(file);return leaf.view instanceof PenbookView?leaf.view:undefined;
+    if(target&&!target.enabled())return;
+    const name=title,safe=name.replace(/[\\/:*?"<>|#[\]]/g,'-'),data=book??newBook(name,this.settings.paper);
+    // Serialize name allocation and the write, not the wizard or file opening.
+    const pending=this.notebookWrites.then(async()=>{
+      if(target&&!target.enabled())return;
+      const folder=await this.folder(this.settings.folder),path=await this.unique(`${folder?folder+'/':''}${safe}.penbook`);
+      if(desktop(this.app)){await backend(this.app).createDoc(full(this.app,path),data);return await this.waitFile(path);}
+      return await this.app.vault.create(path,JSON.stringify(data));
+    });
+    this.notebookWrites=pending.then(()=>{},()=>{});
+    const file=await pending;
+    if(!file||target&&!target.enabled())return;
+    const leaf=target?(target.stillEmpty()?target.leaf:this.app.workspace.getLeaf('tab')):this.app.workspace.getLeaf(false);
+    await leaf.openFile(file);
+    return leaf.view instanceof PenbookView?leaf.view:undefined;
   }
   async waitFile(path:string){for(let i=0;i<100;i++){const f=this.app.vault.getAbstractFileByPath(path);if(f instanceof TFile)return f;await new Promise(r=>window.setTimeout(r,50))}throw Error('文件已写入：'+path+'。请从文件列表打开。')}
   async migrate(file:TFile){const view=this.app.workspace.getActiveViewOfType(PenbookView);if(view?.file?.path===file.path)await view.saveForMigration();const dest=await this.unique(file.path.slice(0,-8)+'-V2.penbook');new Notice('正在逐块迁移并校验；保留 V1 原件。');await backend(this.app).migrateV1(full(this.app,file.path),full(this.app,dest));new Notice('已生成并校验：'+dest);return this.waitFile(dest)}

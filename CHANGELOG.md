@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.34
+
+- Show a New Penbook action beside Obsidian’s other empty-tab actions. The existing notebook wizard uses the configured folder and opens back in the initiating tab.
+
 ## 0.3.33
 
 - Keep a shape’s pen width and dash spacing in document units while resizing, rotating, or editing its outline. The same outline is used for the held preview, canvas, SVG, PNG, and PDF.
