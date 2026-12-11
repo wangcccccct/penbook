@@ -15,6 +15,7 @@ export interface Item {
   color: string; opacity: number; locked?: boolean; group?: string;
   connector?:Connector;
   points?: Point[]; pen?: Pen; width?: number; shape?: Shape; ellipseAxes?:true; smoothContour?:true;
+  fittedPath?:{smooth:number[]};
   eraseMasks?: [number,number][][][];
   frozenInk?: [number,number][][];
   /** New pencil composition; absent on old marks and the separate ruler geometry. */

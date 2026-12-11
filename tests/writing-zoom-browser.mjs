@@ -648,6 +648,27 @@ const source=`
    check(nativePage.items.length===nativeCount+1&&nativePage.items.at(-1)===nativeHeld,'trusted mouse keeps the exact preview');
    check(realEvents.some(e=>e[0]==='pointerup'&&e[1]&&e[2]===x+135&&e[3]===y+56)&&realEvents.some(e=>e[0]==='lostpointercapture'&&e[1])&&!document.pointerLockElement,'native pointer release is unchanged and capture ends without pointer lock');
    mutations.disconnect();
+   HTMLElement.prototype.setPointerCapture=function(){};
+   const pathCount=nativePage.items.length,stackCount=f.undoStack.length;
+   const outline=[[44,403],[65,391],[86,409],[106,396],[128,414],[152,399]];
+   send('pointerdown',851,...outline[0]);for(const p of outline.slice(1,-1))send('pointermove',851,...p);
+   send('pointerup',851,...outline.at(-1));await tick();
+   const fittedLine=nativePage.items.at(-1);
+   check(nativePage.items.length===pathCount+1&&f.undoStack.length===stackCount+1&&fittedLine.kind==='shape'&&fittedLine.shape==='polyline'&&fittedLine.fittedPath.smooth.length===0,'dedicated free Auto Shape commits fitted editable polyline once');
+   check(close(fittedLine.x+fittedLine.points.at(-1)[0],152)&&close(fittedLine.y+fittedLine.points.at(-1)[1],399),'final pointerup coordinate contributes to fitted geometry');
+   check(f.undoStack.at(-1).pages[0].items.length===pathCount,'undo boundary contains no provisional outline');
+   const wave=Array.from({length:50},(_,i)=>[50+i*2,394+17*Math.sin(i/49*Math.PI*2)]);
+   send('pointerdown',852,...wave[0]);for(const p of wave.slice(1,-1))send('pointermove',852,...p);
+   send('pointerup',852,...wave.at(-1));await tick();
+   check(nativePage.items.at(-1).fittedPath.smooth.length>=3,'dedicated free Auto Shape stores smooth controls for S-curve');
+   send('pointerdown',853,...wave[0]);for(const p of wave.slice(1,-1))send('pointermove',853,...p);
+   send('pointercancel',853,...wave.at(-1));await tick();
+   check(nativePage.items.length===pathCount+2,'canceled dedicated curve is not committed');
+   await f.undo();
+   check(f.book.pages[0].items.length===pathCount+1,'one real undo removes only the most recent fitted curve');
+   await f.redo();
+   check(f.book.pages[0].items.length===pathCount+2&&f.book.pages[0].items.at(-1).fittedPath.smooth.length>=3,'redo restores the exact fitted curve geometry');
+
    f.releaseSurfaces();await f.pdfs.clear();
    }
  };

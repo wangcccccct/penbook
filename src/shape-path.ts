@@ -1,3 +1,4 @@
+import {fittedSegments,hasFittedPath} from './fitted-path';
 import type {Item} from './model';
 import {closedCubics,hasSmoothContour} from './shape-contour';
 
@@ -18,7 +19,10 @@ export function shapeGeometry(o:Item):ShapeGeometry{
     return commands;
   };
   let commands:ShapeCommand[];
-  if(hasSmoothContour(o)){
+  if(hasFittedPath(o)){
+    commands=[['M',...p(o.points![0])],...fittedSegments(o).map((v):ShapeCommand=>v.length===2?['L',...p(v)]:['C',v[0]*sx,v[1]*sy,v[2]*sx,v[3]*sy,v[4]*sx,v[5]*sy])];
+    if(o.shape==='polygon')commands.push(['Z']);
+  }else if(hasSmoothContour(o)){
     commands=[['M',...p(o.points![0])],...closedCubics(o.points!).map(([x1,y1,x2,y2,x,y]):ShapeCommand=>[
       'C',x1*sx,y1*sy,x2*sx,y2*sy,x*sx,y*sy]),['Z']];
   }else if(o.shape==='diamond')commands=sequence([[bw/2,0],[bw,bh/2],[bw/2,bh],[0,bh/2]],true);

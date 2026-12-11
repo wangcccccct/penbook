@@ -1,7 +1,9 @@
-## Penbook 0.3.46
+## Penbook 0.3.47
 
-- Undoing and redoing annotation changes no longer clears an unchanged PDF background. Page position and zoom stay put; actual edits to the page background still repaint the correct PDF.
+- Dedicated Auto Shape fits freeform paths into editable vectors, keeping distinct corners and smooth curves, even in the same drawing. Ordinary pens and recognized primitives are unchanged.
+- Resizing a shape does not change its stroke weight. Zooming the whole page still magnifies the drawing as usual.
 
 ## 简体中文
 
-- 撤销、重做笔迹或对象时，保留未改变的 PDF 背景和当前滚动、缩放，避免闪白。真正修改背景时仍显示正确的页面。
+- 专用 Auto Shape 会把自由画的折线、曲线和混合路径拟合成可编辑的矢量图形：明确的拐点保留，曲线平滑。普通笔和常规图形识别不变。
+- 拖动图形控制点或调整吸附后的图形时，保持原描边粗细；整页缩放保持原行为。

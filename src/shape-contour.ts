@@ -1,9 +1,10 @@
+import {fittedPathBounds,hasFittedPath} from './fitted-path';
 import type {Item,Point} from './model';
 import {shapeMirrorSigns} from './shape-style';
 export type XY=[number,number];
 const rotate=([x,y]:XY,a:number):XY=>[x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a)];
 export const hasSmoothContour=(o:Item)=>o.kind==='shape'&&o.shape==='polygon'&&o.smoothContour===true&&o.points?.length===8&&o.points.every(p=>Array.isArray(p)&&Number.isFinite(p[0])&&Number.isFinite(p[1]));
-export const canEditContour=(o:Item)=>o.kind==='shape'&&!o.locked&&!o.pdfNative&&!o.pdfMarkup&&o.w>0&&o.h>0&&o.bw>0&&o.bh>0&&(o.shape==='ellipse'||hasSmoothContour(o));
+export const canEditContour=(o:Item)=>o.kind==='shape'&&!o.locked&&!o.pdfNative&&!o.pdfMarkup&&o.w>0&&o.h>0&&o.bw>0&&o.bh>0&&(o.shape==='ellipse'||hasSmoothContour(o)||hasFittedPath(o));
 export function closedCubics(points:readonly (readonly number[])[]){
  const n=points.length,at=(i:number)=>points[(i+n)%n];
  return points.map((p,i)=>{
@@ -12,7 +13,7 @@ export function closedCubics(points:readonly (readonly number[])[]){
  });
 }
 function localNodes(o:Item):XY[]{
- if(hasSmoothContour(o))return o.points!.map(([x,y])=>[x,y]);
+ if(hasSmoothContour(o)||hasFittedPath(o))return o.points!.map(([x,y])=>[x,y]);
  return Array.from({length:8},(_,i)=>{const a=(i-2)*Math.PI/4;return[o.bw/2*(1+Math.cos(a)),o.bh/2*(1+Math.sin(a))];});
 }
 const center=(o:Item):XY=>[o.x+o.w/2,o.y+o.h/2];
@@ -35,6 +36,14 @@ function closedBounds(nodes:XY[]){
  return {l,r,t,b};
 }
 export function moveContourNode(o:Item,index:number,dx:number,dy:number):Item{
+ if(hasFittedPath(o)){
+   if(index<0||index>=o.points!.length||!Number.isFinite(dx)||!Number.isFinite(dy)||Math.hypot(dx,dy)<1e-7)return o;
+   const [cx,cy]=center(o),a=o.rotation*Math.PI/180,nodes=contourWorldNodes(o).map(([x,y],i)=>rotate([x-cx+(i===index?dx:0),y-cy+(i===index?dy:0)],-a));
+   const points=nodes.map(([x,y]):Point=>[x,y,.5]);
+   const [l,t,r,b]=fittedPathBounds({...o,points});
+   const w=Math.max(1,r-l),h=Math.max(1,b-t),[rx,ry]=rotate([l+w/2,t+h/2],a);
+   return {...o,shapeMirror:undefined,x:cx+rx-w/2,y:cy+ry-h/2,w,h,bw:w,bh:h,points:points.map(([x,y])=>[x-l,y-t,.5])};
+ }
  if(index<0||index>7||!Number.isFinite(dx)||!Number.isFinite(dy)||Math.hypot(dx,dy)<1e-7)return o;
  const [cx,cy]=center(o),a=o.rotation*Math.PI/180,nodes=contourWorldNodes(o).map(([x,y],i)=>rotate([x-cx+(i===index?dx:0),y-cy+(i===index?dy:0)],-a));
  const {l,r,t,b}=closedBounds(nodes),w=Math.max(1,r-l),h=Math.max(1,b-t),[rx,ry]=rotate([l+w/2,t+h/2],a);

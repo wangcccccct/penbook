@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.47
+
+- Dedicated Auto Shape fits freeform drawing as editable vector geometry: preserve corners, smooth curves and support both within one path. Recognized primitives and ordinary pens behave as before.
+- Resizing fitted or selected shapes keeps their document stroke widths; page zoom still magnifies the rendered widths normally.
+
 ## 0.3.46
 
 - Undo and redo keep an unchanged PDF background on screen while updating annotations. Preserve the current scroll and zoom, and still repaint when the page or PDF background truly changes.

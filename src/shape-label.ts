@@ -1,4 +1,5 @@
 import type {Item} from './model';
+import {fittedSegments,hasFittedPath} from './fitted-path';
 import {closedCubics,hasSmoothContour} from './shape-contour';
 import {shapeMirrorSigns} from './shape-style';
 
@@ -19,15 +20,16 @@ export function sanitizeShapeLabel(text:string){
   }).join('').trim();
 }
 /** Unreflected shape-local safe rectangular region. */
-const frames=new WeakMap<Item,{key:string;points:Item['points'];frame?:ShapeLabelFrame}>();
+const frames=new WeakMap<Item,{key:string;points:Item['points'];fittedPath:Item['fittedPath'];frame?:ShapeLabelFrame}>();
 export function shapeLabelFrame(o:Item):ShapeLabelFrame|undefined{
   const key=[o.kind,o.shape,o.bw,o.bh,o.width,o.smoothContour,o.pdfNative?.id,o.pdfAnnotationId,!!o.pdfMarkup,typeof o.shapeLabel].join(':');
-  const old=frames.get(o);if(old?.key===key&&old.points===o.points)return old.frame;
-  const frame=computeFrame(o);frames.set(o,{key,points:o.points,frame});return frame;
+  const old=frames.get(o);if(old?.key===key&&old.points===o.points&&old.fittedPath===o.fittedPath)return old.frame;
+  const frame=computeFrame(o);frames.set(o,{key,points:o.points,fittedPath:o.fittedPath,frame});return frame;
 }
 function computeFrame(o:Item):ShapeLabelFrame|undefined{
   if(!canLabelShape(o)||![o.bw,o.bh].every(n=>Number.isFinite(n)&&n>=18))return;
-  const w=o.bw,h=o.bh,stroke=Number.isFinite(o.width)?o.width??2:2,pad=Math.max(4,Math.min(18,stroke/2+3),hasSmoothContour(o)?Math.max(w,h)*.004:0);
+  const fitted=hasFittedPath(o)&&o.fittedPath!.smooth.length>0;
+  const w=o.bw,h=o.bh,stroke=Number.isFinite(o.width)?o.width??2:2,pad=Math.max(4,Math.min(18,stroke/2+3),hasSmoothContour(o)||fitted?Math.max(w,h)*.004:0);
   let box:ShapeLabelFrame|undefined;
   if(o.shape==='rectangle')box={x:0,y:0,w,h};
   else if(o.shape==='ellipse'||o.shape==='diamond'||o.shape==='rounded'){
@@ -35,11 +37,13 @@ function computeFrame(o:Item):ShapeLabelFrame|undefined{
     box={x:w*(1-ratio)/2,y:h*(1-ratio)/2,w:w*ratio,h:h*ratio};
   }else{
     let points:XY[];
-    if(hasSmoothContour(o)){
+    if(hasSmoothContour(o)||fitted){
       const source=o.points!;
       if(source.length>80)return;
       points=[source[0].slice(0,2) as XY];let a=points[0];
-      for(const [x1,y1,x2,y2,x3,y3] of closedCubics(source)){
+      for(const segment of fitted?fittedSegments(o):closedCubics(source)){
+        if(segment.length===2){points.push(segment);a=segment;continue;}
+        const [x1,y1,x2,y2,x3,y3]=segment;
         for(let k=1;k<=10;k++){
           const t=k/10,u=1-t;
           points.push([u**3*a[0]+3*u*u*t*x1+3*u*t*t*x2+t**3*x3,u**3*a[1]+3*u*u*t*y1+3*u*t*t*y2+t**3*y3]);

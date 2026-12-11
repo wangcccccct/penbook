@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';import {mkdtemp,rm} from 'node:fs/promis
 const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip nib browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
 const pdf=await PDFDocument.create(),page=pdf.addPage([225,180]),f=await pdf.embedFont(StandardFonts.Helvetica);page.drawRectangle({x:0,y:0,width:225,height:180,color:rgb(.92,.85,.74)});page.drawText('Crop fixture',{x:38,y:124,font:f,size:13});
 const scans=createCanvas(180,126),sc=scans.getContext('2d');sc.fillStyle='#ac9262';sc.fillRect(0,0,180,126);sc.fillStyle='#807061';sc.fillRect(0,63,180,63);
-const source=String.raw`import {moveContourNode} from './src/shape-contour';
+const source=String.raw`import {moveContourNode} from './src/shape-contour';import {fitFreeShape} from './src/fit-shape';import {shapeCommands,shapeGeometry} from './src/shape-path';
 import {snapConnector,refreshPageConnectors} from './src/connectors';import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,PDFNumber,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {flipSelectedShapes} from './src/shape-style';import {item} from './src/model';import {ANNOTATION_ATTACHMENT,importPdfPages} from './src/pdf-import';import {addObjectAnnotation} from './src/pdf-annotations';import {eraseStroke} from './src/erase';import {paintSelectionPng} from './src/selection-png';
 window.createEl=tag=>document.createElement(tag);window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
@@ -77,6 +77,32 @@ const fixedWidth=async(r,graphics)=>{
 const run=async()=>{
  const r=new Renderer(),graphics=new PDFs(),w=180,h=126;
  await fixedWidth(r,graphics);await graphics.clear();
+ const bent=fitFreeShape(Array.from({length:101},(_,i)=>[25+i,65+25*Math.sin(i/50*Math.PI),.5]),'#202020',3,1);
+ const fitBook=newBook('Fitted SVG/PNG/PDF'),fitPage=fitBook.pages[0];
+ Object.assign(fitPage,{width:w,height:h,paper:'blank',items:[bent]});
+ for(const resize of [1,.65]){
+   const o={...bent,w:bent.w*resize,h:bent.h*resize};fitPage.items=[o];
+   const path=shapeCommands(shapeGeometry(o));const at=path.findIndex((c,i)=>i>2&&c[0]==='C'&&Math.hypot(c[5]-path[i-1].at(-2),c[6]-path[i-1].at(-1))>7);
+   check(at>0,'fitted width fixture has a long cubic segment');
+   const [ax,ay]=path[at-1].slice(-2),[,bx,by,cx,cy,dx,dy]=path[at];
+   const x=o.x+(ax+3*bx+3*cx+dx)/8,y=o.y+(ay+3*by+3*cy+dy)/8;
+   const tx=dx+cx-bx-ax,ty=dy+cy-by-ay,n=Math.hypot(tx,ty);
+   for(const z of [1,2])check(Math.abs(measure(await graphics.canvas(fitPage,fitBook,r,z),[x,y,-ty/n,tx/n,o.width],z)-3*z)<.9,'fitted mark resizing preserves stroke width; zoom multiplies pixels');
+ }
+ fitPage.items=[bent];
+ const fitCanvas=await graphics.canvas(fitPage,fitBook,r,1),fitPixels=snapshot(fitCanvas,w,h),fitBg=await graphics.canvas(fitPage,fitBook,r,1,'background');
+ const fitSvg=compare(fitPixels,snapshot(await renderSvg(fitPage,fitBg,fitBook,r),w,h));
+ const fitPng=compare(fitPixels,snapshot(await decode(fitCanvas.toDataURL(),w,h),w,h));
+ const fitBytes=await graphics.export(fitBook,[fitPage],r,'all');
+ const fitDoc=await PDFDocument.load(fitBytes),fitAnn=fitDoc.context.lookup(fitDoc.getPage(0).node.Annots().asArray()[0],PDFDict);
+ const fitAp=new TextDecoder().decode(decodePDFRawStream(fitAnn.lookup(PDFName.of('AP'),PDFDict).lookup(PDFName.of('N'))).decode());
+ check((fitAp.match(/ c(?= |\n)/g)?.length??0)>=4,'fitted curve PDF contains vector cubic operators');
+ fitBook.resources.fit={data:encode(fitBytes),name:'fit.pdf',type:'pdf',mime:'application/pdf'};
+ const fitPdf=compare(fitPixels,snapshot(await graphics.canvas({...fitPage,items:[],background:{resource:'fit'}},fitBook,r,1),w,h));
+ check(fitSvg.mean<1.4&&fitSvg.severe<.06&&fitPng.mean<.6&&fitPng.severe<.002&&fitPdf.mean<1.5&&fitPdf.severe<.025,'fitted export parity '+JSON.stringify({fitSvg,fitPng,fitPdf}));
+ const fitBack=await graphics.withDocument('fit',fitBook,d=>importPdfPages(d,'fit','fit.pdf',fitBook));
+ check(JSON.stringify(fitBack[0].items[0].fittedPath)===JSON.stringify(bent.fittedPath)&&JSON.stringify(fitBack[0].items[0].points)===JSON.stringify(bent.points),'fitted curve remains editable after PDF re-import');
+ await graphics.clear();
  const shape=(shape,x,y,w,h,rotation,points,fillColor)=>Object.assign(item('shape',x,y,w,h,'#1b3d64'),{shape,rotation,points,fill:true,fillColor,width:2});
  const regular=shape('rectangle',12,17,25,13,15);
  const ellipse=shape('ellipse',62,13,32,18,44,undefined,'#21b055');

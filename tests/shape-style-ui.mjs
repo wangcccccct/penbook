@@ -328,6 +328,16 @@ const source=`
    await v.undo();check(v.page.items.find(o=>o.id===round.id).shape==='ellipse','one undo restores exact ellipse');
    v.render=realRender;content.style.cssText='width:680px;height:560px';v.render();await tick();v.selection=new Set([restored.id,circle.id]);v.updateSelectionBar();await tick();
    check(!v.selectionBar.hidden&&!byLabel(v.selectionBar,'编辑轮廓')&&byLabel(v.selectionBar,'复制选区副本'),'multi selection: general actions, no shape node edit');
+   const groupIds=[restored.id,circle.id],paired=groupIds.map(id=>v.page.items.find(o=>o.id===id));
+   paired[0].width=4;paired[1].width=7;for(const member of paired)member.group='shape-width-test';
+   const preGroup=paired.map(o=>({width:o.width,w:o.w,h:o.h}));
+   const gf=v.selectionFrame(),gx=gf.cx+gf.w/2,gy=gf.cy+gf.h/2;
+   drag(120,[gx,gy],[gx+gf.w/7,gy+gf.h/7]);await tick();
+   check(paired.every((o,i)=>o.w>preGroup[i].w&&o.h>preGroup[i].h&&o.width===preGroup[i].width),'resizing a selected shape group does not scale either document stroke width');
+   await v.undo();await tick();
+   const restoredGroup=groupIds.map(id=>v.page.items.find(o=>o.id===id));
+   check(restoredGroup.every((o,i)=>near(o.w,preGroup[i].w)&&near(o.h,preGroup[i].h)&&o.width===preGroup[i].width),'group width and geometry after one undo');
+   for(const member of restoredGroup)delete member.group;
    v.selection=new Set([restored.id]);v.updateSelectionBar();await tick();
    const tracked=v.page.items.find(o=>o.id===restored.id),f2=v.selectionFrame(),initialTop=v.selectionBar.getBoundingClientRect().top,initialLeft=v.selectionBar.getBoundingClientRect().left;
    drag(110,[f2.cx,f2.cy],[f2.cx+22,f2.cy+18]);await tick();

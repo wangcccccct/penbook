@@ -53,6 +53,7 @@ import { inkPalette } from './palette';
 import { templatePicker } from './templates';
 import { calculate } from './calculate';
 import { BASIC_PEN_SHAPES, recognizeShape } from './auto-shape';
+import {fitFreeShape} from './fit-shape';
 import {selectionToolbarPlacement} from './selection-toolbar-position';
 import {canEditContour,contourWorldNodes,moveContourNode} from './shape-contour';
 import {axisResizable,resizeHandleAt,resizeHandles,resizeFactors,resizeFromFrame,type ResizeHandle} from './shape-resize';
@@ -2107,7 +2108,7 @@ export class PenbookView extends FileView {
         if(!g.zoomInput)this.hover=e.pointerType==='touch'?undefined:{surface:g.surface,point:raw};
         g.snapped=g.heldShown;g.holdReleased=!!g.heldShown;
       }
-      else if(g.tool==='pen'){
+      else if(g.tool==='pen'||g.tool==='shape'&&this.automaticShape){
         appendRelease(g.points,end,e.pressure);
         if(g.scratch&&e.pointerType==='pen')g.scratch.released=e.timeStamp;
       }
@@ -2180,7 +2181,7 @@ export class PenbookView extends FileView {
     }
     else if(g.tool==='tape'&&g.points.some(p=>Math.hypot(p[0]-g.start[0],p[1]-g.start[1])>3/this.zoom)){g.surface.page.items.push(this.makeTape(g));edited=true;}
     else if(g.tool==='sticky'){this.hover=undefined;this.paintUI(g.surface);void this.run(()=>this.insertObject('sticky',g.last));return;}
-    else if(g.tool==='shape'&&g.points.length>1&&this.automaticShape){g.surface.page.items.push(g.snapped??this.autoShape(g)??this.inkStroke(g.points));edited=true;}
+    else if(g.tool==='shape'&&g.points.length>1&&this.automaticShape){const fitted=g.snapped??this.autoShape(g)??this.fittedShape(g);if(fitted){g.surface.page.items.push(fitted);edited=true;}}
     else if(g.tool==='shape'&&!this.automaticShape&&Math.hypot(g.last[0]-g.start[0],g.last[1]-g.start[1])>2){g.surface.page.items.push(this.ruledShape(g));edited=true;}
     else if(g.contour||g.connectorBend){edited=Boolean(g.edited);}
     else if(g.mode){
@@ -2274,6 +2275,13 @@ export class PenbookView extends FileView {
     },550);
   }
   private makeShape(a:Point,b:Point,lastMoved=this.gesture?.lastMoved??performance.now(),align=true):Item{b=[...b];if(align&&this.ink.alignShapes&&(!this.ink.holdToSnap||performance.now()-lastMoved>350)){for(const o of this.page.items.filter(o=>o.kind==='shape')){for(const x of[o.x,o.x+o.w])if(Math.abs(b[0]-x)<8/this.zoom)b[0]=x;for(const y of[o.y,o.y+o.h])if(Math.abs(b[1]-y)<8/this.zoom)b[1]=y;}}if(this.shape==='ellipse'&&this.circleDraft){const dx=b[0]-a[0],dy=b[1]-a[1],side=Math.max(Math.abs(dx),Math.abs(dy));b=[a[0]+(dx<0?-side:side),a[1]+(dy<0?-side:side),b[2]];}const x=Math.min(a[0],b[0]),y=Math.min(a[1],b[1]),w=Math.max(1,Math.abs(a[0]-b[0])),h=Math.max(1,Math.abs(a[1]-b[1]));const o:Item={...item('shape',x,y,w,h,this.color),shape:this.shape,...(this.shape==='ellipse'&&!this.circleDraft?{ellipseAxes:true as const}:{}),width:this.width,strokeStyle:this.ink.style,points:[[a[0]-x,a[1]-y,.5],[b[0]-x,b[1]-y,.5]]};setShapeFill(o,this.shapeDraftFill());return o;}
+  private fittedShape(g:Gesture){
+    const o=fitFreeShape(g.points,this.color,this.width,g.zoomInput?.zoom??this.zoom);
+    if(!o)return null;
+    setShapeFill(o,this.shapeDraftFill());o.strokeStyle=this.ink.style;
+    if(this.pen==='highlighter'){o.opacity=.3;o.pen='highlighter';}
+    return o;
+  }
   private makeTape(g:Gesture):Item{if(!this.tapeStraight){const o=stroke(g.points,this.tapeColor,24,'ballpoint');return{...o,kind:'tape',opacity:1};}const x=Math.min(g.start[0],g.last[0]),y=Math.min(g.start[1],g.last[1]),w=Math.max(20,Math.abs(g.start[0]-g.last[0])),h=Math.max(24,Math.abs(g.start[1]-g.last[1]));return item('tape',x,y,w,h,this.tapeColor);}
   private queueErase(g:Gesture,from:Point,to:Point){
     (g.eraseQueue??=[]).push({from,to});
