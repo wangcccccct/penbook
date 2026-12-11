@@ -197,9 +197,32 @@ const source=`
      liveScores.push([pen,style,Boolean(straight),score,renderScore]);
      if(straight)check(persisted.points.length===2,'straight rendered as actual straight from first preview');
    }
-   view.pen='fountain';view.penNib=undefined;view.drawContext();view.width=18;
+   view.pen='fountain';view.penNib=undefined;view.drawContext();view.width=11.2;
+   const strokePresetButtons=()=>[...view.contextEl.querySelectorAll('.pb-width-sample')];
+   const presetNumbers=()=>strokePresetButtons().map(b=>Number(b.getAttribute('aria-label').split(' ').at(-1)));
+   check(JSON.stringify(presetNumbers())===JSON.stringify([1.5,3,6]),'ordinary built-in presets unchanged');
    const highlight=view.contextEl.querySelector('[aria-label="荧光笔"]');check(highlight,'real marker toolbar button');highlight.click();await tick();
    check(view.pen==='highlighter'&&view.currentNib==='flat','new marker selection defaults to rectangular flat nib');
+   check(view.width===11.2&&view.book.pages[0].items[0].width===3,'custom active width and existing strokes did not migrate or scale');
+   check(JSON.stringify(presetNumbers())===JSON.stringify([4.5,9,18]),'actual highlighter toolbar labels show all tripled presets');
+   const measured=[];
+   for(const [i,w] of [4.5,9,18].entries()){
+     const b=strokePresetButtons()[i];
+     check(parseFloat(b.querySelector('span').style.height)===w,'preset swatch uses the actual width '+w);
+     b.click();await wait(()=>view.width===w,'actual width button changed model setting');
+     check(strokePresetButtons()[i].getAttribute('aria-pressed')==='true','preset becomes selected');
+     const [px,py]=activeAt(255,330+i*45);
+     await native('mouseMoved',{x:px,y:py});
+     const tip=tooltip(),preview=testPixels(tip.getContext('2d')),tipScale=tip.getBoundingClientRect().width/tip.width;
+     check(!tip.hidden&&Math.abs(preview.h*tipScale-w*view.zoom)<2,'cursor shows actual width at this zoom');
+     const old=s.page.items.length;
+     pointer(s.ui,'pointerdown',197,px,py,.5,'pen');pointer(s.ui,'pointermove',197,px+92,py,.5,'pen');
+     await tick();
+     check(view.gesture.penPreview.width===w&&view.gesture.penPreview.opacity===.3,'live marker preview uses chosen width without altering blend');
+     pointer(s.ui,'pointerup',197,px+92,py,0,'pen');await tick();
+     check(s.page.items.length===old+1&&s.page.items.at(-1).width===w&&s.page.items.at(-1).opacity===.3,'committed marker preserves width and translucency');
+     measured.push([w,preview.h*tipScale]);
+   }
    const [x,y]=activeAt(260,260),motion=[[x+65,y],[x+85,y+48],[x+85,y+21],[x+70,y-10]];
    const beforeRect=s.page.items.length;pointer(s.ui,'pointerdown',795,x,y,.65,'pen');
    for(const next of motion){pointer(s.ui,'pointermove',795,...next,.65,'pen');await tick();}
@@ -208,7 +231,7 @@ const source=`
    pointer(s.ui,'pointerup',795,...motion.at(-1),0,'pen');await tick();
    const mark=s.page.items.at(-1),prepared=paintObject(mark,size);
    check(s.page.items.length===beforeRect+1&&compare(ink,prepared)>.997&&compare(prepared,await svgObject(mark,size))>.97,'one sweep geometry for rectangular live preview, saved stroke and SVG after release');
-   window.summary={sizes,liveScores,scrollSteps:stages.length,scrolledPages:new Set(previousPages).size};
+   window.summary={sizes,liveScores,measured,scrollSteps:stages.length,scrolledPages:new Set(previousPages).size};
  };
  run().then(()=>fetch('/result',{method:'POST',body:JSON.stringify(window.summary)}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
 `;

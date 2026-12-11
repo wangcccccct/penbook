@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.52
+
+- Triple the three built-in highlighter widths to 4.5, 9, and 18. Custom widths, saved ink, and other tools are unchanged.
+
 ## 0.3.51
 
 - Keep the idle pen tip at the pointer during ordinary scrolling. Its footprint comes from the chosen brush, pressure and page zoom rather than a fixed circle.

@@ -41,6 +41,7 @@ const stub={name:'obsidian-test',setup:b=>{
 const source=`
  import {PenbookView} from './src/view'; import {DEFAULT_INK,parseBook} from './src/model'; import {rulerGeometry,RULER_DEPTH} from './src/ruler';
  import PenbookPlugin from './src/main';
+ import {rectangularHighlighterRings} from './src/rectangle-highlighter';
  const check=(ok,msg)=>{if(!ok)throw Error(msg);};
  const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
  const wait=async(condition,msg)=>{const end=performance.now()+7000;while(!condition()&&performance.now()<end)await new Promise(ok=>setTimeout(ok,10));check(condition(),msg);};
@@ -153,6 +154,18 @@ const source=`
    pointer(surface().ui,'pointerdown',81,x,y,.25);pointer(surface().ui,'pointermove',81,x+27,y-14,.78);pointer(surface().ui,'pointerup',81,x+33,y-21,0);await tick();
    const free=v.page.items.at(-1);
    check(v.page.items.length===old+1&&free.pencilDeposit&&new Set(free.points.map(p=>p[2])).size>1,'ordinary free pencil still keeps original pressure behavior');
+   query('荧光笔').click();await wait(()=>v.pen==='highlighter','real highlighter selected');query('笔宽 18').click();
+   await wait(()=>v.width===18,'wide highlighter preset selected');
+   if(!v.rulerShown)query('显示或隐藏标尺').click();
+   const markerRuler=rulerGeometry(v.rulerPage.guide),mid=markerRuler.length*.45;
+   const markerStep=(type,a,n,pressure)=>pointer(surface().ui,type,88,...project(logical(markerRuler,a,n)),pressure);
+   markerStep('pointerdown',mid,-4,.18);markerStep('pointermove',mid+58,-2,.84);await tick();
+   const live=v.gesture.penPreview;
+   check(v.gesture.ruler&&live.rectHighlighter&&live.width===18&&live.opacity===.3,'wide highlighter uses ruler with same preview width and opacity');
+   markerStep('pointerup',mid+58,-2,0);await tick();
+   const high=v.page.items.at(-1),highRings=rectangularHighlighterRings(high);
+   const exterior=highRings.flat().map(([x,y])=>-((x+high.x-markerRuler.a[0])*markerRuler.nx+(y+high.y-markerRuler.a[1])*markerRuler.ny));
+   check(high.width===18&&JSON.stringify(high.points)===JSON.stringify(live.points)&&Math.abs(Math.min(...exterior))<1e-6&&Math.abs(Math.max(...exterior)-18)<1e-6,'wide stroke lies flush outside ruler and matches measured width after lift');
    await v.onClose();
    return[Math.round(main.near*1000)/1000,Math.round(lens.near*1000)/1000];
  };

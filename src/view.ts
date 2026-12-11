@@ -505,7 +505,8 @@ export class PenbookView extends FileView {
         angle.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();angle.blur();}});
       }
       if(this.tool==='pen')this.drawQuickInkFavorites(this.contextEl);
-      for(const w of[1.5,3,6]){const b=this.button(this.contextEl,'',t("笔宽 {0}",w),()=>{this.width=w;this.drawContext();},Math.abs(this.width-w)<.1);b.addClass('pb-width-sample');const sample=b.createSpan();sample.style.height=`${w}px`;}
+      const widthPresets=this.usingHighlighterPalette?[4.5,9,18]:[1.5,3,6];
+      for(const w of widthPresets){const b=this.button(this.contextEl,'',t("笔宽 {0}",w),()=>{this.width=w;this.drawContext();},Math.abs(this.width-w)<.1);b.addClass('pb-width-sample');const sample=b.createSpan();sample.style.height=`${w}px`;}
       control(t("笔宽与笔画类型"),UI_ICONS.tune,false,b=>this.widthPanel(b));separator();
     }
     if(this.tool==='sticky'){
