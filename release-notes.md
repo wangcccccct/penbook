@@ -1,7 +1,7 @@
-## Penbook 0.3.45
+## Penbook 0.3.46
 
-- When AutoShape recognizes a held straight line, its first endpoint stays where you started. Drag the other end to change length and direction before releasing. Other shapes and ordinary selection controls are unchanged.
+- Undoing and redoing annotation changes no longer clears an unchanged PDF background. Page position and zoom stay put; actual edits to the page background still repaint the correct PDF.
 
 ## 简体中文
 
-- AutoShape 直线按住吸附后，落笔端固定，拖另一端调整长短和方向。松手保留看到的形状；其他图形和普通选中的变形方式不变。
+- 撤销、重做笔迹或对象时，保留未改变的 PDF 背景和当前滚动、缩放，避免闪白。真正修改背景时仍显示正确的页面。

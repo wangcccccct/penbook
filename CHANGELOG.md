@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.46
+
+- Undo and redo keep an unchanged PDF background on screen while updating annotations. Preserve the current scroll and zoom, and still repaint when the page or PDF background truly changes.
+
 ## 0.3.45
 
 - During a held AutoShape straight line, the starting endpoint stays at touch-down. Continue dragging the other endpoint to adjust length and direction. Other held shapes and ordinary selection controls are unchanged.

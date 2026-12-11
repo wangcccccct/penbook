@@ -63,7 +63,7 @@ import { itemSvg } from './svg-export';
 import {pdfVectorMarkup} from './pdf-vector.mjs';
 import {pageSvg,parseVectorMarkup,VectorInk} from './vector-ink';
 import { BackgroundEraser } from './erase-background';
-import { SnapshotStore, Snapshot, historyWeight } from './history';
+import { SnapshotStore, Snapshot, canReuseHistoryPages, historyWeight } from './history';
 import { extendLaserTrail } from './laser';
 import { SHORTCUTS, ShortcutAction, EDIT_ACTIONS, SELECTION_ACTIONS, shortcutAction, shortcutHint } from './shortcuts';
 import { pageAtOffset } from './page-navigation';
@@ -84,7 +84,7 @@ const AUTO_SHAPE_MOVE_THRESHOLD=8;
 const ZOOM_ACTIONS=new Set<ShortcutAction>(['zoom-in','zoom-out','zoom-reset','fit']);
 type Tool='pen'|'eraser'|'lasso'|'shape'|'text'|'sticky'|'link'|'table'|'hand'|'laser'|'tape';
 interface PageShell {page:Page;sheet:HTMLElement;index:number;attach:()=>Surface;surface?:Surface}
-interface Surface {refresh?:()=>void;textZoom?:number;page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;vectorInk:VectorInk;highlightPreview?:HTMLCanvasElement;blendBackdrop?:Promise<HTMLCanvasElement>;blendPixels?:HTMLCanvasElement;usesInkBackdrop?:boolean;w:number;h:number;ui:HTMLCanvasElement;text:HTMLElement;epoch:number;visible?:boolean;backgroundReady?:boolean;controller?:AbortController;paintVersion?:number;images?:Map<string,HTMLImageElement>;}
+interface Surface {backgroundResource?:Notebook['resources'][string];backgroundData?:unknown;refresh?:()=>void;textZoom?:number;page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;vectorInk:VectorInk;highlightPreview?:HTMLCanvasElement;blendBackdrop?:Promise<HTMLCanvasElement>;blendPixels?:HTMLCanvasElement;usesInkBackdrop?:boolean;w:number;h:number;ui:HTMLCanvasElement;text:HTMLElement;epoch:number;visible?:boolean;backgroundReady?:boolean;controller?:AbortController;paintVersion?:number;images?:Map<string,HTMLImageElement>;}
 interface SelectionFrame {cx:number;cy:number;w:number;h:number;angle:number;axes:boolean;}
 type ScratchRoute={id:string;classify?:ExternalScratchClassifier};
 type ScratchAction={marks:Item[];text?:{item:Item;before:string|undefined;after:string}};
@@ -250,8 +250,38 @@ export class PenbookView extends FileView {
     try{await this.saving;}catch(error){this.raw=previous;this.dirty=true;new Notice(t("保存失败，请保持笔记本打开并检查存储空间。"));console.error(error);}
   }
   get page(){const p=this.book.pages[this.index];if(p)this.store?.pin(p.id);return p;}
-  async undo(){this.dismissWidthEditor?.(true);await this.finishGesture(true);const b=this.undoStack.pop();if(!b)return;this.redoStack.push(this.snapshot());this.trimHistory();Object.assign(this.book,clone(b));if(this.store)this.book.pages.forEach(p=>this.store!.restore(p));this.index=Math.min(this.index,this.book.pages.length-1);this.selection.clear();this.changed();this.render(true);}
-  async redo(){this.dismissWidthEditor?.(true);await this.finishGesture(true);const b=this.redoStack.pop();if(!b)return;this.undoStack.push(this.snapshot());this.trimHistory();Object.assign(this.book,clone(b));if(this.store)this.book.pages.forEach(p=>this.store!.restore(p));this.index=Math.min(this.index,this.book.pages.length-1);this.selection.clear();this.changed();this.render(true);}
+  async undo(){await this.stepHistory(false);}
+  async redo(){await this.stepHistory(true);}
+  private async stepHistory(redo:boolean){
+    this.dismissWidthEditor?.(true);await this.finishGesture(true);
+    const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;
+    const entry=from.pop();if(!entry)return;
+    to.push(this.snapshot());this.trimHistory();
+    const next=clone(entry),previous=this.book.pages;
+    const sameBacking=this.surfaces.every(({page,backgroundResource,backgroundData})=>{
+        const resource=page.background&&this.book.resources[page.background.resource];
+        // V2 exposes 'data' as a range-backed getter: inspect identity without invoking it.
+        return resource===backgroundResource&&Object.getOwnPropertyDescriptor(resource??{},'data')?.value===backgroundData;
+      });
+    const preserve=sameBacking&&this.valid&&!this.closed&&!!this.stage?.isConnected&&canReuseHistoryPages(previous,next.pages);
+    Object.assign(this.book,next);if(this.store)next.pages.forEach(p=>this.store!.restore(p));
+    this.index=Math.min(this.index,next.pages.length-1);this.selection.clear();
+    if(preserve){
+      // Retain the page DOM, raster/vector backgrounds and in-flight PDF work.
+      // Rebind to the *new* model objects; a pending V2 save may still own the old ones.
+      const byId=new Map(next.pages.map(page=>[page.id,page]));this.shellMap.clear();
+      for(const shell of this.pageShells){
+        const page=byId.get(shell.page.id)!;
+        shell.page=page;this.shellMap.set(page,shell);if(shell.surface)shell.surface.page=page;
+      }
+      this.bendEdit=undefined;this.contourEdit=undefined;this.connectorStart=undefined;this.leaveQuickDiagram();
+      this.cancelPolygon();this.inlineEditor?.finish(true,true);this.syncPageAudio();
+    }
+    this.changed();
+    if(!preserve){if(!sameBacking){this.renderer.clear();void this.pdfs.clear();}this.render(true);return;}
+    this.drawSidebar();this.drawContext();this.drawFooter();this.syncRuler();this.queueSelectionTools();
+    for(const surface of this.surfaces)if(surface.visible)void this.run(()=>this.paint(surface));
+  }
   navigate(delta:number){this.goTo(Math.max(0,Math.min(this.book.pages.length-1,this.index+delta)));}
   goToId(id:string){const i=this.book.pages.findIndex(p=>p.id===id);if(i>=0)this.goTo(i);}
   async goToSearchHit(hit:PageHit,query:string){
@@ -829,7 +859,8 @@ export class PenbookView extends FileView {
       card.createSpan({text:`${i+1}. ${p.title||t("未命名页面")}`});if(p.bookmark)icon(card.createSpan({cls:'pb-page-star'}),'bookmark',18);if(p.locked){card.setAttribute('aria-label',t("{0} · 已锁定",p.title||t("第 {0} 页",i+1)));const badge=card.createSpan({cls:'pb-page-lock',attr:{title:t("页面已锁定"),'aria-label':t("页面已锁定")}});icon(badge,'lock',16);}
       card.onclick=()=>this.goTo(i);card.oncontextmenu=e=>{e.preventDefault();this.goTo(i);this.pageMenu(e);};card.onkeydown=e=>{if(e.key==='Enter')this.goTo(i);};
       card.draggable=true;card.ondragstart=e=>e.dataTransfer?.setData('application/penbook-page',p.id);card.ondragover=e=>{if(e.dataTransfer?.types.includes('application/penbook-page'))e.preventDefault();};card.ondrop=e=>{e.preventDefault();const id=e.dataTransfer?.getData('application/penbook-page'),from=this.book.pages.findIndex(p=>p.id===id);if(from>=0&&from!==i){const before=this.snapshot();const [moved]=this.book.pages.splice(from,1);this.book.pages.splice(i,0,moved);this.index=i;this.changed(before);this.render();}};
-      const paint=()=>void this.run(async()=>{if(signal.aborted||this.root.hasClass('pb-sidebar-hidden')||this.root.hasClass('pb-immersive'))return;const surface=this.surfaces.find(s=>s.page===p&&s.bg.width>1&&s.visible&&s.backgroundReady);const canvas=createEl('canvas');canvas.width=thumbWidth;canvas.height=thumbHeight;try{if(surface){canvas.getContext('2d')!.drawImage(surface.bg,0,0,canvas.width,canvas.height);}else await this.pdfs.background(canvas,p,this.book,this.renderer,thumbScale,signal);if(signal.aborted||epoch!==this.thumbEpoch||!card.isConnected)return;const ctx=canvas.getContext('2d')!;ctx.save();ctx.scale(thumbScale,thumbScale);await this.renderer.objects(ctx,p,this.book);ctx.restore();if(signal.aborted||epoch!==this.thumbEpoch||!card.isConnected)return;if(large){thumb.width=thumbWidth;thumb.height=thumbHeight;this.sidebarPixels.delete(p.id);this.sidebarPixels.set(p.id,thumb);if(this.sidebarPixels.size>64){const old=this.sidebarPixels.keys().next().value;if(old){const image=this.sidebarPixels.get(old)!;this.sidebarPixels.delete(old);image.width=image.height=1;thumbnails.set(image.parentElement!,this.thumbPainters.get(old)!);thumbnailObserver.observe(image.parentElement!);}}}const c=thumb.getContext('2d')!;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,thumb.width,thumb.height);c.drawImage(canvas,0,0,thumb.width,thumb.height);}finally{canvas.width=canvas.height=1;}});
+      const cardPageId=p.id;
+      const paint=()=>void this.run(async()=>{if(signal.aborted||this.root.hasClass('pb-sidebar-hidden')||this.root.hasClass('pb-immersive'))return;const p=this.book.pages[i];if(p?.id!==cardPageId)return;const surface=this.surfaces.find(s=>s.page===p&&s.bg.width>1&&s.visible&&s.backgroundReady);const canvas=createEl('canvas');canvas.width=thumbWidth;canvas.height=thumbHeight;try{if(surface){canvas.getContext('2d')!.drawImage(surface.bg,0,0,canvas.width,canvas.height);}else await this.pdfs.background(canvas,p,this.book,this.renderer,thumbScale,signal);if(signal.aborted||epoch!==this.thumbEpoch||!card.isConnected)return;const ctx=canvas.getContext('2d')!;ctx.save();ctx.scale(thumbScale,thumbScale);await this.renderer.objects(ctx,p,this.book);ctx.restore();if(this.book.pages[i]!==p||signal.aborted||epoch!==this.thumbEpoch||!card.isConnected)return;if(large){thumb.width=thumbWidth;thumb.height=thumbHeight;this.sidebarPixels.delete(p.id);this.sidebarPixels.set(p.id,thumb);if(this.sidebarPixels.size>64){const old=this.sidebarPixels.keys().next().value;if(old){const image=this.sidebarPixels.get(old)!;this.sidebarPixels.delete(old);image.width=image.height=1;thumbnails.set(image.parentElement!,this.thumbPainters.get(old)!);thumbnailObserver.observe(image.parentElement!);}}}const c=thumb.getContext('2d')!;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,thumb.width,thumb.height);c.drawImage(canvas,0,0,thumb.width,thumb.height);}finally{canvas.width=canvas.height=1;}});
       this.thumbPainters.set(p.id,paint);if(i===this.index)paint();else{thumbnails.set(card,paint);thumbnailObserver.observe(card);}
     });
     this.button(this.sidebar,t("＋ 添加页面"),'添加页面',()=>this.addPage()).addClass('pb-sidebar-add');
@@ -950,6 +981,7 @@ export class PenbookView extends FileView {
       sheet.setCssProps({'--pb-page-width':p.width+'px','--pb-page-height':p.height+'px'});
       const shell:PageShell={page:p,sheet,index:this.pageShells.length,attach:()=>{
         if(shell.surface){shell.surface.refresh?.();return shell.surface;}
+        const p=shell.page;
         sheet.toggleClass('is-reading',this.reading||this.tool==='hand');
       const bg=sheet.createEl('canvas',{cls:'pb-bg'}),pdfSvg=pageSvg(p.width,p.height,'pb-vector-bg');
       pdfSvg.classList.add('pb-vector-hidden');sheet.appendChild(pdfSvg);
@@ -957,10 +989,12 @@ export class PenbookView extends FileView {
       sheet.appendChild(inkSvg);
       const text=sheet.createDiv('pb-text-layer'),ui=sheet.createEl('canvas',{cls:'pb-interaction'});
       for(const c of[bg,ink,ui]){c.width=1;c.height=1;}
-      const s:Surface={page:p,sheet,bg,pdfSvg,ink,vectorInk:new VectorInk(inkSvg),ui,text,epoch,w:1,h:1};
+      const backgroundResource=p.background&&this.book.resources[p.background.resource];
+      const s:Surface={page:p,backgroundResource,backgroundData:Object.getOwnPropertyDescriptor(backgroundResource??{},'data')?.value,sheet,bg,pdfSvg,ink,vectorInk:new VectorInk(inkSvg),ui,text,epoch,w:1,h:1};
       shell.surface=s;this.surfaces.push(s);
       let requestedZoom:number|undefined;
       const paint=()=>void this.run(async()=>{
+        const p=s.page;
         if(epoch!==this.renderEpoch||!sheet.isConnected||s.visible&&this.zoom===requestedZoom)return;
         const z=this.zoom,scale=Math.min(2,Math.max(.25,this.contentEl.win.devicePixelRatio*z),Math.sqrt(4_000_000/(p.width*p.height)));
         const w=Math.max(1,Math.round(p.width*scale)),h=Math.max(1,Math.round(p.height*scale));
@@ -1003,12 +1037,12 @@ export class PenbookView extends FileView {
       });
       s.refresh=paint;
       ui.addEventListener('pointerdown',e=>this.pointerDown(e,s));ui.addEventListener('pointermove',e=>this.pointerMove(e,s));ui.addEventListener('pointerup',e=>void this.run(()=>{this.pointerUp(e);}));ui.addEventListener('pointercancel',e=>this.pointerCancel(e));ui.addEventListener('pointerleave',()=>{if(!this.gesture){this.hover=undefined;this.paintUI(s);}});ui.addEventListener('lostpointercapture',e=>{if(this.touches.has(e.pointerId))this.pointerCancel(e);else if(this.gesture?.pointer===e.pointerId&&!this.gesture.ending)void this.run(()=>this.finishGesture(false));});
-      ui.addEventListener('contextmenu',e=>{e.preventDefault();if(this.scribbleProvider&&this.tool==='text'&&('pointerType'in e&&e.pointerType==='pen'||!!this.scribblePanel&&e.button===0))return;this.pageMenu(e);});ui.addEventListener('dblclick',e=>{if(this.reading||this.inlineEditor||performance.now()-this.inlineClosedByPointer<550||!['lasso','text','sticky'].includes(this.tool))return;const pt=this.point(e,s),o=[...p.items].reverse().find(o=>contains(o,pt[0],pt[1]));if(o)void this.run(()=>this.editItem(o,pt));});
+      ui.addEventListener('contextmenu',e=>{e.preventDefault();if(this.scribbleProvider&&this.tool==='text'&&('pointerType'in e&&e.pointerType==='pen'||!!this.scribblePanel&&e.button===0))return;this.pageMenu(e);});ui.addEventListener('dblclick',e=>{if(this.reading||this.inlineEditor||performance.now()-this.inlineClosedByPointer<550||!['lasso','text','sticky'].includes(this.tool))return;const pt=this.point(e,s),o=[...s.page.items].reverse().find(o=>contains(o,pt[0],pt[1]));if(o)void this.run(()=>this.editItem(o,pt));});
       let press:{x:number;y:number}|undefined;
       ui.addEventListener('pointerdown',e=>press={x:e.clientX,y:e.clientY});
-      ui.addEventListener('click',e=>{if(this.inlineEditor){e.stopPropagation();return;}if(press&&(this.reading||this.tool==='hand')&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<6){const point=this.point(e,s),link=p.pdfLinks?.find(l=>point[0]>=l.x&&point[0]<=l.x+l.w&&point[1]>=l.y&&point[1]<=l.y+l.h);if(link)void this.run(()=>link.page?Promise.resolve(this.goToId(link.page)):this.openLink(link.url??''));}});
+      ui.addEventListener('click',e=>{if(this.inlineEditor){e.stopPropagation();return;}if(press&&(this.reading||this.tool==='hand')&&Math.hypot(e.clientX-press.x,e.clientY-press.y)<6){const point=this.point(e,s),link=s.page.pdfLinks?.find(l=>point[0]>=l.x&&point[0]<=l.x+l.w&&point[1]>=l.y&&point[1]<=l.y+l.h);if(link)void this.run(()=>link.page?Promise.resolve(this.goToId(link.page)):this.openLink(link.url??''));}});
       text.addEventListener('pointerdown',()=>this.activate(s));
-      if(lazy||!observer||p===this.page)paint();return s;
+      if(lazy||!observer||s.page===this.page)paint();return s;
       }};
       this.pageShells.push(shell);this.shellMap.set(p,shell);
       if(p===activePage)this.activeShell=shell;
