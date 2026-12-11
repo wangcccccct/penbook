@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.53
+
+- Closing an already saved Penbook no longer queues an extra Obsidian quit-save task. Closing waits for pending edits across every modified page of each affected notebook and surfaces write failures.
+- Cancel read-only PDF display work at close instead of waiting for a slow background PDF to open. Already stored PDF bytes are left untouched.
+
 ## 0.3.52
 
 - Triple the three built-in highlighter widths to 4.5, 9, and 18. Custom widths, saved ink, and other tools are unchanged.

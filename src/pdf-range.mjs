@@ -8,6 +8,6 @@ export function rangedPDF(pdfjs,source,options={}){
    abort(){stopped=true}
  };
  const task=pdfjs.getDocument({...options,range:transport,rangeChunkSize:65536,disableAutoFetch:true,disableStream:true});
- const destroy=()=>destroyed??=task.destroy();
+ const destroy=()=>destroyed??=(async()=>{transport.abort();await task.destroy()})();
  return {task,promise:Promise.race([task.promise,failure]),destroy}
 }

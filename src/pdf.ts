@@ -17,8 +17,9 @@ import { NativeAnnotations } from './pdf-native-export';
 const opArgument=(args:unknown):unknown=>Array.isArray(args)?args[0] as unknown:undefined;
 async function pngBytes(canvas:HTMLCanvasElement){try{const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error(t("无法编码页面图片"))),'image/png'));return new Uint8Array(await blob.arrayBuffer());}finally{canvas.width=canvas.height=1;}}
 
+interface DisplayPdf {promise:Promise<pdfjs.PDFDocumentProxy>;destroy:()=>Promise<void>}
 export class PDFs {
-  docs = new Map<string, Promise<pdfjs.PDFDocumentProxy>>();
+  private docs = new Map<string,DisplayPdf>();
   private worker?:pdfjs.PDFWorker;
   private port?:Worker;
   private renders=new Set<pdfjs.RenderTask>();
@@ -36,7 +37,7 @@ export class PDFs {
     if(this.idleTimer!==undefined)window.clearTimeout(this.idleTimer);this.idleTimer=undefined;this.leases.clear();this.sizes.clear();
     this.generation++;for(const task of this.renders)task.cancel();this.renders.clear();this.backgrounds.clear();this.vectorCache.clear();
     const old=[...this.docs.values()],worker=this.worker,port=this.port;this.docs.clear();this.worker=undefined;this.port=undefined;
-    await Promise.allSettled([...old.map(async p=>{await (await p).cleanup()}),...this.disposing]);worker?.destroy();port?.terminate();
+    await Promise.allSettled([...old.map(doc=>doc.destroy()),...this.disposing]);worker?.destroy();port?.terminate();
   }
   private ensureWorker(){if(!this.worker){
         const workerUrl=URL.createObjectURL(new Blob([pdfWorkerSource],{type:'text/javascript'}));
@@ -55,23 +56,31 @@ export class PDFs {
     finally{try{await task?.destroy()}finally{worker?.destroy();port?.terminate();URL.revokeObjectURL(url)}}
   }
   document(key: string, book: Notebook) {
-    let p = this.docs.get(key);
-    if (!p) {
-      const r=book.resources[key]; if(!r || r.type!=='pdf') throw new Error(t("PDF 资源缺失"));
-      // A blob URL gives the worker the same app:// origin without modifying
-      // the host window's pdfjsWorker global used by Obsidian's PDF reader.
-      const worker=this.ensureWorker();
-      p=(async()=>{
-        const source=ranged(r),opts={worker,...embeddedPdfOptions};
-        if(source)return rangedPDF(pdfjs,source,opts).promise;
-        const doc:unknown=await pdfjs.getDocument({...opts,data:decode(r.data)}).promise;
-        return doc as pdfjs.PDFDocumentProxy;
-      })();
-      this.docs.set(key,p);
-      this.sizes.set(key,ranged(r)?.size??r.size??r.data.length*1.5);
-      void p.catch(()=>{if(this.docs.get(key)===p)this.docs.delete(key);});
+    let session=this.docs.get(key);
+    if(!session){
+      const r=book.resources[key];if(!r||r.type!=='pdf')throw new Error(t("PDF 资源缺失"));
+      const source=ranged(r),opts={worker:this.ensureWorker(),...embeddedPdfOptions};
+      const range=source?rangedPDF(pdfjs,source,opts):undefined;
+      const task=range?.task??pdfjs.getDocument({...opts,data:decode(r.data)});
+      let cancel!:()=>void,disposed:Promise<void>|undefined;
+      const cancellation=new Promise<never>((_,reject)=>{cancel=()=>reject(new DOMException('PDF display closed','AbortError'));});
+      const promise=Promise.race([range?.promise??task.promise,cancellation]);
+      const entry:DisplayPdf={promise,destroy:()=>disposed??=(async()=>{
+        cancel();
+        await (range?range.destroy():task.destroy());
+      })()};
+      this.docs.set(key,entry);session=entry;
+      this.sizes.set(key,source?.size??r.size??r.data.length*1.5);
+      void promise.catch(()=>{
+        if(this.docs.get(key)!==entry)return;
+        this.docs.delete(key);this.sizes.delete(key);
+        this.disposeDocument(entry);
+      });
     }
-    this.docs.delete(key);this.docs.set(key,p);return p;
+    this.docs.delete(key);this.docs.set(key,session);return session.promise;
+  }
+  private disposeDocument(doc:DisplayPdf){
+    const dispose=doc.destroy().catch(()=>{});this.disposing.add(dispose);void dispose.finally(()=>this.disposing.delete(dispose));
   }
   async withDocument<T>(key:string,book:Notebook,work:(pdf:pdfjs.PDFDocumentProxy)=>Promise<T>):Promise<T>{
     const generation=this.generation;this.leases.set(key,(this.leases.get(key)??0)+1);if(this.idleTimer!==undefined)window.clearTimeout(this.idleTimer);
@@ -81,7 +90,7 @@ export class PDFs {
   private async releaseIdleDocuments(){this.idleTimer=undefined;this.trimDocuments(true);const worker=this.worker,port=this.port;await Promise.allSettled([...this.disposing]);if(!this.docs.size&&this.worker===worker){worker?.destroy();port?.terminate();this.worker=undefined;this.port=undefined;}}
   private trimDocuments(all=false){
     let bytes=[...this.sizes.values()].reduce((sum,size)=>sum+size,0);
-    for(const[key,promise]of this.docs){if(this.leases.get(key))continue;if(!all&&(this.docs.size<=1||this.docs.size<=3&&bytes<=96*1024*1024))break;this.docs.delete(key);bytes-=this.sizes.get(key)??0;this.sizes.delete(key);this.leases.delete(key);const dispose=promise.then(pdf=>pdf.loadingTask.destroy()).catch(()=>{});this.disposing.add(dispose);void dispose.finally(()=>this.disposing.delete(dispose));}
+    for(const[key,doc]of this.docs){if(this.leases.get(key))continue;if(!all&&(this.docs.size<=1||this.docs.size<=3&&bytes<=96*1024*1024))break;this.docs.delete(key);bytes-=this.sizes.get(key)??0;this.sizes.delete(key);this.leases.delete(key);this.disposeDocument(doc);}
   }
   private awaitPdfObject<T>(cache:pdfjs.PDFPageProxy['commonObjs'],key:string,signal:AbortSignal):Promise<T|undefined>{
     if(signal.aborted)return Promise.resolve(undefined);

@@ -203,6 +203,10 @@ export class PenbookView extends FileView {
   private pageAudio?:PageAudioPanel;
   private sources:ByteSource[]=[];
   async saveForMigration(){await this.savePendingEdits();if(this.dirty)throw Error(t("未保存，迁移已取消"))}
+  private async saveBeforeClosing(){
+    do{await this.savePendingEdits(true);}while(this.valid&&this.file&&this.dirty);
+    if(this.dirty)throw Error(t("保存失败，请保持笔记本打开并检查存储空间。"));
+  }
   private notebookLoad=0;
   async onLoadFile(file:TFile){
     const epoch=++this.notebookLoad,path=file.path,here=()=>this.notebookLoad===epoch&&!this.closed&&file.path===path;
@@ -239,7 +243,12 @@ export class PenbookView extends FileView {
     this.registerEvent(this.app.workspace.on('active-leaf-change',leaf=>{const active=leaf?.view===this;if(!active){this.clearInkHover();this.clearRulerSelection();this.cancelTableDraft();if(this.wasActive)this.flushReadingPosition(true);this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();if(this.wasActive)void this.run(()=>this.savePendingEdits());}this.wasActive=active;if(active)this.queueReadingRestore();}));
     // Obsidian waits for quit Tasks; an async beforeunload callback alone cannot
     // keep the window alive until the vault write has completed.
-    this.registerEvent(this.app.workspace.on('quit',tasks=>tasks.add(async()=>{this.flushReadingPosition();await this.savePendingEdits();})));
+    this.registerEvent(this.app.workspace.on('quit',tasks=>{
+      this.flushReadingPosition();
+      // Even a resolved task makes desktop Obsidian cancel its first close and show "Saving".
+      if(this.valid&&(this.dirty||this.saveJobs||this.inlineEditor||this.gesture||this.dismissWidthEditor))
+        tasks.add(()=>this.saveBeforeClosing());
+    }));
     const doc=this.contentEl.ownerDocument,win=doc.defaultView;
     if(win)this.registerDomEvent(win,'blur',()=>{this.clearInkHover();this.cancelTableDraft();void this.run(()=>this.savePendingEdits());});
     this.registerDomEvent(doc,'visibilitychange',()=>{if(doc.hidden){this.clearInkHover();this.cancelTableDraft();this.flushReadingPosition(true);this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();void this.run(()=>this.savePendingEdits());}});
@@ -252,9 +261,9 @@ export class PenbookView extends FileView {
     this.resizeObserver=new ResizeObserver(()=>{if(this.zoom<=0)this.fit();this.updateToolbarEdges();this.queueSelectionTools();this.queuePageTracking();this.queueInkHover();});this.resizeObserver.observe(this.contentEl);
     this.register(()=>this.resizeObserver?.disconnect());
   }
-  async onClose(){this.finishViewportZoom();this.flushReadingPosition();this.resetReadingPosition();this.notebookLoad++;this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();rememberAnchor(null);if(this.laserFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.laserFrame);this.laserFrame=undefined;this.laserTrail=undefined;await this.savePendingEdits();this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.undoStack=[];this.redoStack=[];this.snapshots.clear();this.thumbPainters.clear();this.pageCards.clear();this.sidebarPixels.clear();this.sidebarItems.clear();this.pendingThumbs.clear();this.uiTheme=undefined;this.backgroundEraser.stop();this.closed=true;this.renderEpoch++;this.thumbEpoch++;this.pageObservers.forEach(o=>o.disconnect());this.thumbObservers.forEach(o=>o.disconnect());await this.pdfs.clear();this.renderer.clear();}
-  async onUnloadFile(file:TFile){this.finishViewportZoom();if(this.file===file)this.flushReadingPosition();this.resetReadingPosition();this.notebookLoad++;this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();await this.saveForMigration();this.destroyWritingZoom();await this.pdfs.clear();await this.store?.close();this.store=undefined;for(const src of this.sources)await src.close?.();this.sources=[];this.clear();await super.onUnloadFile(file);}
-  private async savePendingEdits(){this.dismissWidthEditor?.(true);this.inlineEditor?.finish(true);await this.finishGesture(true);await this.flush();}
+  async onClose(){await this.saveBeforeClosing();this.finishViewportZoom();this.flushReadingPosition();this.resetReadingPosition();this.notebookLoad++;this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();rememberAnchor(null);if(this.laserFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.laserFrame);this.laserFrame=undefined;this.laserTrail=undefined;this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.undoStack=[];this.redoStack=[];this.snapshots.clear();this.thumbPainters.clear();this.pageCards.clear();this.sidebarPixels.clear();this.sidebarItems.clear();this.pendingThumbs.clear();this.uiTheme=undefined;this.backgroundEraser.stop();this.closed=true;this.renderEpoch++;this.thumbEpoch++;this.pageObservers.forEach(o=>o.disconnect());this.thumbObservers.forEach(o=>o.disconnect());await this.pdfs.clear();this.renderer.clear();}
+  async onUnloadFile(file:TFile){await this.saveBeforeClosing();this.finishViewportZoom();if(this.file===file)this.flushReadingPosition();this.resetReadingPosition();this.notebookLoad++;this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();await this.pdfs.clear();await this.store?.close();this.store=undefined;for(const src of this.sources)await src.close?.();this.sources=[];this.clear();await super.onUnloadFile(file);}
+  private async savePendingEdits(strict=false){this.dismissWidthEditor?.(true);this.inlineEditor?.finish(true);await this.finishGesture(true);await this.flush(strict);}
   private async run(fn:()=>void|Promise<void>){try{await fn();}catch(error){if(error instanceof Error&&['AbortError','RenderingCancelledException'].includes(error.name))return;console.error('Penbook',error);new Notice(t('Penbook：{0}',errorText(error)));}}
   private snapshot():Snapshot{return this.snapshots.capture(this.book);}
   private trimHistory(){while(this.undoStack.length>1&&(this.undoStack.length+this.redoStack.length>50||historyWeight([...this.undoStack,...this.redoStack])>64*1024*1024))this.undoStack.shift();while(this.redoStack.length>1&&(this.undoStack.length+this.redoStack.length>50||historyWeight([...this.undoStack,...this.redoStack])>64*1024*1024))this.redoStack.shift();}
@@ -263,12 +272,15 @@ export class PenbookView extends FileView {
   private tableDraft?:{surface:Surface;frame:ReturnType<PenbookView['tableFrame']>;cancel:AbortController};
   private externalScratch?:PendingExternalScratch;
   private changed(before?:Snapshot){refreshPageConnectors(this.page.items,true);this.cancelScribble();this.externalScratch?.cancel();this.selectionImageRevision++;if(before)this.push(before);this.updateHistory();this.sidebarPageIndex=undefined;this.book.modified=new Date().toISOString();this.dirty=true;if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.saveTimer=this.contentEl.win.setTimeout(()=>void this.flush(),650);this.updateSelectionBar();}
-  private async flush(){if(!this.valid||!this.dirty||!this.file){await this.saving;return;}if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.saveTimer=undefined;
+  private saveJobs=0;
+  private async flush(strict=false){if(!this.valid||!this.dirty||!this.file){await this.saving;return;}if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.saveTimer=undefined;
     if(this.gesture){this.saveTimer=this.contentEl.win.setTimeout(()=>void this.flush(),650);return;}
+    this.saveJobs++;try{
     if(this.store){const store=this.store;this.dirty=false;this.saving=this.saving.catch(()=>{}).then(async()=>{await store.save(store.capture())});try{await this.saving}catch(e){this.dirty=true;new Notice(t("笔记本未保存：")+errorText(e));throw e}return;}
     const file=this.file, previous=this.raw, data=this.getViewData();this.lastWritten=data;this.raw=data;this.dirty=false;
     this.saving=this.saving.catch(()=>{}).then(async()=>{await this.app.vault.process(file,current=>{if(current!==previous)throw Error(t("原件已被其他程序修改，没有覆盖"));return data});});
-    try{await this.saving;}catch(error){this.raw=previous;this.dirty=true;new Notice(t("保存失败，请保持笔记本打开并检查存储空间。"));console.error(error);}
+    try{await this.saving;}catch(error){this.raw=previous;this.dirty=true;new Notice(t("保存失败，请保持笔记本打开并检查存储空间。"));console.error(error);if(strict)throw error;}
+    }finally{this.saveJobs--;}
   }
   get page(){const p=this.book.pages[this.index];if(p)this.store?.pin(p.id);return p;}
   async undo(){await this.stepHistory(false);}
