@@ -1,3 +1,4 @@
+import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
 import { specializedOutline, normalizedNib } from './ink-nibs';
 import { getStroke } from 'perfect-freehand';
 import { Item, Page, Notebook, resourceUrl, nativeTextStyle } from './model';
@@ -86,6 +87,8 @@ export class Renderer {
   }
   draw(ctx: CanvasRenderingContext2D, o: Item, img?: HTMLImageElement) {
     ctx.save(); ctx.translate(o.x+o.w/2,o.y+o.h/2); ctx.rotate(o.rotation*Math.PI/180); ctx.translate(-o.w/2,-o.h/2);
+    const [mx,my]=shapeMirrorSigns(o);
+    if(mx<0||my<0){ctx.translate(mx<0?o.w:0,my<0?o.h:0);ctx.scale(mx,my);}
     ctx.scale(o.w/o.bw,o.h/o.bh); ctx.globalAlpha=o.opacity; ctx.fillStyle=o.color; ctx.strokeStyle=o.color;
     const w=o.bw,h=o.bh; ctx.lineWidth=o.width??2; ctx.lineCap='round'; ctx.lineJoin='round';
     if(usesMultiply(o))ctx.globalCompositeOperation='multiply';
@@ -108,7 +111,7 @@ export class Renderer {
       else if(o.shape==='ellipse') ctx.ellipse(w/2,h/2,w/2,h/2,0,0,Math.PI*2);
       else if(o.shape==='triangle'||o.shape==='polygon'||o.shape==='polyline') { const supplied=o.shape==='triangle'?o.points?.length===3:!!o.points?.length;const vertices=supplied?o.points!:[[w/2,0],[w,h],[0,h]];ctx.moveTo(vertices[0][0],vertices[0][1]);for(const p of vertices.slice(1))ctx.lineTo(p[0],p[1]);if(o.shape!=='polyline')ctx.closePath(); }
       else { const a=o.points?.[0]??[0,0], b=o.points?.[1]??[w,h]; ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]); if(o.shape==='arrow') { const angle=Math.atan2(b[1]-a[1],b[0]-a[0]),l=16; ctx.moveTo(b[0]-l*Math.cos(angle-.45),b[1]-l*Math.sin(angle-.45)); ctx.lineTo(b[0],b[1]); ctx.lineTo(b[0]-l*Math.cos(angle+.45),b[1]-l*Math.sin(angle+.45)); } }
-      if(o.fill&&!['line','arrow'].includes(o.shape??'')){ctx.save();ctx.globalAlpha*=.2;ctx.fill();ctx.restore();}
+      const fill=shapeFill(o);if(fill!==undefined){ctx.save();ctx.fillStyle=fill;ctx.globalAlpha*=SHAPE_FILL_ALPHA;ctx.fill();ctx.restore();}
       ctx.stroke();
     } else if(o.kind==='tape'){ctx.globalAlpha*=o.revealed?.16:1;if(o.points){const pts=getStroke(o.points,{size:o.width??24,thinning:0,simulatePressure:false});if(pts.length){ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(const p of pts.slice(1))ctx.lineTo(p[0],p[1]);ctx.closePath();ctx.fill();}}else ctx.fillRect(0,0,w,h);
     } else if(o.kind==='table') {

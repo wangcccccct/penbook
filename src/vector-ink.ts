@@ -40,7 +40,7 @@ function measuringContext(doc:Document){
 const rasterSrc=(url:string)=>/^data:image\/(?:png|jpe?g|gif|webp|bmp|avif|x-icon);base64,/i.test(url);
 const numeric=(v:number)=>Number.isFinite(v)&&Math.abs(v)<=1e9;
 interface NodeRecord{key:string;item:Item;img?:string;node:Element;geometry:unknown[]}
-const keyOf=(o:Item)=>JSON.stringify([o.kind,o.x,o.y,o.w,o.h,o.bw,o.bh,o.rotation,o.opacity,o.color,o.backgroundColor,o.width,o.pen,o.ink,o.strokeStyle,o.shape,o.fill,o.text,o.font,o.fontSize,o.bold,o.italic,o.align,o.lineHeight,o.rows,o.columns,o.revealed,o.crop,o.pdfMarkup?.subtype,o.pdfNative?.baselineStyle]);
+const keyOf=(o:Item)=>JSON.stringify([o.kind,o.x,o.y,o.w,o.h,o.bw,o.bh,o.rotation,o.opacity,o.color,o.backgroundColor,o.width,o.pen,o.ink,o.strokeStyle,o.shape,o.fill,o.fillColor,o.shapeMirror,o.text,o.font,o.fontSize,o.bold,o.italic,o.align,o.lineHeight,o.rows,o.columns,o.revealed,o.crop,o.pdfMarkup?.subtype,o.pdfNative?.baselineStyle]);
 /** Persistent vector nodes in model order. The pointer/gesture Canvas remains separate. */
 export class VectorInk{
   private records=new Map<string,NodeRecord>();

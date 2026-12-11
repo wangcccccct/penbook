@@ -42,6 +42,7 @@ The toolbar has two rows: primary tools above and a rounded settings bar for the
 - Choose a PDF from the vault, import one from the device, or drop it onto the canvas. Penbook creates a background for each page and stores the original PDF in the notebook.
 - Reorder pages by dragging them in the page list. Open page options with the context menu or, on touch devices, the menu in the upper-right corner.
 - Open **页面录音** in the page menu to record locally. Only pressing Record requests microphone access. Stop, preview and save explicitly. Audio stays in `Penbook Audio/` as a separate vault attachment, which vault sync may include. Switch pages or tabs and unsaved audio is discarded.
+- Closed shapes support no fill, an outline-matching fill, or a separate fill color. Select editable shapes to flip them horizontally or vertically as one undoable action. Older versions do not display all new styling.
 - Lasso objects and choose **导出 PNG** for a cropped image. The default is transparent; include paper or PDF content only if wanted, then save or copy the preview.
 - In **Export PDF…**, check pages or type a range like `1,3-5`. In the page menu, save a paper-only template to keep the layout without the original background or notes.
 - Exports are saved in `手写笔记/导出/`; a Markdown index is saved beside the notebook.

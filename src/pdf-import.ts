@@ -1,3 +1,4 @@
+import {orderedPdfLineReader} from './pdf-line-source';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import { Item, Page, Notebook, clone, item, newPage, parseBook, newBook, stroke, uid, nativeTextStyle } from './model';
 import { nativePreview, bindNative } from './pdf-native-preview';
@@ -13,7 +14,7 @@ function sameNative(expected:unknown,actual:unknown):boolean{
 function matchesNative(saved:Record<string,unknown>|undefined,a:PdfAnnotation){
   if(!saved)return false;
   const values:Record<string,unknown>={...a,color:a.color?Array.from(a.color):null,width:a.borderStyle?.width,fontSize:a.defaultAppearanceData?.fontSize,url:linkUrl(a)};
-  return Object.entries(saved).every(([key,value])=>sameNative(value,values[key]));
+  return Object.entries(saved).every(([key,value])=>key==='lineCoordinates'&&a.subtype==='Line'||sameNative(value,values[key]));
 }
 const linkUrl=(a:PdfAnnotation):string|undefined=>a.url??(typeof a.unsafeUrl==='string'&&a.unsafeUrl.startsWith('obsidian://')?a.unsafeUrl:undefined);
 const color=(value:ArrayLike<number>|null|undefined,fallback='#000000')=>value?.length===3?'#'+Array.from(value).map(n=>Math.round(n).toString(16).padStart(2,'0')).join(''):fallback;
@@ -48,6 +49,7 @@ export async function importPdfPages(pdf:PDFDocumentProxy,key:string,name:string
   let archive:AnnotationArchive|undefined;
   const attachment=(await pdf.getAttachments())?.get(ANNOTATION_ATTACHMENT);
   if(attachment){try{const content=attachment.content??await pdf.getAttachmentContent(ANNOTATION_ATTACHMENT);if(content){const value:unknown=JSON.parse(new TextDecoder().decode(content)),entry=object(value);if(entry.format==='penbook-annotations'&&entry.version===1&&Array.isArray(entry.pages))archive=entry as unknown as AnnotationArchive;}}catch{/* Native PDF annotations remain available. */}}
+  const order=orderedPdfLineReader(book.resources[key]);
   const resourceMap=new Map<string,string>();
   if(archive)for(const [id,r]of Object.entries(archive.resources??{})){if(r.type!=='image'||typeof r.data!=='string')continue;const dest=uid();resourceMap.set(id,dest);book.resources[dest]=r;}
   for(let i=0;i<pdf.numPages;i++){
@@ -59,7 +61,15 @@ export async function importPdfPages(pdf:PDFDocumentProxy,key:string,name:string
       for(const value of raw){const a=pdfAnnotation(value);if(!a)continue;
         if(a.annotationFlags&35)continue;
         if(a.subtype==='Popup')continue;
-        const original=archive?.pages[i]?.annotations?.find(v=>v.id===a.id&&v.contents===(a.contents??'')&&v.rect.every((v,j)=>Math.abs(v-a.rect[j])<.01)&&matchesNative(v.native,a));
+        let original=archive?.pages[i]?.annotations?.find(v=>v.id===a.id&&v.contents===(a.contents??'')&&v.rect.every((v,j)=>Math.abs(v-a.rect[j])<.01)&&matchesNative(v.native,a));
+        if(original&&a.subtype==='Line'){
+          const expected=original.native?.lineCoordinates;
+          const actual=Array.isArray(expected)&&expected.length===4&&expected.every(Number.isFinite)
+            ?await order(i,a.id):undefined;
+          // Native order and diagonal must match exactly. Normalized PDF.js bounds
+          // alone would silently discard edits to either, even with the same /M.
+          if(!actual||!Array.isArray(expected)||!actual.every((v,j)=>v===expected[j]))original=undefined;
+        }
         if(a.annotationType===2){
           const [x1,y1]=viewportPoint(vp,a.rect[0],a.rect[1]),[x2,y2]=viewportPoint(vp,a.rect[2],a.rect[3]),link={x:Math.min(x1,x2),y:Math.min(y1,y2),w:Math.abs(x2-x1),h:Math.abs(y2-y1),url:linkUrl(a)}as NonNullable<Page['pdfLinks']>[number];
           if(!original){if(a.dest)pending.push({page:p,link,dest:a.dest});if(link.url||a.dest)p.pdfLinks.push(link);continue;}

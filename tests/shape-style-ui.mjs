@@ -1,0 +1,170 @@
+/* Mac headless Chromium only. Host DOM shims; real Penbook view/input/render and PDF.js. */
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
+import {build} from 'esbuild';
+import {pdfAssetsPlugin,pdfWorkerSourcePlugin} from '../build-support.mjs';
+
+const browser=process.env.PENBOOK_TEST_BROWSER;
+if(!browser){console.log('Skip shape-style UI browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
+const stub={name:'obsidian-test',setup:b=>{
+  b.onResolve({filter:/^penbook:erase-worker$/},()=>({path:'worker',namespace:'obsidian-test-worker'}));
+  b.onLoad({filter:/.*/,namespace:'obsidian-test-worker'},()=>({loader:'js',contents:'export default "";'}));
+  b.onResolve({filter:/^obsidian$/},()=>({path:'test',namespace:'obsidian-test'}));
+  b.onLoad({filter:/.*/,namespace:'obsidian-test'},()=>({loader:'js',contents:`
+    export class FileView {constructor(leaf){this.app=leaf.app;this.contentEl=leaf.contentEl;}}
+    export class Scope {register(){}}
+    export class Notice {constructor(s){throw Error(s)}}
+    export class Plugin {
+      constructor(app,storage){this.app=app;this.storage=storage;}
+      async loadData(){return structuredClone(this.storage.value);}
+      async saveData(value){this.storage.value=structuredClone(value);this.storage.writes++;}
+      registerView(){} registerExtensions(){} addRibbonIcon(){} addCommand(){} registerEvent(){}
+      registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(){}
+    }
+    export class Modal{} export class PluginSettingTab{}
+    export class Setting{
+      constructor(host){this.row=host.createDiv();}
+      setName(name){this.name=name;this.row.createSpan({text:name});return this;}
+      addToggle(fn){const input=this.row.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
+        const field={setValue(value){input.checked=value;return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
+        fn(field);return this;}
+    }
+    export class FuzzySuggestModal{} export class Menu{} export class TFile{} export class FileSystemAdapter{}
+    export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
+  `}));
+}};
+const source=`
+ import {PenbookView} from './src/view'; import {DEFAULT_INK,newPage,item,stroke} from './src/model';
+ import PenbookPlugin from './src/main';
+ const check=(ok,msg)=>{if(!ok)throw Error(msg);};
+ const tick=()=>new Promise(ok=>requestAnimationFrame(()=>requestAnimationFrame(ok)));
+ const wait=async(condition,msg)=>{const end=performance.now()+7000;while(!condition()&&performance.now()<end)await new Promise(ok=>setTimeout(ok,10));check(condition(),msg);};
+ const set=(el,o={})=>{if(typeof o==='string')o={cls:o};if(o.cls)el.className=o.cls;if(o.text)el.textContent=o.text;for(const [k,v]of Object.entries(o.attr??{}))el.setAttribute(k,v);return el;};
+ const el=(tag,o)=>set(document.createElement(tag),o);
+ window.createEl=el;window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
+ Object.defineProperties(HTMLElement.prototype,{doc:{get(){return this.ownerDocument;}},win:{get(){return this.ownerDocument.defaultView;}}});
+ Element.prototype.createSvg=function(tag){const a=createSvg(tag);this.append(a);return a;};
+ Object.assign(HTMLElement.prototype,{
+   createEl(tag,o){const e=el(tag,o);this.append(e);return e;},createDiv(o){return this.createEl('div',o);},createSpan(o){return this.createEl('span',o);},
+   addClass(...names){this.classList.add(...names);},removeClass(...names){this.classList.remove(...names);},
+   hasClass(n){return this.classList.contains(n);},toggleClass(n,enabled){this.classList.toggle(n,enabled);},
+   setCssProps(props){for(const [k,v]of Object.entries(props))this.style.setProperty(k,v);},setText(s){this.textContent=s;},empty(){this.replaceChildren();}
+ });
+ // Synthetic pointer events do not establish a trusted pointer in Chromium.
+ // Only capture is replaced; all Penbook handlers, mapping and commits are real.
+ HTMLElement.prototype.setPointerCapture=function(){};
+ const pointer=(el,type,id,x,y,pressure=.5,kind='pen')=>{
+  const e=new PointerEvent(type,{pointerId:id,clientX:x,clientY:y,button:0,buttons:type==='pointerup'?0:1,pointerType:kind,bubbles:true,cancelable:true,pressure});
+  el.dispatchEvent(e);
+ };
+ const run=async()=>{
+   const content=el('div');document.body.append(content);
+   const app={scope:{},workspace:{on:()=>{}},vault:{on:()=>{}}},storage={value:{inkProfiles:{fountain:{...DEFAULT_INK,fill:true}}},writes:0};
+   const plugin=new PenbookPlugin(app,storage);await plugin.onload();
+   const v=new PenbookView({app,contentEl:content},plugin);
+   v.valid=true;v.layout='single';v.root=content.createDiv('pb-root');v.root.style.cssText='width:680px;height:560px';
+   v.contextRow=v.root.createDiv('pb-context-row');v.contextWrap=v.contextRow.createDiv('pb-context-wrap');v.contextEl=v.contextWrap.createDiv('pb-toolbar');
+   v.stage=v.root.createDiv('pb-stage');v.pagesEl=v.stage.createDiv('pb-pages');
+   v.drawSidebar=()=>{};v.drawFooter=()=>{};v.updateHistory=()=>{};
+   const blank=newPage('blank');
+   v.book.pages.push(blank);
+   const p=v.book.pages[0];Object.assign(p,{width:500,height:640,paper:'blank'});
+   const legacy={...item('shape',25,20,64,33,'#336699'),shape:'rectangle',fill:true},otherBox={...item('shape',196,47,46,39,'#6430ae'),shape:'ellipse',rotation:12};
+   p.items.push(legacy,otherBox);
+   v.drawPages();await tick();
+   const panel=()=>document.querySelector('.pb-popover');
+   const button=(root,text)=>{const b=Array.from(root.querySelectorAll('button')).find(x=>x.textContent.trim()===text);check(b,'button '+text);return b;};
+   const byLabel=(root,title)=>root.querySelector('[aria-label="'+title+'"]');
+   const mode=(panel,title,value)=>{const input=byLabel(panel,title);check(input,'mode '+title);input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));};
+   const changeFill=(menu,title,value,color)=>{
+     mode(menu,title,value);const picker=byLabel(menu,'填充色');
+     if(color){check(!picker.parentElement.hidden,'picker only when custom');picker.value=color;}
+     else check(picker.parentElement.hidden,'native picker hidden for other modes');
+     button(menu,'应用填充').click();
+   };
+   const screen=(x,y)=>{const box=v.surfaces[0].sheet.getBoundingClientRect();return [box.left+box.width*x/500,box.top+box.height*y/640];};
+   const send=(ev,id,x,y)=>pointer(v.surfaces[0].ui,ev,id,...screen(x,y));
+   const clickAt=(id,x,y)=>{send('pointerdown',id,x,y);send('pointerup',id,x,y);};
+   const shapeMenu=()=>{const b=byLabel(v.contextEl,'图形填充与翻转');check(b,'one selection style entry');b.click();return panel();};
+   v.setTool('shape');await tick();
+   byLabel(v.contextEl,'图形设置').click();
+   check(byLabel(panel(),'新图形填充').value==='inherit','legacy ink fill becomes default visually, no settings writes');
+   const old=JSON.stringify(legacy),h0=v.undoStack.length;
+   changeFill(panel(),'新图形填充','custom','#fe6001');await tick();
+   check(JSON.stringify(legacy)===old&&v.undoStack.length===h0&&storage.value.shapeFill.color==='#fe6001'&&storage.value.inkProfiles.fountain.fill===true,'default settings save no prior note or pen settings');
+   byLabel(v.contextEl,'矩形').click();
+   send('pointerdown',41,40,115);send('pointermove',41,144,169);send('pointerup',41,144,169);await tick();
+   const fresh=p.items.at(-1),h1=v.undoStack.length;
+   check(fresh.id!==legacy.id&&fresh.kind==='shape'&&fresh.fillColor==='#fe6001'&&fresh.color!==fresh.fillColor&&h1===h0+1,'new manual closed shape uses independent fill color');
+   byLabel(v.contextEl,'Auto Shape · 自动识别手绘图形').click();
+   send('pointerdown',60,260,129);send('pointermove',60,350,129);send('pointermove',60,350,184);send('pointermove',60,260,184);send('pointermove',60,260,129);send('pointerup',60,260,129);await tick();
+   check(p.items.at(-1).shape==='rectangle'&&p.items.at(-1).fillColor==='#fe6001','release-fit closed shape uses same preference');
+   v.setTool('pen');await tick();send('pointerdown',53,220,185);send('pointermove',53,311,185);
+   await wait(()=>v.gesture?.holdMarker,'pen hold still works');
+   send('pointerup',53,311,185);await tick();
+   check(p.items.at(-1).shape==='line'&&!p.items.at(-1).fill&&!p.items.at(-1).fillColor,'writing assistance never inherits shape-tool fill');
+   v.setTool('lasso');await tick();clickAt(44,88,140);await tick();
+   check(v.selection.has(fresh.id),'actual lasso hit selects new shape');
+   const h2=v.undoStack.length;
+   changeFill(shapeMenu(),'选区填充','custom','#22b633');await tick();
+   const vector=v.surfaces[0].vectorInk.el;
+   await wait(()=>!!vector.querySelector('[fill="#22b633"]'),'color-only mutation invalidates live vector node');
+   check(v.undoStack.length===h2+1&&fresh.fillColor==='#22b633'&&storage.value.shapeFill.color==='#fe6001','selected color changed once, new-shape default not affected');
+   changeFill(shapeMenu(),'选区填充','inherit');await tick();
+   check(fresh.fill&&!('fillColor'in fresh),'inherit removes override only');
+   changeFill(shapeMenu(),'选区填充','none');await tick();
+   check(!fresh.fill&&!('fillColor'in fresh),'none removes fill and override');
+   const token='group-fixture';fresh.group=token;otherBox.group=token;fresh.rotation=24;
+   v.selection=new Set([fresh.id]);v.drawContext();await tick();
+   const staleBook=JSON.stringify(p.items),n=v.undoStack.length;
+   let stale=shapeMenu();v.selection=new Set([legacy.id]);button(stale,'水平翻转（左右）').click();await tick();
+   check(v.undoStack.length===n&&JSON.stringify(p.items)===staleBook,'stale selection cannot mutate either shape');
+   v.selection=new Set([fresh.id]);v.drawContext();await tick();
+   stale=shapeMenu();v.index=1;button(stale,'垂直翻转（上下）').click();v.index=0;await tick();
+   check(v.undoStack.length===n&&JSON.stringify(p.items)===staleBook,'stale page cannot mutate either shape');
+   v.selection=new Set([fresh.id]);v.drawContext();await tick();
+   stale=shapeMenu();otherBox.locked=true;button(stale,'水平翻转（左右）').click();await tick();
+   check(v.undoStack.length===n&&!fresh.shapeMirror&&!otherBox.shapeMirror,'late lock blocks entire stale action');
+   v.drawContext();check(!byLabel(v.contextEl,'图形填充与翻转'),'locked member hides entry');
+   delete otherBox.locked;
+   const mix=stroke([[7,9,.5],[21,12,.5]],'#224401',2,'ballpoint');mix.group=token;p.items.push(mix);v.drawContext();
+   check(!byLabel(v.contextEl,'图形填充与翻转'),'mixed group not offered partial edit');
+   p.items.pop();v.drawContext();await tick();
+   button(shapeMenu(),'水平翻转（左右）').click();await tick();
+   check(v.undoStack.length===n+1&&fresh.shapeMirror===1&&otherBox.shapeMirror===1&&fresh.rotation===-24&&legacy.rotation===0,'complete rotated group mirrors once without mutating independent rectangle');
+   button(shapeMenu(),'垂直翻转（上下）').click();await tick();
+   check(v.undoStack.length===n+2&&fresh.shapeMirror===3&&otherBox.shapeMirror===3,'second axis composes predictably');
+   v.render=()=>{};await v.undo();
+   const reopened=v.book.pages[0].items;
+   check(reopened.find(o=>o.id===fresh.id).shapeMirror===1&&reopened.find(o=>o.id===otherBox.id).shapeMirror===1,'one Undo restores entire group atomically');
+   const loaded=new PenbookPlugin(app,storage);await loaded.onload();
+   check(loaded.settings.shapeFill.color==='#fe6001','shape preference survives plugin reload');
+   v.releaseSurfaces();await v.pdfs.clear();
+ };
+ run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
+`;
+const {outputFiles:[bundle]}=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',external:['node:*','fs','path'],loader:{'.svg':'text'},plugins:[stub,pdfWorkerSourcePlugin,await pdfAssetsPlugin()]});
+const styles=await readFile('styles.css','utf8'),dir=await mkdtemp(join(tmpdir(),'penbook-shape-ui-'));
+let result;const done=new Promise(ok=>result=ok);
+const server=createServer(async(req,res)=>{
+  if(req.url==='/result'){const chunks=[];for await(const chunk of req)chunks.push(chunk);result(Buffer.concat(chunks).toString());res.end('ok');return;}
+  if(req.url==='/test.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.contents);return;}
+  if(req.url==='/style.css'){res.setHeader('Content-Type','text/css');res.end(styles);return;}
+  if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><script defer src="/test.js"></script>');return;}
+  res.writeHead(404).end();
+});
+try{
+  await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0.0.1',ok);});
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
+  let log='';proc.stderr.setEncoding('utf8').on('data',s=>log+=s);
+  const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});
+  let stop;
+  try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
+  finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
+  console.log('PASS shape-style UI: three fill modes, no pen-default rewrite, group mirror, stale locks/pages/selections, vector refresh and undo.');
+}finally{server.close();await rm(dir,{recursive:true,force:true});}

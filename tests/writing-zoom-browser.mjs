@@ -403,7 +403,7 @@ const source=`
    check(fp.items.at(-1).shape==='arrow','manual arrow still draws unchanged');
    f.contextEl.querySelector('[aria-label="Auto Shape · 自动识别手绘图形"]').click();
    send('pointerdown',85,44,387);send('pointermove',85,145,387);send('pointerup',85,145,387);await tick();
-   check(fp.items.at(-1).shape==='line'&&fp.items.at(-1).fill,'dedicated Auto Shape still fits immediately and honors fill');
+   check(fp.items.at(-1).shape==='line'&&!fp.items.at(-1).fill,'dedicated Auto Shape still fits open lines immediately without fill');
    f.contextEl.querySelector('[aria-label="图形设置"]').click();await tick();
    const togglePanel=document.querySelector('.pb-popover');
    const holdToggle=togglePanel.querySelector('[aria-label="书写时停笔识别图形"]');

@@ -1,3 +1,4 @@
+import {shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA} from './shape-style';
 import { specializedNibWidth } from './ink-nibs';
 import { PDFDocument, PDFPage, PDFName, PDFHexString, PDFString, PDFRef, PDFObject } from 'pdf-lib';
 import { Item, Page, Notebook } from './model';
@@ -20,7 +21,7 @@ export function applyPdfCrop(out:PDFPage,page:Page){
   const c=page.backgroundCrop;if(!c)return;const box=out.getCropBox(),r=out.getRotation().angle,a=unitToPdf(c.x,c.y,box,r),b=unitToPdf(c.x+c.w,c.y+c.h,box,r);
   out.setCropBox(Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.abs(b[0]-a[0]),Math.abs(b[1]-a[1]));
 }
-const world=(o:Item,x:number,y:number):[number,number]=>{const a=o.rotation*Math.PI/180,dx=x*o.w/o.bw-o.w/2,dy=y*o.h/o.bh-o.h/2;return[o.x+o.w/2+dx*Math.cos(a)-dy*Math.sin(a),o.y+o.h/2+dx*Math.sin(a)+dy*Math.cos(a)];};
+const world=(o:Item,x:number,y:number):[number,number]=>{const a=o.rotation*Math.PI/180,[mx,my]=shapeMirrorSigns(o),dx=(x*o.w/o.bw-o.w/2)*mx,dy=(y*o.h/o.bh-o.h/2)*my;return[o.x+o.w/2+dx*Math.cos(a)-dy*Math.sin(a),o.y+o.h/2+dx*Math.sin(a)+dy*Math.cos(a)];};
 const rgb=(color:string)=>/^#[0-9a-f]{6}$/i.test(color)?[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255):[0,0,0];
 const number=(value:number)=>Math.abs(value)<.000001?'0':value.toFixed(6).replace(/\.?0+$/,'');
 const path=(points:number[][],close=false)=>points.map((p,i)=>`${number(p[0])} ${number(p[1])} ${i?'l':'m'}`).join('\n')+(close?'\nh':'');
@@ -49,14 +50,15 @@ function vectorAppearance(o:Item,renderer:Renderer):string|undefined{
   else if(o.shape==='polygon'||o.shape==='polyline')d=path(o.points??[],o.shape==='polygon');
   else if(o.shape==='diamond')d=path([[w/2,0],[w,h/2],[w/2,h],[0,h/2]],true);
   else{const a=o.points?.[0]??[0,0],b=o.points?.[1]??[w,h],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);d=path([a,b]);if(o.shape==='arrow')d+='\n'+path([[b[0]-16*Math.cos(angle-.45),b[1]-16*Math.sin(angle-.45)],b,[b[0]-16*Math.cos(angle+.45),b[1]-16*Math.sin(angle+.45)]]);}
-  return ops+(o.fill&&!['line','arrow'].includes(o.shape??'')?`q /Fill gs ${d} f Q\n`:'')+d+'\nS';
+  const fill=shapeFill(o),paint=fill!==undefined&&fill!==o.color?`${rgb(fill).join(' ')} rg `:'';
+  return ops+(fill!==undefined?`q /Fill gs ${paint}${d} f Q\n`:'')+d+'\nS';
 }
 export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Page,o:Item,book:Notebook,renderer:Renderer):Promise<AnnotationArchive['pages'][number]['annotations'][number]>{
   const map=(x:number,y:number)=>unitToPdf(x/page.width,y/page.height,target.getCropBox(),target.getRotation().angle);
   const local=(x:number,y:number)=>{const p=world(o,x,y);return map(p[0],p[1]);};
   const width=specializedSolidNib(o)?specializedNibWidth(o.width):o.width??2,pad=Math.max(2,width),corners=[local(-pad,-pad),local(o.bw+pad,-pad),local(o.bw+pad,o.bh+pad),local(-pad,o.bh+pad)],rect=[Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1])),Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))];
   const origin=local(0,0),a=local(1,0),b=local(0,1),matrix=[a[0]-origin[0],a[1]-origin[1],b[0]-origin[0],b[1]-origin[1],...origin];
-  const opacity=o.opacity*(o.kind==='tape'&&o.revealed?0.16:1),vector=vectorAppearance(o,renderer);let stream='',resources:PdfDictionary={ExtGState:{Opacity:{Type:'ExtGState',ca:opacity,CA:opacity},Fill:{Type:'ExtGState',ca:opacity*.2,CA:opacity},Multiply:{Type:'ExtGState',BM:'Multiply'}}};
+  const opacity=o.opacity*(o.kind==='tape'&&o.revealed?0.16:1),vector=vectorAppearance(o,renderer);let stream='',resources:PdfDictionary={ExtGState:{Opacity:{Type:'ExtGState',ca:opacity,CA:opacity},Fill:{Type:'ExtGState',ca:opacity*SHAPE_FILL_ALPHA,CA:opacity},Multiply:{Type:'ExtGState',BM:'Multiply'}}};
   if(vector!==undefined)stream=`q /Opacity gs ${matrix.map(number).join(' ')} cm\n${vector}\nQ`;
   else{
     const screen=[world(o,-pad,-pad),world(o,o.bw+pad,-pad),world(o,o.bw+pad,o.bh+pad),world(o,-pad,o.bh+pad)],sx=Math.min(...screen.map(p=>p[0])),sy=Math.min(...screen.map(p=>p[1])),sw=Math.max(...screen.map(p=>p[0]))-sx,sh=Math.max(...screen.map(p=>p[1]))-sy,scale=Math.min(1.5,Math.sqrt(1_000_000/(sw*sh)));
@@ -89,7 +91,7 @@ export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Pa
   const native:Record<string,unknown>={subtype,color:rgb(o.color).map(v=>Math.round(v*255)),width:o.kind==='link'?0:width,modificationDate:null,rotation:0};
   if(extra.InkList){native.inkLists=extra.InkList;native.opacity=opacity;}
   if(extra.QuadPoints){native.quadPoints=extra.QuadPoints;if(subtype==='Highlight')native.opacity=opacity;}
-  if(extra.L)native.lineCoordinates=extra.L;
+  if(extra.L){native.lineCoordinates=extra.L;native.lineEndings=extra.LE??['None','None'];}
   if(extra.Vertices)native.vertices=extra.Vertices;
   if(o.kind==='text')native.fontSize=o.fontSize??22;
   if(o.kind==='link'&&o.target)native.url=o.target;

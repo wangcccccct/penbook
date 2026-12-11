@@ -20,7 +20,7 @@ export interface Item {
   pdfMarkup?:{subtype:string;contents?:string;author?:string;subject?:string;quadPoints?:Point[];lineEndings?:string[]};
   pdfNative?:{resource:string;page:number;id:string;subtype:string;matrix:number[];author?:string;subject?:string;fieldName?:string;baselineStyle?:string};
   crop?: { x: number; y: number; w: number; h: number };
-  ink?:InkProfile; strokeStyle?:StrokeStyle; fill?:boolean; backgroundColor?:string; lineHeight?:number; resolved?:boolean; revealed?:boolean;
+  ink?:InkProfile; strokeStyle?:StrokeStyle; fill?:boolean; fillColor?:string; shapeMirror?:1|2|3; backgroundColor?:string; lineHeight?:number; resolved?:boolean; revealed?:boolean;
 }
 export interface Page {
   id: string; title: string; width: number; height: number; paper: Paper;

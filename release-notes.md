@@ -1,7 +1,7 @@
-# Penbook 0.3.17
+# Penbook 0.3.18
 
-- Open **页面录音** in the page menu. Recording requires an explicit click and microphone permission. Stop and preview before saving; switching pages or tabs discards unsaved audio.
-- Saved recordings are separate vault attachments in `Penbook Audio/`. Playback is local, and recordings are not embedded in notebooks, templates, or PDF exports. Your vault's existing sync settings may sync the audio file.
-- Removing the page link or undoing it keeps the attachment file. Recording depends on microphone access and format support in Obsidian.
+- Pick no fill, use the outline color, or choose a separate fill for closed shapes. Flip selected editable shapes horizontally or vertically in one undoable action.
+- Keep PNG selection bounds and vector/PDF exports correct for asymmetric flipped shapes. On reimport, prefer externally edited native line geometry over archived Penbook data.
+- Older versions can open the notebook but may not display the new fill and mirror styling.
 
 Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.

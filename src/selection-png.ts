@@ -1,3 +1,4 @@
+import {shapeMirrorSigns} from './shape-style';
 import type {Item, Notebook, Page} from './model';
 import type {Renderer} from './render';
 
@@ -9,7 +10,7 @@ export function selectionCrop(page:Pick<Page,'width'|'height'>,items:readonly It
   const all:Extent={left:Infinity,top:Infinity,right:-Infinity,bottom:-Infinity};
   for(const o of items){
     if(![o.x,o.y,o.w,o.h,o.bw,o.bh,o.rotation].every(Number.isFinite)||Math.min(o.w,o.h,o.bw,o.bh)<=0)throw Error('选区中有尺寸无效的对象，请重新选择。');
-    const xScale=o.w/o.bw,yScale=o.h/o.bh,a=o.rotation*Math.PI/180,c=Math.cos(a),s=Math.sin(a);
+    const xScale=o.w/o.bw,yScale=o.h/o.bh,a=o.rotation*Math.PI/180,c=Math.cos(a),s=Math.sin(a),[mx,my]=shapeMirrorSigns(o);
     const stylusStyle=o.strokeStyle??o.ink?.style??'solid';
     const outlines=o.kind==='stroke'&&stylusStyle==='solid'?(o.frozenInk??(renderer?[renderer.strokeOutline(o)]:[])):[];
     const paths=outlines.some(ring=>ring.length)?outlines:[o.points??[]];
@@ -25,7 +26,7 @@ export function selectionCrop(page:Pick<Page,'width'|'height'>,items:readonly It
     const pad=o.kind==='stroke'||o.kind==='tape'?(outlines.some(ring=>ring.length)?0:penWidth/2):o.kind==='shape'||o.kind==='table'?penWidth/2:0;
     if(!Number.isFinite(pad)||pad<0)throw Error('选区中有笔宽无效的对象。');
     for(const x of[extent.left-pad,extent.right+pad])for(const y of[extent.top-pad,extent.bottom+pad]){
-      const dx=x*xScale-o.w/2,dy=y*yScale-o.h/2;
+      const dx=(x*xScale-o.w/2)*mx,dy=(y*yScale-o.h/2)*my;
       const px=o.x+o.w/2+dx*c-dy*s,py=o.y+o.h/2+dx*s+dy*c;
       all.left=Math.min(all.left,px);all.right=Math.max(all.right,px);all.top=Math.min(all.top,py);all.bottom=Math.max(all.bottom,py);
     }

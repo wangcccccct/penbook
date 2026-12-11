@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.18
+
+- Give closed shapes a separate fill color and flip editable selections on the page axes.
+- Preserve exact PDF line and arrow geometry on reimport without replacing external native edits, and keep PNG exports of mirrored objects in bounds.
+
 ## 0.3.17
 
 - Add opt-in page recordings with local preview and playback. Audio is saved as separate vault attachments, never embedded in PDF exports or templates.

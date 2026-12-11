@@ -1,3 +1,4 @@
+import { shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA } from './shape-style';
 import { getStroke } from 'perfect-freehand';
 import { Item, Notebook, resourceUrl, nativeTextStyle } from './model';
 import { Renderer, usesMultiply } from './render';
@@ -9,7 +10,9 @@ const number=(value:number)=>Math.abs(value)<.000001?'0':value.toFixed(6).replac
 const ringPath=(rings:number[][][])=>rings.map(points=>points.map((p,i)=>`${i?'L':'M'}${number(p[0])},${number(p[1])}`).join(' ')+'Z').join(' ');
 export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderingContext2D,id:string,displayImage?:string):string {
   const w=o.bw,h=o.bh,color=escapeXml(o.color),width=o.width??2;
-  const transform=`translate(${o.x+o.w/2} ${o.y+o.h/2}) rotate(${o.rotation}) translate(${-o.w/2} ${-o.h/2}) scale(${o.w/w} ${o.h/h})`;
+  const [mx,my]=shapeMirrorSigns(o);
+  const mirror=mx<0||my<0?`translate(${mx<0?o.w:0} ${my<0?o.h:0}) scale(${mx} ${my}) `:'';
+  const transform=`translate(${o.x+o.w/2} ${o.y+o.h/2}) rotate(${o.rotation}) translate(${-o.w/2} ${-o.h/2}) ${mirror}scale(${o.w/w} ${o.h/h})`;
   const dash=o.strokeStyle??o.ink?.style??'solid',stroke=`stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${dash==='solid'?'':` stroke-dasharray="${dash==='dashed'?`${width*4} ${width*2}`:`0.1 ${width*2}`}"`}`;
   let content='',defs='';
   const clipped=(body:string,x=0,y=0,cw=w,ch=h,key=id)=>{
@@ -37,7 +40,7 @@ export function itemSvg(o:Item,book:Notebook,renderer:Renderer,ctx:CanvasRenderi
     const c=o.crop??{x:0,y:0,w:1,h:1};
     content=`<svg width="${w}" height="${h}" viewBox="${c.x} ${c.y} ${c.w} ${c.h}" preserveAspectRatio="none" overflow="hidden"><image width="1" height="1" preserveAspectRatio="none" href="${escapeXml(displayImage??resourceUrl(resource))}"/></svg>`;
   }else if(o.kind==='shape'){
-    let d='';const filled=o.fill&&!['line','arrow'].includes(o.shape??''),paint=`fill="${filled?color:'none'}"${filled?' fill-opacity="0.2"':''} ${stroke}`;
+    let d='';const fill=shapeFill(o),paint=`fill="${fill===undefined?'none':escapeXml(fill)}"${fill===undefined?'':` fill-opacity="${SHAPE_FILL_ALPHA}"`} ${stroke}`;
     if(o.shape==='rectangle'||o.shape==='rounded')content=`<rect width="${w}" height="${h}"${o.shape==='rounded'?` rx="${Math.min(20,w/4,h/4)}"`:''} ${paint}/>`;
     else if(o.shape==='ellipse')content=`<ellipse cx="${w/2}" cy="${h/2}" rx="${w/2}" ry="${h/2}" ${paint}/>`;
     else {

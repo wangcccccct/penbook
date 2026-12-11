@@ -10,6 +10,7 @@ const source=String.raw`
 import {PDFs} from './src/pdf';
 import {item,newBook,stroke} from './src/model';
 import {Renderer} from './src/render';
+import {flipSelectedShapes} from './src/shape-style';
 import {paintSelectionPng,selectionCrop} from './src/selection-png';
 import {SelectionPngDialog} from './src/selection-png-dialog';
 window.createEl=tag=>document.createElement(tag);
@@ -55,6 +56,19 @@ const run=async()=>{
    check(JSON.stringify(book)===original,'source non-mutating');
  }
  const r=new Renderer(),book=newBook(),page=book.pages[0],object=item('shape',8,8,20,24,'black');
+ page.width=240;page.height=170;page.paper='blank';
+ const poly={...item('shape',63,53,105,52,'#281859'),shape:'polygon',rotation:31,bw:100,bh:65,points:[[4,5,.5],[27,7,.5],[22,23,.5],[3,14,.5]],fill:true,fillColor:'#65e000',width:3};
+ const arrow={...item('shape',60,51,98,54,'#bc3535'),shape:'arrow',rotation:-36,bw:120,bh:42,points:[[5,8,.5],[39,15,.5]],width:4,strokeStyle:'dashed'};
+ for(const variant of [poly,arrow])for(const side of ['horizontal','vertical']){
+   const mirrored=flipSelectedShapes([variant],side);
+   const result=await paintSelectionPng(document,page,book,mirrored,2,r,new AbortController().signal);
+   const png=await decode(result.blob),actual=pixels(png),full=await pdf.canvas({...page,items:mirrored},book,r,2,'ink');
+   const {left,top}=result.crop,placement=pixels(full,left*2,top*2,png.width,png.height);
+   const dx=difference(actual,placement),count=bytes=>bytes.filter((val,i)=>i%4===3&&val>0).length;
+   check(count(actual)>100&&count(actual)===count(pixels(full))&&dx[0]<.7,
+     'asymmetric mirrored '+variant.shape+' '+side+' crop preserves all ink '+JSON.stringify({crop:result.crop,dx,full:count(pixels(full)),cropInk:count(actual)}));
+ }
+
  await rejects(()=>selectionCrop(page,[{...object,x:Infinity}],2),/无效/);
  await rejects(()=>selectionCrop(page,[{...object,x:-80}],2),/页面内/);
  await rejects(()=>selectionCrop({width:20000,height:20000},[{...object,w:5000,h:5000}],4),/过大/);

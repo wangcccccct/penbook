@@ -1,3 +1,4 @@
+import {normalizeShapeFillStyle,type ShapeFillStyle} from './shape-style';
 import {copyInkProfile,readInkPresets,type InkPreset} from './ink-presets';
 import {normalizeWritingLines,type WritingLineSettings} from './writing-zoom';
 import {defaultLassoFilters,lassoFiltersOf,lassoModeOf,type LassoFilters,type LassoMode} from './lasso-options';
@@ -23,6 +24,7 @@ export interface Preferences {
   penFavorites:InkPreset[]; inkNibProfiles:Partial<Record<'flat'|'gel',InkProfile>>;
   lassoMode:LassoMode; lassoFilters:LassoFilters;
   writingLines?:WritingLineSettings;
+  shapeFill?:ShapeFillStyle;
   library?:LibraryState;
   penEnabled:boolean;scratchErase:boolean; scrollDirection:'vertical'|'horizontal'; showResolved:boolean;
 }
@@ -38,6 +40,8 @@ export default class PenbookPlugin extends Plugin {
     const saved:unknown=await this.loadData();
     this.settings={...DEFAULTS,...(saved&&typeof saved==='object'?saved as Partial<Preferences>:{})};
     this.settings.scratchErase=this.settings.scratchErase===true;
+    const shapeFill=normalizeShapeFillStyle(this.settings.shapeFill);
+    if(shapeFill)this.settings.shapeFill=shapeFill;else delete this.settings.shapeFill;
     this.settings.presetColors=[...new Set([...this.settings.presetColors,...this.settings.customColors])];this.settings.inkProfiles={...this.settings.inkProfiles};this.settings.colorHistory=[...this.settings.colorHistory];
     this.settings.lassoMode=lassoModeOf(this.settings.lassoMode);this.settings.lassoFilters=lassoFiltersOf(this.settings.lassoFilters);
     this.settings.writingLines=normalizeWritingLines(this.settings.writingLines);
