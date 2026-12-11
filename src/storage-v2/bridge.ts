@@ -1,5 +1,6 @@
 import type {AutoMigrationOptions,AutoMigrationResult} from './auto-migrate.mjs';
 import {t} from '../i18n';
+import {mobileHooks,mobileStore} from './mobile.mjs';
 import { App, Platform, FileSystemAdapter, TFile } from 'obsidian';
 import type { Notebook, Resource, Page } from '../model';
 import { parseBook } from '../model';
@@ -9,9 +10,10 @@ export interface Store{pin(id:string):void;book:Notebook;capture():unknown;save(
 interface Backend{autoMigrateV1(path:string,options?:AutoMigrationOptions):Promise<AutoMigrationResult>;recoverAutoMigration(path:string,options?:AutoMigrationOptions):Promise<AutoMigrationResult>;pageSearchText(p:Page):string;formatOf(path:string):Promise<'v1'|'v2'>;openDoc(path:string):Promise<Store>;createDoc(path:string,b:Notebook):Promise<void>;migrateV1(src:string,dest:string):Promise<void>;fileSource(path:string):Promise<ByteSource>;blobSource(f:Blob):ByteSource;unlockInterrupted(path:string):Promise<boolean>;snapshotStub(p:Page):Page|null;pendingPage(p:Page):unknown;sourceFor(r:Resource):ByteSource|undefined}
 let api:Backend|undefined;
 export const desktop=(app:App)=>Platform.isDesktopApp&&app.vault.adapter instanceof FileSystemAdapter;
-export const full=(app:App,path:string)=>(app.vault.adapter as FileSystemAdapter).getFullPath(path);
+export const full=(app:App,path:string)=>desktop(app)?(app.vault.adapter as FileSystemAdapter).getFullPath(path):path;
 export async function initializeDesktop(app:App){
-  if(!desktop(app)||api)return;
+  if(!desktop(app)){installHooks(mobileHooks);return;}
+  if(api)return;
   // esbuild keeps this module's initialization behind the desktop guard.
   const [doc,migration]=await Promise.all([import('./doc.mjs'),import('./auto-migrate.mjs')]);
   api={...doc,...migration};
@@ -21,15 +23,16 @@ export function backend(app:App){
   if(!desktop(app)||!api)throw Error('此端未提供安全的本地随机读取与原子写入，无法使用 V2 笔记本；原件未修改。');
   return api;
 }
-export async function kind(app:App,f:TFile){if(desktop(app))return backend(app).formatOf(full(app,f.path));if(f.stat.size>32*1024*1024)throw Error('此设备没有可靠的随机读取接口，不整包打开超过 32 MiB 的笔记本。');const raw=new Uint8Array(await app.vault.readBinary(f));return raw[0]===80&&raw[1]===75?'v2':'v1'}
+export function documentBackend(app:App){return desktop(app)?backend(app):mobileStore(app.vault.adapter)}
+export async function kind(app:App,f:TFile){if(desktop(app))return backend(app).formatOf(full(app,f.path));if(f.stat.size>32*1024*1024)throw Error('此笔记本超过移动端 32 MiB 读写上限；请在桌面端打开。');const raw=new Uint8Array(await app.vault.readBinary(f));return raw[0]===80&&raw[1]===75?'v2':'v1'}
 export async function legacy(app:App,f:TFile){if(f.stat.size>48*1024*1024)throw Error(t('旧笔记本太大，无法在当前入口读取。请在桌面端从文件列表重新打开。'));return parseBook(await app.vault.read(f))}
 function libraryMetadata(book:Notebook):Notebook {
   return {...book,pages:book.pages.map(p=>({...Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(p)).filter(([key])=>key!=='items').map(([key,entry])=>[key,entry.value])),items:[],indexedText:searchText(p)} as unknown as Page)),resources:{}};
 }
 export async function metadata(app:App,f:TFile){
   if(await kind(app,f)!=='v2')return libraryMetadata(await legacy(app,f));
-  const s=await backend(app).openDoc(full(app,f.path));
+  const s=await documentBackend(app).openDoc(full(app,f.path));
   try{return libraryMetadata(s.book);}finally{await s.close();}
 }
 
-export async function readNotebook<T>(app:App,file:TFile,fn:(b:Notebook)=>Promise<T>){if(await kind(app,file)!=='v2')return fn(await legacy(app,file));const store=await backend(app).openDoc(full(app,file.path));try{return await fn(store.book)}finally{await store.close()}}
+export async function readNotebook<T>(app:App,file:TFile,fn:(b:Notebook)=>Promise<T>){if(await kind(app,file)!=='v2')return fn(await legacy(app,file));const store=await documentBackend(app).openDoc(full(app,file.path));try{return await fn(store.book)}finally{await store.close()}}

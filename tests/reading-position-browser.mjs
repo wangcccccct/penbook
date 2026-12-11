@@ -41,6 +41,7 @@ const stub={name:'obsidian-test',setup:b=>{
 }};
 const source=`
  import {PenbookView} from './src/view';
+ import {documentBackend} from './src/storage-v2/bridge';
  import PenbookPlugin from './src/main';
  import {TFile} from 'obsidian';
  import {Library} from './src/library';
@@ -94,6 +95,22 @@ const source=`
      try{await view.onLoadFile(docFile);if(deep){check(view.index===0,'explicit route bypasses reading cache before first render');view.goToId('pg-2');}}finally{release?.();}
      return leaf;
    };
+   if(${process.argv.includes('--mobile-v2')}) {
+     const fs=new Map();let clock=10;const mk=b=>({b:new Uint8Array(b).slice(),time:++clock});const adapter={
+       stat:async p=>fs.has(p)?{type:'file',size:fs.get(p).b.length,mtime:fs.get(p).time}:null,exists:async p=>fs.has(p),
+       readBinary:async p=>fs.get(p).b.slice().buffer,writeBinary:async(p,b)=>{if(fs.has(p))throw Error('overwrite');fs.set(p,mk(b));},
+       rename:async(a,b)=>{if(fs.has(b))throw Error('collision');fs.set(b,fs.get(a));fs.delete(a);},remove:async p=>fs.delete(p),
+       appendBinary:async(p,b)=>{const prev=fs.get(p).b,out=new Uint8Array(prev.length+b.byteLength);out.set(prev);out.set(new Uint8Array(b),prev.length);fs.set(p,mk(out));}
+     };vault.adapter=adapter;vault.readBinary=f=>adapter.readBinary(f.path);
+     await documentBackend(app).createDoc(file.path,book);file.stat=await adapter.stat(file.path);
+     const leaf=await viewOf({layout:'single'}),v=leaf.view;check(v.valid&&v.store,'actual mobile open V2: '+leaf.contentEl.textContent);
+     const surf=v.surfaces.find(s=>s.page===v.page);await wait(()=>surf.visible&&surf.ui.width>1,'surface');
+     const bounds=surf.ui.getBoundingClientRect(),paint=(type,i)=>pointer(surf.ui,type,23,bounds.left+90+i*12,bounds.top+80+i*3);
+     paint('pointerdown',0);paint('pointermove',1);paint('pointerup',2);await wait(()=>v.page.items.length===1,'ink');
+     const id=v.page.items[0].id;await v.onUnloadFile(file);await v.onLoadFile(file);
+     check(v.valid&&v.page.items.length===1&&v.page.items[0].id===id,'saved stroke survives actual mobile-mode close/open');
+     await v.onUnloadFile(file);return;
+   }
    const viewport=v=>v.readingViewport();
    const pose=(v,id)=>{
       const sheet=v.surfaces.find(x=>x.page.id===id)?.sheet,rect=sheet?.getBoundingClientRect(),vp=viewport(v);
@@ -282,5 +299,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS real reader restore: sessions, two notebooks, actual used pen+preset/nib, zoom, stable page, explicit jump, local opt-out, clear and rename/delete.');
+  if(process.argv.includes('--mobile-v2'))console.log('PASS mobile-mode plug-in onload, V2 open, pen input, save on close, reopen in browser without Node.js');else console.log('PASS real reader restore: sessions, two notebooks, actual used pen+preset/nib, zoom, stable page, explicit jump, local opt-out, clear and rename/delete.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

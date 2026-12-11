@@ -41,7 +41,7 @@ import {hasRoundPenContact} from './ballpoint-tap';
 import { InkMetrics } from './ink-metrics';
 import {unloaded} from './storage-v2/hooks';
 import {findHitObject,indexPage,matchPage,normalizeQuery,type PageHit,type PageSearchIndex} from './search';
-import {backend,desktop,full,kind,readNotebook,type Store,type ByteSource} from './storage-v2/bridge';
+import {documentBackend,full,kind,readNotebook,type Store,type ByteSource} from './storage-v2/bridge';
 import { FileView, WorkspaceLeaf, Platform, Notice, Menu, TFile, normalizePath, Setting, Scope } from 'obsidian';
 import PenbookPlugin, { PAPERS } from './main';
 import { Notebook, Page, Item, Point, Pen, Shape, Paper, InkProfile, Resource, DEFAULT_INK, uid, clone, newBook, newPage, parseBook, item, stroke, contains, localPoint, encode, decode } from './model';
@@ -219,7 +219,7 @@ export class PenbookView extends FileView {
       const format=await this.plugin.prepareNotebookOpen(this,file,here);
       if(!here())return;
       if(format==='v2'){
-        const store=await backend(this.app).openDoc(full(this.app,path));
+        const store=await documentBackend(this.app).openDoc(full(this.app,path));
         if(!here()){await store.close();return;}
         this.store=store;this.book=store.book;
         for(const p of this.book.pages){p.tags??=[];p.pdfText??='';p.ocr??='';p.spacing??=28;}
@@ -3342,7 +3342,7 @@ export class PenbookView extends FileView {
   }
   private pageUrl(path:string,id:string){return `obsidian://penbook?vault=${encodeURIComponent(this.app.vault.getName())}&file=${encodeURIComponent(path)}&page=${id}`;}
   private async transferPage(move:boolean){const book=this.book,page=this.page,sourcePath=this.file?.path??'',destination=await pickFile(this.app,f=>f.extension==='penbook'&&f.path!==sourcePath,t("选择目标笔记本"));if(!destination||this.book!==book||!book.pages.includes(page))return;let copiedId='';
-    if(await kind(this.app,destination)==='v2'){const store=await backend(this.app).openDoc(full(this.app,destination.path));try{const [p]=copyPages([page],book,store.book,id=>this.pageUrl(sourcePath,id));copiedId=p.id;store.book.pages.push(p);store.book.modified=new Date().toISOString();await store.save(store.capture())}finally{await store.close()}}
+    if(await kind(this.app,destination)==='v2'){const store=await documentBackend(this.app).openDoc(full(this.app,destination.path));try{const [p]=copyPages([page],book,store.book,id=>this.pageUrl(sourcePath,id));copiedId=p.id;store.book.pages.push(p);store.book.modified=new Date().toISOString();await store.save(store.capture())}finally{await store.close()}}
     else {if(destination.stat.size>48*1024*1024)throw Error(t("目标笔记本仍是较大的旧格式。请先在桌面端从文件列表打开它。"));await this.app.vault.process(destination,data=>{const target=parseBook(data),[copied]=copyPages([page],book,target,id=>this.pageUrl(sourcePath,id));copiedId=copied.id;target.pages.push(copied);target.modified=new Date().toISOString();return JSON.stringify(target);});}
     if(move&&this.book===book){const before=this.snapshot();book.pages.splice(book.pages.indexOf(page),1);for(const p of book.pages)for(const link of p.pdfLinks??[])if(link.page===page.id){link.url=this.pageUrl(destination.path,copiedId);delete link.page;}if(!book.pages.length)book.pages.push(newPage());this.index=Math.min(this.index,book.pages.length-1);this.changed(before);this.render();}new Notice(move?t("页面已移动"):t("页面已复制"));
   }
@@ -3354,8 +3354,8 @@ export class PenbookView extends FileView {
     add('从另一个 Penbook 合并页面',()=>this.mergeNotebook());add('从模板文件添加页面',()=>this.loadTemplate());add('图片作为纸张背景',()=>this.importImageBackground());
     this.showMenu(menu);
   }
-  async importVaultFile(file:TFile,replaceEmpty=false){if(file.extension==='pdf'&&this.store){const src=await backend(this.app).fileSource(full(this.app,file.path));return this.importStream(src,file.name,replaceEmpty)}if(file.stat.size>32*1024*1024)throw Error(t("大文件请先使用桌面 V2 笔记本"));const book=this.book,bytes=new Uint8Array(await this.app.vault.readBinary(file));if(this.closed||this.book!==book)throw new Error(t("笔记本已切换，导入已取消"));await this.importBytes(bytes,file.name,file.extension==='pdf'?'application/pdf':file.extension==='jpg'||file.extension==='jpeg'?'image/jpeg':`image/${file.extension}`,replaceEmpty);}
-  private async importFile(file:File){if(this.store&&(file.type==='application/pdf'||/\.pdf$/i.test(file.name)))return this.importStream(backend(this.app).blobSource(file),file.name,false);if(file.size>32*1024*1024)throw Error(t("大文件请先使用桌面 V2 笔记本"));const book=this.book,bytes=new Uint8Array(await file.arrayBuffer());if(this.closed||this.book!==book)throw new Error(t("笔记本已切换，导入已取消"));await this.importBytes(bytes,file.name,file.type||(/\.pdf$/i.test(file.name)?'application/pdf':'image/png'));}
+  async importVaultFile(file:TFile,replaceEmpty=false){if(file.extension==='pdf'&&this.store){const src=await documentBackend(this.app).fileSource(full(this.app,file.path));return this.importStream(src,file.name,replaceEmpty)}if(file.stat.size>32*1024*1024)throw Error(t("大文件请先使用桌面 V2 笔记本"));const book=this.book,bytes=new Uint8Array(await this.app.vault.readBinary(file));if(this.closed||this.book!==book)throw new Error(t("笔记本已切换，导入已取消"));await this.importBytes(bytes,file.name,file.extension==='pdf'?'application/pdf':file.extension==='jpg'||file.extension==='jpeg'?'image/jpeg':`image/${file.extension}`,replaceEmpty);}
+  private async importFile(file:File){if(this.store&&(file.type==='application/pdf'||/\.pdf$/i.test(file.name)))return this.importStream(documentBackend(this.app).blobSource(file),file.name,false);if(file.size>32*1024*1024)throw Error(t("大文件请先使用桌面 V2 笔记本"));const book=this.book,bytes=new Uint8Array(await file.arrayBuffer());if(this.closed||this.book!==book)throw new Error(t("笔记本已切换，导入已取消"));await this.importBytes(bytes,file.name,file.type||(/\.pdf$/i.test(file.name)?'application/pdf':'image/png'));}
   private async importBytes(bytes:Uint8Array,name:string,mime:string,replaceEmpty=false){
     const isPdf=mime==='application/pdf'||/\.pdf$/i.test(name);if(!isPdf&&!mime.startsWith('image/'))throw new Error(t("仅支持 PDF 和图片"));
     await this.importResource({type:isPdf?'pdf':'image',name,mime:isPdf?'application/pdf':mime,data:encode(bytes),size:bytes.length},replaceEmpty);
@@ -3386,7 +3386,7 @@ export class PenbookView extends FileView {
       for(const k of keys)if(k){const r=source.resources[k];if(!r)throw Error(t("原页面引用的资源已经缺失。"));book.resources[k]=r;}
     }
     const folder=await this.plugin.folder(destination),name=titleName.replace(/[\\/:*?"<>|]/g,'-'),path=await this.plugin.unique(`${folder}/${name}.penbook`);
-    if(desktop(this.app))await backend(this.app).createDoc(full(this.app,path),book);else await this.app.vault.create(path,JSON.stringify(book));
+    await documentBackend(this.app).createDoc(full(this.app,path),book);
     new Notice(t("模板已保存：{0}",path));
   }
   private closePageAudio(){const panel=this.pageAudio;this.pageAudio=undefined;panel?.dispose();}

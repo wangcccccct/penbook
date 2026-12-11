@@ -11,7 +11,7 @@ import {normalizeToolbar,type ToolbarPreferences} from './writing-toolbar';
 import {normalizeWritingLines,type WritingLineSettings} from './writing-zoom';
 import {defaultLassoFilters,lassoFiltersOf,lassoModeOf,type LassoFilters,type LassoMode} from './lasso-options';
 import {issues,issueLabels,type Issue} from './diagnostics';
-import {backend,desktop,full,kind,metadata,initializeDesktop} from './storage-v2/bridge';
+import {documentBackend,backend,desktop,full,kind,metadata,initializeDesktop} from './storage-v2/bridge';
 import { Plugin, PluginSettingTab, Notice, TFile, normalizePath, Modal, Platform, type MarkdownView, type WorkspaceLeaf, type Setting, type SettingDefinitionItem } from 'obsidian';
 import { newBook, Notebook, Paper, Pen, InkProfile } from './model';
 import { localizedPaperNames, notebookWizard, PAPER_NAMES } from './templates';
@@ -151,8 +151,7 @@ export default class PenbookPlugin extends Plugin {
     const pending=this.notebookWrites.then(async()=>{
       if(target&&!target.enabled())return;
       const folder=await this.folder(this.settings.folder),path=await this.unique(`${folder?folder+'/':''}${safe}.penbook`);
-      if(desktop(this.app)){await backend(this.app).createDoc(full(this.app,path),data);return await this.waitFile(path);}
-      return await this.app.vault.create(path,JSON.stringify(data));
+      await documentBackend(this.app).createDoc(full(this.app,path),data);return await this.waitFile(path);
     });
     this.notebookWrites=pending.then(()=>{},()=>{});
     const file=await pending;

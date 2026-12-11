@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.57
+
+- Open, edit, save and create V2 notebooks on the mobile vault adapter, including byte-preserving PDF resources. The same append-only ZIP64 generations work on desktop and with Entry Sync; mobile limits and test coverage are described in the release notes.
+
 ## 0.3.56
 
 - Render actual pen taps as round dots from pointer-down through saving and export. Ignore subpixel pointer jitter without rounding away genuine short strokes. Narrow, pressure-sensitive tips no longer paint a diagonal spur where the pen touched.
