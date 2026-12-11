@@ -47,7 +47,7 @@ export class Renderer {
     if (p.paper === 'dots') {
       if(s>=p.width||s>=p.height)return;
       const size=Math.min(512,Math.max(1,Math.ceil(s*Math.min(2,Math.max(.25,Math.abs(ctx.getTransform().a)))))),density=size/s,key=`${s}:${size}`;
-      let tile=this.paperTiles.get(key);if(!tile){tile=document.createElement('canvas');tile.width=tile.height=size;const ink=tile.getContext('2d')!;ink.scale(density,density);ink.fillStyle='#8898a977';for(const x of[0,s])for(const y of[0,s]){ink.beginPath();ink.arc(x,y,1,0,Math.PI*2);ink.fill();}this.paperTiles.set(key,tile,size*size*4);}
+      let tile=this.paperTiles.get(key);if(!tile){tile=createEl('canvas');tile.width=tile.height=size;const ink=tile.getContext('2d')!;ink.scale(density,density);ink.fillStyle='#8898a977';for(const x of[0,s])for(const y of[0,s]){ink.beginPath();ink.arc(x,y,1,0,Math.PI*2);ink.fill();}this.paperTiles.set(key,tile,size*size*4);}
       const pattern=ctx.createPattern(tile,'repeat');if(pattern){pattern.setTransform(new DOMMatrix([1/density,0,0,1/density,0,0]));ctx.fillStyle=pattern;ctx.fillRect(s-2,s-2,Math.max(0,p.width-s),Math.max(0,p.height-s));}
       return;
     }

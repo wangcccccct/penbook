@@ -1,5 +1,6 @@
 import {patchWorker} from './storage-v2/pdf-index-worker.mjs';
 import {rangedPDF} from './pdf-range.mjs';
+import {embeddedPdfOptions} from './pdf-assets';
 import {pdfVectorScene,pdfImageRGBA,type PdfVectorPlacement,type PdfVectorScene} from './pdf-vector.mjs';
 import {ranged} from './storage-v2/hooks';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
@@ -11,6 +12,7 @@ import { BudgetCache, RenderQueue } from './resources';
 import { addObjectAnnotation, applyPdfCrop, writePdfNavigation } from './pdf-annotations';
 import { ANNOTATION_ATTACHMENT, AnnotationArchive } from './pdf-import';
 import { NativeAnnotations } from './pdf-native-export';
+const opArgument=(args:unknown):unknown=>Array.isArray(args)?args[0] as unknown:undefined;
 async function pngBytes(canvas:HTMLCanvasElement){try{const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('无法编码页面图片')),'image/png'));return new Uint8Array(await blob.arrayBuffer());}finally{canvas.width=canvas.height=1;}}
 
 export class PDFs {
@@ -26,18 +28,18 @@ export class PDFs {
   private leases=new Map<string,number>();
   private sizes=new Map<string,number>();
   private disposing=new Set<Promise<unknown>>();
-  private idleTimer?:ReturnType<typeof setTimeout>;
-  constructor(private asset: (path: string) => string) {}
+  private idleTimer?:number;
+
   async clear() {
-    if(this.idleTimer!==undefined)clearTimeout(this.idleTimer);this.idleTimer=undefined;this.leases.clear();this.sizes.clear();
+    if(this.idleTimer!==undefined)window.clearTimeout(this.idleTimer);this.idleTimer=undefined;this.leases.clear();this.sizes.clear();
     this.generation++;for(const task of this.renders)task.cancel();this.renders.clear();this.backgrounds.clear();this.vectorCache.clear();
     const old=[...this.docs.values()],worker=this.worker,port=this.port;this.docs.clear();this.worker=undefined;this.port=undefined;
-    await Promise.allSettled([...old.map(async p=>(await p).cleanup()),...this.disposing]);worker?.destroy();port?.terminate();
+    await Promise.allSettled([...old.map(async p=>{await (await p).cleanup()}),...this.disposing]);worker?.destroy();port?.terminate();
   }
   private ensureWorker(){if(!this.worker){
         const workerUrl=URL.createObjectURL(new Blob([pdfWorkerSource],{type:'text/javascript'}));
         try{this.port=new Worker(workerUrl,{type:'module',name:'penbook-pdf'});this.worker=pdfjs.PDFWorker.create({port:this.port});}catch(error){URL.revokeObjectURL(workerUrl);this.port?.terminate();throw error;}
-        void this.worker.promise.then(()=>URL.revokeObjectURL(workerUrl),()=>URL.revokeObjectURL(workerUrl));
+        void Promise.resolve(this.worker.promise as Promise<unknown>).then(()=>{URL.revokeObjectURL(workerUrl)},()=>{URL.revokeObjectURL(workerUrl)});
       }
       return this.worker}
 
@@ -47,7 +49,7 @@ export class PDFs {
     const source=ranged(book.resources[key]);if(!source||source.size<64*1024*1024)return this.withDocument(key,book,work);
     const url=URL.createObjectURL(new Blob([patchWorker(pdfWorkerSource)],{type:'text/javascript'}));
     let port:Worker|undefined,worker:pdfjs.PDFWorker|undefined,task:ReturnType<typeof pdfjs.getDocument>|undefined;
-    try{port=new Worker(url,{type:'module',name:'penbook-pdf-index'});worker=pdfjs.PDFWorker.create({port});await worker.promise;const loading=rangedPDF(pdfjs,source,{worker,cMapUrl:this.asset('cmaps/'),cMapPacked:true,standardFontDataUrl:this.asset('standard_fonts/'),wasmUrl:this.asset('wasm/'),useWorkerFetch:false});task=loading.task;return await work(await loading.promise)}
+    try{port=new Worker(url,{type:'module',name:'penbook-pdf-index'});worker=pdfjs.PDFWorker.create({port});await worker.promise;const loading=rangedPDF(pdfjs,source,{worker,...embeddedPdfOptions});task=loading.task;return await work(await loading.promise)}
     finally{try{await task?.destroy()}finally{worker?.destroy();port?.terminate();URL.revokeObjectURL(url)}}
   }
   document(key: string, book: Notebook) {
@@ -58,7 +60,10 @@ export class PDFs {
       // the host window's pdfjsWorker global used by Obsidian's PDF reader.
       const worker=this.ensureWorker();
       p=(async()=>{
-        const source=ranged(r),opts={worker,cMapUrl:this.asset('cmaps/'),cMapPacked:true,standardFontDataUrl:this.asset('standard_fonts/'),wasmUrl:this.asset('wasm/'),useWorkerFetch:false};return source?rangedPDF(pdfjs,source,opts).promise:pdfjs.getDocument({...opts,data:decode(r.data)}).promise;
+        const source=ranged(r),opts={worker,...embeddedPdfOptions};
+        if(source)return rangedPDF(pdfjs,source,opts).promise;
+        const doc:unknown=await pdfjs.getDocument({...opts,data:decode(r.data)}).promise;
+        return doc as pdfjs.PDFDocumentProxy;
       })();
       this.docs.set(key,p);
       this.sizes.set(key,ranged(r)?.size??r.size??r.data.length*1.5);
@@ -67,9 +72,9 @@ export class PDFs {
     this.docs.delete(key);this.docs.set(key,p);return p;
   }
   async withDocument<T>(key:string,book:Notebook,work:(pdf:pdfjs.PDFDocumentProxy)=>Promise<T>):Promise<T>{
-    const generation=this.generation;this.leases.set(key,(this.leases.get(key)??0)+1);if(this.idleTimer!==undefined)clearTimeout(this.idleTimer);
+    const generation=this.generation;this.leases.set(key,(this.leases.get(key)??0)+1);if(this.idleTimer!==undefined)window.clearTimeout(this.idleTimer);
     try{return await work(await this.document(key,book));}
-    finally{if(generation===this.generation){this.leases.set(key,Math.max(0,(this.leases.get(key)??1)-1));this.trimDocuments();if(this.idleTimer!==undefined)clearTimeout(this.idleTimer);this.idleTimer=setTimeout(()=>void this.releaseIdleDocuments(),60000);}}
+    finally{if(generation===this.generation){this.leases.set(key,Math.max(0,(this.leases.get(key)??1)-1));this.trimDocuments();if(this.idleTimer!==undefined)window.clearTimeout(this.idleTimer);this.idleTimer=window.setTimeout(()=>void this.releaseIdleDocuments(),60000);}}
   }
   private async releaseIdleDocuments(){this.idleTimer=undefined;this.trimDocuments(true);const worker=this.worker,port=this.port;await Promise.allSettled([...this.disposing]);if(!this.docs.size&&this.worker===worker){worker?.destroy();port?.terminate();this.worker=undefined;this.port=undefined;}}
   private trimDocuments(all=false){
@@ -80,7 +85,7 @@ export class PDFs {
     if(signal.aborted)return Promise.resolve(undefined);
     if(cache.has(key))return Promise.resolve(cache.get(key) as T);
     return new Promise<T|undefined>(resolve=>{
-      const done=(x?:T)=>{clearTimeout(timer);signal.removeEventListener('abort',abort);resolve(x)};
+      const done=(x?:T)=>{window.clearTimeout(timer);signal.removeEventListener('abort',abort);resolve(x)};
       const abort=()=>done(),timer=window.setTimeout(abort,750);
       signal.addEventListener('abort',abort,{once:true});
       try{cache.get(key,done)}catch{done()}
@@ -89,7 +94,7 @@ export class PDFs {
   private async vectorImages(page:pdfjs.PDFPageProxy,ops:Awaited<ReturnType<pdfjs.PDFPageProxy['getOperatorList']>>,signal:AbortSignal){
     const images=new Map<unknown,string>(),requests=new Set<unknown>();
     if(ops.fnArray.length>20000)return images;
-    for(let i=0;i<ops.fnArray.length;i++)if(ops.fnArray[i]===pdfjs.OPS.paintImageXObject||ops.fnArray[i]===pdfjs.OPS.paintInlineImageXObject)requests.add(ops.argsArray[i]?.[0]);
+    for(let i=0;i<ops.fnArray.length;i++)if(ops.fnArray[i]===pdfjs.OPS.paintImageXObject||ops.fnArray[i]===pdfjs.OPS.paintInlineImageXObject)requests.add(opArgument(ops.argsArray[i]));
     if(requests.size>12)return images;
     let pixels=0;
     for(const key of requests){
@@ -100,7 +105,7 @@ export class PDFs {
       const {width,height}=source;
       if(!Number.isInteger(width)||!Number.isInteger(height)||width<=0||height<=0||width*height>1000000)continue;
       pixels+=width*height;if(pixels>2_000_000)break;
-      const scratch=document.createElement('canvas');scratch.width=width;scratch.height=height;
+      const scratch=createEl('canvas');scratch.width=width;scratch.height=height;
       try{
         const ctx=scratch.getContext('2d')!;
         if(source.bitmap)ctx.drawImage(source.bitmap,0,0);
@@ -133,7 +138,7 @@ export class PDFs {
         port=new Worker(url,{type:'module',name:'penbook-pdf-vector'});
         worker=pdfjs.PDFWorker.create({port});
       }catch{release();return null}
-      const opts={worker,cMapUrl:this.asset('cmaps/'),cMapPacked:true,standardFontDataUrl:this.asset('standard_fonts/'),wasmUrl:this.asset('wasm/'),useWorkerFetch:false,useSystemFonts:false,disableFontFace:true,fontExtraProperties:true,ignoreErrors:false,maxImageSize:1_000_000,isOffscreenCanvasSupported:false,isImageDecoderSupported:false};
+      const opts={worker,...embeddedPdfOptions,useSystemFonts:false,disableFontFace:true,fontExtraProperties:true,ignoreErrors:false,maxImageSize:1_000_000,isOffscreenCanvasSupported:false,isImageDecoderSupported:false};
       let refuse:(error:Error)=>void;
       const stop=new Promise<never>((_,reject)=>refuse=reject);
       const abort=()=>refuse(new Error('Vector probe stopped'));
@@ -161,8 +166,9 @@ export class PDFs {
         if(ops.fnArray.length>20000)return null;
         const fonts=new Set<string>();
         for(let i=0;i<ops.fnArray.length;i++){
-          if(ops.fnArray[i]===pdfjs.OPS.setFont)fonts.add(ops.argsArray[i]?.[0]);
-          if(ops.fnArray[i]===pdfjs.OPS.setGState)for(const [kind,value] of ops.argsArray[i]?.[0]??[])if(kind==='Font')fonts.add(value[0]);
+          const first=opArgument(ops.argsArray[i]);
+          if(ops.fnArray[i]===pdfjs.OPS.setFont&&typeof first==='string')fonts.add(first);
+          if(ops.fnArray[i]===pdfjs.OPS.setGState&&Array.isArray(first))for(const entry of first as unknown[]){if(Array.isArray(entry)&&entry[0]==='Font'){const ref=opArgument(entry[1]);if(typeof ref==='string')fonts.add(ref);}}
         }
         if(fonts.size>256)return null;
         if(fonts.size)await Promise.race([Promise.all([...fonts].map(ref=>this.awaitPdfObject(p.commonObjs,ref,signal))),stop]);
@@ -177,7 +183,7 @@ export class PDFs {
           value={scene,viewport:{width,height,transform},crop:page.backgroundCrop??{x:0,y:0,w:1,h:1}};
         }
       }catch{cacheable=false;/* Temporary probe failure leaves the existing raster in place. */}
-      finally{clearTimeout(timeout);signal.removeEventListener('abort',abort);try{await close()}finally{release();}}
+      finally{window.clearTimeout(timeout);signal.removeEventListener('abort',abort);try{await close()}finally{release();}}
       if(cacheable&&!signal.aborted)this.vectorCache.set(key,value,Math.max(256,value?.scene.weight??0));
       return value;
     },signal)}catch{return null}
@@ -192,7 +198,7 @@ export class PDFs {
       await this.renderBackground(canvas,page,book,renderer,scale,signal);
       if(generation!==this.generation||signal?.aborted)return;
       const bytes=canvas.width*canvas.height*4;
-      if(bytes<=this.backgrounds.budget){const copy=document.createElement('canvas');copy.width=canvas.width;copy.height=canvas.height;copy.getContext('2d')!.drawImage(canvas,0,0);this.backgrounds.set(key,copy,bytes);}
+      if(bytes<=this.backgrounds.budget){const copy=createEl('canvas');copy.width=canvas.width;copy.height=canvas.height;copy.getContext('2d')!.drawImage(canvas,0,0);this.backgrounds.set(key,copy,bytes);}
     },signal);
   }
   private async renderBackground(canvas: HTMLCanvasElement, page: Page, book: Notebook, renderer: Renderer, scale: number,signal?:AbortSignal) {
@@ -203,7 +209,7 @@ export class PDFs {
       if(signal?.aborted)throw new DOMException('Cancelled','AbortError');
       const vp=p.getViewport({scale:1,rotation:(p.rotate+(page.backgroundRotation??0))%360});
       const crop=page.backgroundCrop??{x:0,y:0,w:1,h:1},sx=scale*page.width/(vp.width*crop.w),sy=scale*page.height/(vp.height*crop.h);
-      const excluded=new Set<number>();if(page.pdfAnnotationIds?.length){const ids=new Set(page.pdfAnnotationIds),list=await p.getOperatorList();let hide=false;for(let i=0;i<list.fnArray.length;i++){if(list.fnArray[i]===pdfjs.OPS.beginAnnotation)hide=ids.has(list.argsArray[i][0]);if(hide)excluded.add(i);if(list.fnArray[i]===pdfjs.OPS.endAnnotation)hide=false;}}
+      const excluded=new Set<number>();if(page.pdfAnnotationIds?.length){const ids=new Set(page.pdfAnnotationIds),list=await p.getOperatorList();let hide=false;for(let i=0;i<list.fnArray.length;i++){if(list.fnArray[i]===pdfjs.OPS.beginAnnotation){const id=opArgument(list.argsArray[i]);hide=typeof id==='string'&&ids.has(id);}if(hide)excluded.add(i);if(list.fnArray[i]===pdfjs.OPS.endAnnotation)hide=false;}}
       const task=p.render({canvasContext:ctx,canvas,viewport:vp,transform:[sx,0,0,sy,-crop.x*vp.width*sx,-crop.y*vp.height*sy],operationsFilter:excluded.size?i=>!excluded.has(i):undefined});this.renders.add(task);
       const cancel=()=>task.cancel();signal?.addEventListener('abort',cancel,{once:true});
       try{await task.promise;}finally{signal?.removeEventListener('abort',cancel);this.renders.delete(task);p.cleanup();}
@@ -215,7 +221,7 @@ export class PDFs {
   }
   async canvas(page:Page,book:Notebook,renderer:Renderer,scale=1.5, mode:'all'|'ink'|'background'='all',signal?:AbortSignal) {
     scale=Math.min(scale,Math.sqrt(16_000_000/(page.width*page.height)),16384/page.width,16384/page.height);
-    const canvas=document.createElement('canvas');canvas.width=Math.round(page.width*scale);canvas.height=Math.round(page.height*scale);
+    const canvas=createEl('canvas');canvas.width=Math.round(page.width*scale);canvas.height=Math.round(page.height*scale);
     try{
     if(mode!=='ink') await this.background(canvas,page,book,renderer,scale,signal);
     if(signal?.aborted)throw new DOMException('Cancelled','AbortError');
@@ -236,7 +242,7 @@ export class PDFs {
         for(const ref of keep){const d=out.context.lookup(ref,PDFDict);for(const key of['Parent','Popup','IRT']){const old=d.get(PDFName.of(key)),replacement=old&&aliases.get(old.toString());if(replacement)d.set(PDFName.of(key),replacement);}}
         node.set(PDFName.of('Annots'),out.context.obj(keep));native.set(page,target);
       }
-      await new Promise<void>(r=>setTimeout(r,0));
+      await new Promise<void>(r=>window.setTimeout(r,0));
     }
     for(const page of pages) {
       let target:PDFPage;
@@ -249,7 +255,7 @@ export class PDFs {
       }
       records.push({page,target});const saved:AnnotationArchive['pages'][number]={width:page.width,height:page.height,annotations:[]};archive.pages.push(saved);
       if(mode!=='background')for(const o of page.items){if(o.pdfNative){await nativeAnnotations.add(target,page,o,renderer);continue;}saved.annotations.push(await addObjectAnnotation(out,target,page,o,book,renderer));if(o.resource&&book.resources[o.resource]?.type==='image')archive.resources[o.resource]=book.resources[o.resource];}
-      await new Promise<void>(r=>setTimeout(r,0));
+      await new Promise<void>(r=>window.setTimeout(r,0));
     }
     writePdfNavigation(out,records);
     nativeAnnotations.finish();

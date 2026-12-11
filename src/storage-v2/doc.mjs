@@ -3,8 +3,8 @@ import {Buffer} from 'node:buffer';
 import {open,readFile,mkdtemp,rm,link,unlink,stat} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
-import sj from 'stream-json';
-import Assembler from 'stream-json/Assembler.js';
+import {parserStream} from 'stream-json';
+import Assembler from 'stream-json/assembler.js';
 import {Reader} from '@zip.js/zip.js';
 import {create,openBook,transact,jsonReader} from './container.mjs';
 export {unlockInterrupted} from './container.mjs';
@@ -34,7 +34,7 @@ export async function createDoc(dest,book,overrides=new Map()){
 }
 export async function migrateV1(src,dest){
  if(await formatOf(src)!=='v1')throw Error('已经是 V2');const stamp=await stat(src),dir=await mkdtemp(join(dirname(dest),'.penbook-migrate-')),outs=new Map(),sources=new Map();let active=null,carry='',parts=[],chars=0,padded=false;
- const a=new Assembler(),s=createReadStream(src,{highWaterMark:CH}),tokens=s.pipe(sj.parser({packKeys:true,streamKeys:false,packStrings:false,streamStrings:true,packNumbers:true,streamNumbers:false}));s.on('error',e=>tokens.destroy(e));
+ const a=new Assembler(),s=createReadStream(src,{highWaterMark:CH}),tokens=s.pipe(parserStream({packKeys:true,streamKeys:false,packStrings:false,streamStrings:true,packNumbers:true,streamNumbers:false}));s.on('error',e=>tokens.destroy(e));
  try{for await(const t of tokens){const {name,value}=t;if(name==='keyValue'&&['__proto__','constructor','prototype'].includes(value))throw Error('不支持的 JSON 键');if(name==='startString'){parts=[];carry='';padded=false;const path=a.path;if(path.length===2&&path[0]==='resources'&&a.key==='data'){const id=path[1];if(outs.has(id))throw Error('资源数据键重复');const file=join(dir,randomUUID());const f=await open(file,'wx');active={id,f,file,chunks:[],len:0};outs.set(id,active)}}
  else if(name==='stringChunk'){if(active){if((padded&&value.length)||/[^A-Za-z0-9+/=]/.test(value))throw Error('无效 Base64');const all=carry+value,n=all.length-all.length%4,seg=all.slice(0,n);if(seg.includes('=')){if(!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$/.test(seg))throw Error('无效资源结尾');padded=true}if(n){active.chunks.push(seg);active.len+=seg.length;if(active.len>=CH){await active.f.writeFile(Buffer.from(active.chunks.join(''),'base64'));active.chunks=[];active.len=0}}carry=all.slice(n)}else{chars+=Buffer.byteLength(value);if(chars>48*M)throw Error('V1 非资源内容超过 48 MiB；原文件保留，未迁移');parts.push(value)}}
  else if(name==='endString'){if(active){if(carry)throw Error('资源文本不完整');if(active.len)await active.f.writeFile(Buffer.from(active.chunks.join(''),'base64'));await active.f.close();active=null;a.stringValue('')}else a.stringValue(parts.join(''));parts=[]}

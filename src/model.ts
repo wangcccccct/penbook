@@ -23,7 +23,7 @@ export interface Item {
 }
 export interface Page {
   id: string; title: string; width: number; height: number; paper: Paper;
-  color: string; spacing: number; items: Item[]; bookmark: boolean; tags: string[];
+  color: string; spacing: number; items: Item[]; bookmark: boolean; tags: string[]; indexedText?: string;
   background?: { resource: string; page?: number }; ocr: string; pdfText: string;
   locked?:boolean; outline?:string; backgroundRotation?:number;
   backgroundCrop?:{x:number;y:number;w:number;h:number};
@@ -48,7 +48,9 @@ export function newBook(title = '未命名笔记本', paper: Paper = 'ruled'): N
   return { format: 'penbook', version: 1, title, cover: '#7f6df2', tags: [], created: now, modified: now, pages: [newPage(paper)], resources: {} };
 }
 export function parseBook(text: string): Notebook {
-  const b = JSON.parse(text);
+  const value: unknown = JSON.parse(text);
+  if (!value || typeof value !== 'object') throw new Error('无法识别笔记本格式或版本，原文件未被修改。');
+  const b = value as Notebook;
   if (b.format !== 'penbook' || b.version !== 1 || !Array.isArray(b.pages) || !b.pages.length || typeof b.resources !== 'object' || !b.resources) throw new Error('无法识别笔记本格式或版本，原文件未被修改。');
   if (b.pages.length > 10000) throw new Error('页面数量超出支持范围。');
   for (const p of b.pages) {
@@ -64,7 +66,7 @@ export function parseBook(text: string): Notebook {
       if(o.pdfMarkup?.quadPoints&&(!Array.isArray(o.pdfMarkup.quadPoints)||o.pdfMarkup.quadPoints.some((p:unknown)=>!Array.isArray(p)||p.length!==3||!p.every(Number.isFinite))))throw new Error('PDF 文字标记数据不完整。');
       if(o.kind==='table'){
         if(o.rows!==undefined&&(!Number.isInteger(o.rows)||o.rows<1||o.rows>50)||o.columns!==undefined&&(!Number.isInteger(o.columns)||o.columns<1||o.columns>30)||o.cells!==undefined&&(!Array.isArray(o.cells)||o.cells.some((row:unknown)=>!Array.isArray(row)||row.some((cell:unknown)=>typeof cell!=='string'))))throw new Error('表格数据不完整，原文件未被修改。');
-        const rows=Number.isFinite(o.rows)?Math.max(1,Math.min(50,Math.floor(o.rows))):4,columns=Number.isFinite(o.columns)?Math.max(1,Math.min(30,Math.floor(o.columns))):3;
+        const rows=typeof o.rows==='number'&&Number.isFinite(o.rows)?Math.max(1,Math.min(50,Math.floor(o.rows))):4,columns=typeof o.columns==='number'&&Number.isFinite(o.columns)?Math.max(1,Math.min(30,Math.floor(o.columns))):3;
         o.rows=rows;o.columns=columns;
         o.cells=Array.from({length:rows},(_,y)=>Array.from({length:columns},(_,x)=>typeof o.cells?.[y]?.[x]==='string'?o.cells[y][x]:''));
       }

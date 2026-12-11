@@ -1,11 +1,12 @@
 /* Optional Mac/local Chromium smoke; never uses a real browser profile or vault. */
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
 import {build} from 'esbuild';
+import {pdfAssetsPlugin,pdfWorkerSourcePlugin} from '../build-support.mjs';
 import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';
 import {createCanvas} from '@napi-rs/canvas';
 
@@ -23,6 +24,8 @@ const pdf=Buffer.from(await d.save()),footer=pdf.subarray(pdf.lastIndexOf('start
 const source=`
 import {PDFs} from './src/pdf';import {Renderer} from './src/render';import {newBook,stroke,item} from './src/model';
 import {installHooks} from './src/storage-v2/hooks';import {pageSvg,parseVectorMarkup,VectorInk} from './src/vector-ink';import {pdfVectorMarkup} from './src/pdf-vector.mjs';
+window.createEl=tag=>document.createElement(tag);
+window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 const check=(v,label)=>{if(!v)throw Error(label)};
 const run=async()=>{
  const book=newBook('fixture'),r=new Renderer(),p=book.pages[0];
@@ -43,7 +46,7 @@ const run=async()=>{
  check(!parseVectorMarkup('<svg onload="alert(1)"><script/></svg>'),'active SVG must not mount');
  check(!parseVectorMarkup('<image href="https://example.invalid/a.png"/>'),'external SVG image must not mount');
  book.resources.pdf={data:'${pdf.toString('base64')}',name:'fixture.pdf',type:'pdf',mime:'application/pdf'};
- const pdfs=new PDFs(a=>location.origin+'/assets/'+a);
+ const pdfs=new PDFs();
  const sig=new AbortController();
  try{
   for(let k=0;k<3;k++){
@@ -81,17 +84,13 @@ const run=async()=>{
 };
 run().catch(e=>{document.body.dataset.result='fail';void fetch('/result',{method:'POST',body:e.stack||e.message});});
 `;
-const plugin={name:'pdf-worker-source',setup(builder){builder.onLoad({filter:/[/\\]pdf\.worker\.mjs$/},async args=>({contents:await readFile(args.path,'utf8'),loader:'text'}));}};
-const bundle=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',plugins:[plugin]});
+const bundle=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',plugins:[pdfWorkerSourcePlugin,await pdfAssetsPlugin()]});
 let result;const done=new Promise(ok=>result=ok);
 const server=createServer(async(req,res)=>{
  const address=req.url||'';
  if(address==='/result'){const parts=[];for await(const chunk of req)parts.push(chunk);result(Buffer.concat(parts).toString());res.end('ok');return}
  if(address==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><body data-result="running"><script src="/test.js"></script>');return}
  if(address==='/test.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.outputFiles[0].contents);return}
- if(/^\/assets\/(cmaps|standard_fonts|wasm)\/[a-zA-Z0-9_.-]+$/.test(address)){
-    try{res.end(await readFile(resolve('node_modules/pdfjs-dist',address.slice(8))));return}catch{/* Unavailable */}
- }
  res.statusCode=404;res.end('');
 });
 try{

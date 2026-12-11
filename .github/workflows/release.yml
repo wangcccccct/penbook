@@ -1,0 +1,88 @@
+name: Build and release Penbook
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      attestations: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: '24.19.0'
+          package-manager-cache: false
+      - name: Check tag, checkout and version declarations
+        env:
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain)"
+          node -e 'const a=require("./manifest.json"), b=require("./package.json"), c=require("./package-lock.json"), d=require("./versions.json"); if(process.env.TAG!==a.version || a.version!==b.version || b.version!==c.version || d[a.version]!==a.minAppVersion) process.exit(1);'
+      - name: Install locked build dependencies and build
+        env:
+          PENBOOK_OUT: ${{ runner.temp }}/penbook-dist
+        run: |
+          npm ci --registry=https://registry.npmjs.org --ignore-scripts
+          npm run build
+          test "$(ls -1 "$PENBOOK_OUT" | LC_ALL=C sort | paste -sd' ')" = "main.js manifest.json styles.css"
+          test -z "$(git status --porcelain)"
+      - name: Attest all release assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/penbook-dist/main.js
+            ${{ runner.temp }}/penbook-dist/manifest.json
+            ${{ runner.temp }}/penbook-dist/styles.css
+          create-storage-record: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: penbook-release-assets
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/penbook-dist/main.js
+            ${{ runner.temp }}/penbook-dist/manifest.json
+            ${{ runner.temp }}/penbook-dist/styles.css
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: penbook-release-assets
+          path: ${{ runner.temp }}/penbook-release
+      - name: Verify and publish only the three attested artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT: ${{ runner.temp }}/penbook-release
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          for name in main.js manifest.json styles.css; do
+            gh attestation verify "$OUT/$name" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          done
+          gh release create "$TAG" "$OUT/main.js" "$OUT/manifest.json" "$OUT/styles.css" \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
+            --title "Penbook $TAG" --notes-file release-notes.md

@@ -1,0 +1,13 @@
+import type {Notebook,Page} from '../model';
+import type {ByteSource,Store} from './bridge';
+export function pageSearchText(p:Page):string;
+export function formatOf(path:string):Promise<string>;
+export function openDoc(path:string):Promise<Store>;
+export function createDoc(path:string,b:Notebook):Promise<void>;
+export function migrateV1(src:string,dest:string):Promise<void>;
+export function fileSource(path:string):Promise<ByteSource>;
+export function blobSource(blob:Blob):ByteSource;
+export function unlockInterrupted(path:string):Promise<boolean>;
+export function snapshotStub(p:Page):Page|null;
+export function pendingPage(p:Page):unknown;
+export function sourceFor(r:import('../model').Resource):ByteSource|undefined;

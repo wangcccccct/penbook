@@ -1,6 +1,6 @@
 {
   "name": "obsidian-penbook",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "license": "MIT",
   "description": "A Goodnotes-inspired handwriting experience for Obsidian, independently implemented from scratch.",
   "author": "Penbook contributors",
@@ -24,7 +24,8 @@
     "dev": "node build.mjs --watch",
     "package": "npm run build && node scripts/package-release.mjs",
     "test:vector": "node tests/vector-render.mjs",
-    "test:vector-browser": "node tests/vector-browser.mjs"
+    "test:vector-browser": "node tests/vector-browser.mjs",
+    "lint": "eslint \"src/**/*.{ts,mts}\""
   },
   "dependencies": {
     "@phosphor-icons/core": "^2.1.1",
@@ -34,11 +35,14 @@
     "pdfjs-dist": "6.4.299",
     "perfect-freehand": "^1.2.2",
     "polygon-clipping": "^0.15.7",
-    "stream-json": "^1.9.1"
+    "stream-json": "3.9.0"
   },
   "overrides": {
     "obsidian": {
       "moment": "^2.31.0"
+    },
+    "eslint-plugin-n": {
+      "minimatch": "11.0.12"
     }
   },
   "devDependencies": {
@@ -46,7 +50,10 @@
     "@types/clipper-lib": "^6.4.0",
     "@types/node": "^24.0.0",
     "esbuild": "^0.25.0",
-    "obsidian": "latest",
-    "typescript": "^5.9.0"
+    "eslint": "9.39.5",
+    "eslint-plugin-obsidianmd": "0.6.0",
+    "obsidian": "1.13.1",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "8.75.0"
   }
 }

@@ -7,19 +7,19 @@ const anchorKey=(el:HTMLElement)=>el.dataset.pbPopoverKey??el.getAttribute('aria
 function sameAnchor(el:HTMLElement){return el===popoverAnchor||!!popoverAnchor&&!!anchorKey(el)&&anchorKey(el)===anchorKey(popoverAnchor);}
 export function dismissPopoverFor(anchor:HTMLElement){if(closePopover&&sameAnchor(anchor)){closePopover();return true;}return false;}
 export function popover(anchor:HTMLElement,build:(content:HTMLElement,close:()=>void)=>void){
-  closePopover?.();const panel=document.body.createDiv('pb-popover');panel.setAttribute('role','dialog');const arrow=document.body.createDiv('pb-popover-arrow');const events=new AbortController();
+  closePopover?.();const {doc,win}=anchor;const panel=doc.body.createDiv('pb-popover');panel.setAttribute('role','dialog');const arrow=doc.body.createDiv('pb-popover-arrow');const events=new AbortController();
   let observer:ResizeObserver|undefined,closed=false;
   const close=()=>{if(closed)return;closed=true;observer?.disconnect();events.abort();panel.remove();arrow.remove();if(closePopover===close){closePopover=undefined;popoverAnchor=undefined;}if(anchor.isConnected)anchor.focus({preventScroll:true});};closePopover=close;popoverAnchor=anchor;
   const original=anchor.getBoundingClientRect();
-  const position=()=>{const r=anchor.isConnected?anchor.getBoundingClientRect():original,below=window.innerHeight-r.bottom-20,above=panel.scrollHeight>below&&r.top-20>below;panel.style.maxHeight=`${Math.max(120,Math.min(window.innerHeight-16,above?r.top-20:below))}px`;const width=panel.offsetWidth,height=panel.offsetHeight,left=Math.max(8,Math.min(r.left+r.width/2-width/2,window.innerWidth-width-8)),top=Math.max(8,Math.min(window.innerHeight-height-8,above?r.top-height-12:r.bottom+12));panel.style.left=`${left}px`;panel.style.top=`${top}px`;arrow.style.left=`${left+Math.max(18,Math.min(width-18,r.left+r.width/2-left))-6}px`;arrow.style.top=`${above?top+height-6:top-6}px`;arrow.toggleClass('pb-arrow-above',above);};
+  const position=()=>{const r=anchor.isConnected?anchor.getBoundingClientRect():original,below=win.innerHeight-r.bottom-20,above=panel.scrollHeight>below&&r.top-20>below;panel.style.maxHeight=`${Math.max(120,Math.min(win.innerHeight-16,above?r.top-20:below))}px`;const width=panel.offsetWidth,height=panel.offsetHeight,left=Math.max(8,Math.min(r.left+r.width/2-width/2,win.innerWidth-width-8)),top=Math.max(8,Math.min(win.innerHeight-height-8,above?r.top-height-12:r.bottom+12));panel.style.left=`${left}px`;panel.style.top=`${top}px`;arrow.style.left=`${left+Math.max(18,Math.min(width-18,r.left+r.width/2-left))-6}px`;arrow.style.top=`${above?top+height-6:top-6}px`;arrow.toggleClass('pb-arrow-above',above);};
   build(panel,close);position();observer=new ResizeObserver(position);observer.observe(panel);
-  document.addEventListener('pointerdown',e=>{const target=e.target as HTMLElement,button=target.closest<HTMLElement>('button');if(!panel.contains(target)&&!anchor.contains(target)&&!(button&&sameAnchor(button)))close();},{capture:true,signal:events.signal});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}},{capture:true,signal:events.signal});
-  window.addEventListener('resize',close,{signal:events.signal});panel.querySelector<HTMLElement>('input,button')?.focus({preventScroll:true});
+  doc.addEventListener('pointerdown',e=>{const target=e.target as HTMLElement,button=target.closest<HTMLElement>('button');if(!panel.contains(target)&&!anchor.contains(target)&&!(button&&sameAnchor(button)))close();},{capture:true,signal:events.signal});
+  doc.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}},{capture:true,signal:events.signal});
+  win.addEventListener('resize',close,{signal:events.signal});panel.querySelector<HTMLElement>('input,button')?.focus({preventScroll:true});
 }
 let lastToolAnchor:HTMLElement|null=null;
 export function rememberAnchor(anchor:HTMLElement|null){lastToolAnchor=anchor;if(!anchor)closePopover?.();}
-export function toolAnchor(){const active=document.activeElement instanceof HTMLElement?document.activeElement.closest<HTMLElement>('.pb-button'):null;return active??(lastToolAnchor?.isConnected?lastToolAnchor:null);}
+export function toolAnchor(){const active=activeDocument.activeElement?.instanceOf(HTMLElement)?activeDocument.activeElement.closest<HTMLElement>('.pb-button'):null;return active??(lastToolAnchor?.isConnected?lastToolAnchor:null);}
 export function colorPopover(anchor:HTMLElement,value:string,apply:(color:string)=>void){
   popover(anchor,(panel,close)=>{panel.setAttribute('aria-label','墨水颜色');let current=value;
     colorControl(panel,value,color=>current=color);
@@ -50,7 +50,7 @@ export function sizeControl(parent:HTMLElement,title:string,value:number,min:num
 }
 export function sizeDialog(app:App,title:string,value:number,min:number,max:number,step:number,kind:'circle'|'line'):Promise<number|null>{
   return new Promise(resolve=>{
-    const anchor=toolAnchor();if(anchor){let current=value,done=false;popover(anchor,(panel,close)=>{panel.addClass('pb-size-popover');panel.createEl('h3',{text:title});sizeControl(panel,title,current,min,max,step,kind,n=>current=n);new Setting(panel).addButton(b=>b.setButtonText('取消').onClick(()=>{resolve(null);close();})).addButton(b=>b.setButtonText('确定').setCta().onClick(()=>{done=true;resolve(current);close();}));const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();if(!done)resolve(null);}});observer.observe(document.body,{childList:true});});return;}
+    const anchor=toolAnchor();if(anchor){let current=value,done=false;popover(anchor,(panel,close)=>{panel.addClass('pb-size-popover');panel.createEl('h3',{text:title});sizeControl(panel,title,current,min,max,step,kind,n=>current=n);new Setting(panel).addButton(b=>b.setButtonText('取消').onClick(()=>{resolve(null);close();})).addButton(b=>b.setButtonText('确定').setCta().onClick(()=>{done=true;resolve(current);close();}));const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();if(!done)resolve(null);}});observer.observe(panel.doc.body,{childList:true});});return;}
     class SizeDialog extends Modal {
       result:number|null=null;current=value;
       onOpen(){this.titleEl.setText(title);this.contentEl.addClass('pb-size-dialog');sizeControl(this.contentEl,title,this.current,min,max,step,kind,n=>this.current=n);
@@ -69,7 +69,7 @@ export function confirmAction(app:App,title:string,message:string,confirm='确�
         this.contentEl.createEl('p',{text:message});
         new Setting(this.contentEl)
           .addButton(b=>b.setButtonText('取消').onClick(()=>this.close()))
-          .addButton(b=>b.setButtonText(confirm).setWarning().onClick(()=>{this.confirmed=true;this.close();}));
+          .addButton(b=>b.setButtonText(confirm).setClass('mod-warning').onClick(()=>{this.confirmed=true;this.close();}));
       }
       onClose(){resolve(this.confirmed);this.contentEl.empty();}
     }
@@ -85,7 +85,7 @@ export function form(app:App,title:string,fields:Field[],confirm='确定'):Promi
         else if(f.type==='textarea')setting.addTextArea(t=>t.setValue(f.value).onChange(v=>values[f.key]=v));
         else setting.addText(t=>{t.inputEl.type=f.type??'text';t.setValue(f.value).onChange(v=>values[f.key]=v);});}
         new Setting(panel).addButton(b=>b.setButtonText('取消').onClick(()=>{resolve(null);close();})).addButton(b=>b.setButtonText(confirm).setCta().onClick(()=>{done=true;resolve(values);close();}));
-        const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();if(!done)resolve(null);}});observer.observe(document.body,{childList:true});});return;}
+        const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();if(!done)resolve(null);}});observer.observe(panel.doc.body,{childList:true});});return;}
     class Dialog extends Modal {
       done=false; values=Object.fromEntries(fields.map(f=>[f.key,f.value]));
       onOpen(){
@@ -113,7 +113,7 @@ export function pickFile(app:App,filter:(file:TFile)=>boolean,title:string):Prom
 }
 export async function localFile(accept:string):Promise<File|null>{
   return new Promise(resolve=>{
-    const input=document.createElement('input');input.type='file';input.accept=accept;
+    const input=createEl('input');input.type='file';input.accept=accept;
     input.onchange=()=>resolve(input.files?.[0]??null);input.addEventListener('cancel',()=>resolve(null));input.click();
   });
 }
@@ -131,7 +131,7 @@ export function editTable(app:App,table:Item,cell?:[number,number]):Promise<Pick
           for(let r=0;r<this.rows;r++){const tr=tbody.createEl('tr');for(let c=0;c<this.columns;c++){
             const input=tr.createEl('td').createEl('textarea',{attr:{'aria-label':`第 ${r+1} 行，第 ${c+1} 列`,rows:'2'}});input.value=this.cells[r]?.[c]??'';
             input.oninput=()=>{this.cells[r]??=[];this.cells[r][c]=input.value;};
-            if(cell?.[0]===r&&cell?.[1]===c)requestAnimationFrame(()=>input.focus());
+            if(cell?.[0]===r&&cell?.[1]===c)input.win.requestAnimationFrame(()=>input.focus());
           }}
         };
         for(const [key,label,max]of [['rows','行数',50],['columns','列数',30]]as const)new Setting(controls).setName(label).addText(t=>{t.inputEl.type='number';t.inputEl.min='1';t.inputEl.max=String(max);t.setValue(String(this[key])).onChange(v=>{const n=Number(v);if(Number.isInteger(n)&&n>=1&&n<=max){this[key]=n;draw();}});});

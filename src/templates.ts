@@ -2,7 +2,7 @@ import { App, Modal, Setting } from 'obsidian';
 import { Notebook, Page, Paper, newBook, clone } from './model';
 import { Renderer } from './render';
 import { popover, colorPopover } from './dialogs';
-import { panelHeader, segments, row, section, cards, toggle, panelIcon } from './panels';
+import { panelHeader, segments, row, section, cards, panelIcon } from './panels';
 
 export const PAPER_NAMES:Record<Paper,string>={blank:'空白',ruled:'横线',grid:'方格',dots:'点阵',cornell:'康奈尔',music:'五线谱',planner:'月计划',tasks:'任务清单',swot:'SWOT 分析',kanban:'看板',finance:'收支账本'};
 export const PAGE_SIZES=[['Goodnotes 标准尺寸',794,1123],['A3',1123,1587],['A4',794,1123],['A5',559,794],['A6',397,559],['A7',280,397],['书信',816,1056],['小报',1056,1632]]as const;

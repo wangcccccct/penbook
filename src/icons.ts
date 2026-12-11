@@ -150,7 +150,7 @@ export const LASER_ICON=laser;
 export const UI_ICONS={check,close,tune,eyedropper,bold,italic,alignLeft,alignCenter,alignRight,lineHeight,pin,tape,dot};
 export const PEN_ICONS={fountain:penNib,ballpoint:pen,brush,pencil,highlighter:marker};
 export const SHAPE_ICONS={auto:shapes,rectangle,ellipse:circle,triangle,line:minus,arrow,diamond,rounded};
-export function pathIcon(el:HTMLElement,pathData:string,size=20){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 256 256');svg.setAttribute('width',String(size));svg.setAttribute('height',String(size));svg.setAttribute('aria-hidden','true');svg.classList.add('pb-icon');const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',pathData);path.setAttribute('fill','currentColor');svg.appendChild(path);el.appendChild(svg);return svg;}
+export function pathIcon(el:HTMLElement,pathData:string,size=20){const svg=el.createSvg('svg');svg.setAttribute('viewBox','0 0 256 256');svg.setAttribute('width',String(size));svg.setAttribute('height',String(size));svg.setAttribute('aria-hidden','true');svg.classList.add('pb-icon');const path=svg.createSvg('path');path.setAttribute('d',pathData);path.setAttribute('fill','currentColor');return svg;}
 export function registerIcons(){for(const[name,path]of Object.entries(ICONS))addIcon(`pb-${name}`,`<g transform="scale(0.390625)"><path fill="currentColor" stroke="none" d="${path}"/></g>`);}
 export function icon(el:HTMLElement,name:IconName,size=20){return pathIcon(el,ICONS[name],size);}
 export function dropdownIcon(el:HTMLElement){return pathIcon(el,down,18);}

@@ -3,7 +3,7 @@ import { eraseStroke, eraserMayTouch, erasureClipPath, splitErasedStroke } from 
 
 export interface EraseJob { id:number; session?:string; items:{id?:string;item?:Item;outline?:number[][]}[]; segments:{from:Point;to:Point}[]; radius:number; standard:boolean; whole:boolean; split?:boolean }
 export interface EraseResult { id:number; changes:{id:string;items:{item:Item;clip:string}[]}[]; error?:string }
-const scope=globalThis as unknown as {onmessage:(event:MessageEvent<EraseJob>)=>void;postMessage:(result:EraseResult)=>void};
+const scope=self as unknown as {onmessage:(event:MessageEvent<EraseJob>)=>void;postMessage:(result:EraseResult)=>void};
 let session:string|undefined;const sources=new Map<string,{item:Item;outline:number[][]}>();
 scope.onmessage=({data:job})=>{
   try{

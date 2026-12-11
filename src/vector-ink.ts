@@ -5,7 +5,7 @@ import {itemSvg} from './svg-export';
 
 export const SVG_NS='http://www.w3.org/2000/svg';
 export function pageSvg(width:number,height:number,cls:string){
-  const el=document.createElementNS(SVG_NS,'svg');
+  const el=createSvg('svg');
   el.setAttribute('viewBox',`0 0 ${width} ${height}`);el.setAttribute('preserveAspectRatio','none');
   el.setAttribute('aria-hidden','true');el.classList.add(cls);
   return el;

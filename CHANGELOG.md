@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.5
+
+- Install with only the three standard Obsidian assets, built and attested from a release tag.
+- Bundle desktop storage, the PDF worker, and all offline PDF resources. Preserve existing V2 notebooks and interrupted-write recovery.
+- Remove shell-based font discovery and use declarative settings (Obsidian 1.13+). Restore native scrollbar styling and update popout and keyboard handling.
+- Update the streaming V1 migration dependency.
+
 ## 0.3.4
 
 - Display editable ink as scalable SVG geometry, including erased/cut paths and supported page objects.

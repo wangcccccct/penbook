@@ -2,13 +2,21 @@
 import { open, unlink, link } from 'node:fs/promises';
 import { Buffer } from 'node:buffer';
 import {readSync} from 'node:fs';
-import {inflateRawSync,crc32} from 'node:zlib';
+import * as zlib from 'node:zlib';
 import { createHash, randomUUID } from 'node:crypto';
 import { ZipWriter, ZipReader, Reader, Uint8ArrayWriter, Uint8ArrayReader } from '@zip.js/zip.js';
 const MAGIC = Buffer.from('PENBOOK-ZIP-END2'), W=65536, MAX_CD=32*1024*1024;
 const U=(b,o)=>Number(b.readBigUInt64LE(o));
 const set=(b,v,o)=>b.writeBigUInt64LE(BigInt(v),o);
 const sha=b=>createHash('sha256').update(b).digest();
+const crcTable=Uint32Array.from({length:256},(_,i)=>{
+  for(let bit=0;bit<8;bit++)i=(i>>>1)^((i&1)?0xedb88320:0);
+  return i;
+});
+const crc32=typeof zlib.crc32==='function'?zlib.crc32:bytes=>{
+  let crc=-1;for(const b of bytes)crc=(crc>>>8)^crcTable[(crc^b)&255];
+  return (crc^-1)>>>0;
+};
 export const jsonReader = value=>new Uint8ArrayReader(Buffer.from(JSON.stringify(value)));
 export class Disk {
   constructor(f,size){this.f=f;this.size=size;this.readBytes=0;this.writtenBytes=0;this.reads=0;this.maxRead=0}
@@ -75,7 +83,7 @@ export async function openBook(path){const d=await Disk.open(path);try{const c=a
  async function rangeResource(name){const e=entries.get(name);if(!e||e.encrypted||e.compressionMethod!==0||e.compressedSize!==e.uncompressedSize)throw Error('range resource must be STORE');const header=await d.read(e.offset,30);if(header.readUInt32LE(0)!==0x04034b50)throw Error('local file header');const offset=e.offset+30+header.readUInt16LE(26)+header.readUInt16LE(28);
   return {size:e.uncompressedSize,read:(a,n)=>{if(a<0||n<0||a+n>e.uncompressedSize)throw Error('resource range');return d.read(offset+a,n)}}}
  function descriptor(name){const e=entries.get(name);if(!e||e.encrypted)throw Error('missing entry: '+name);return {offset:e.offset,cs:e.compressedSize,us:e.uncompressedSize,method:e.compressionMethod,crc:e.signature}}
- function syncData(ref,max){if(ref.us>max||ref.cs>max+65536)throw Error('此操作超出单次读取上限，请使用流式读取');const read=(at,n)=>{if(!Number.isSafeInteger(at)||!Number.isSafeInteger(n)||at<0||n<0||at+n>d.size)throw Error('bad local range');const b=Buffer.alloc(n);for(let i=0;i<n;){const k=readSync(d.f.fd,b,i,n-i,at+i);if(!k)throw Error('truncated');i+=k}d.reads++;d.readBytes+=n;d.maxRead=Math.max(d.maxRead,n);return b};const h=read(ref.offset,30);if(h.readUInt32LE()!==0x04034b50)throw Error('bad local header');const src=read(ref.offset+30+h.readUInt16LE(26)+h.readUInt16LE(28),ref.cs);const b=ref.method===0?src:ref.method===8?inflateRawSync(src,{maxOutputLength:max}):null;if(!b||b.length!==ref.us||crc32(b)!==ref.crc)throw Error('笔记条目校验失败');return b}
+ function syncData(ref,max){if(ref.us>max||ref.cs>max+65536)throw Error('此操作超出单次读取上限，请使用流式读取');const read=(at,n)=>{if(!Number.isSafeInteger(at)||!Number.isSafeInteger(n)||at<0||n<0||at+n>d.size)throw Error('bad local range');const b=Buffer.alloc(n);for(let i=0;i<n;){const k=readSync(d.f.fd,b,i,n-i,at+i);if(!k)throw Error('truncated');i+=k}d.reads++;d.readBytes+=n;d.maxRead=Math.max(d.maxRead,n);return b};const h=read(ref.offset,30);if(h.readUInt32LE()!==0x04034b50)throw Error('bad local header');const src=read(ref.offset+30+h.readUInt16LE(26)+h.readUInt16LE(28),ref.cs);const b=ref.method===0?src:ref.method===8?zlib.inflateRawSync(src,{maxOutputLength:max}):null;if(!b||b.length!==ref.us||crc32(b)!==ref.crc)throw Error('笔记条目校验失败');return b}
  const st=await d.f.stat();return {revision:{gen:c.gen,hash:c.hash,ino:st.ino,dev:st.dev},descriptor,syncData,generation:c.gen,end:c.end,d,readJSON,rangeResource,close:async()=>{await zip.close();await d.close()}}
  }catch(e){await d.close();throw e}}
 

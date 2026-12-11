@@ -1,10 +1,12 @@
-import { PDFDocument, PDFPage, PDFName, PDFHexString, PDFString, PDFRef } from 'pdf-lib';
+import { PDFDocument, PDFPage, PDFName, PDFHexString, PDFString, PDFRef, PDFObject } from 'pdf-lib';
 import { Item, Page, Notebook } from './model';
 import { Renderer } from './render';
 import { getStroke } from 'perfect-freehand';
 import { erasureClipPath } from './erase';
 import type { AnnotationArchive } from './pdf-import';
 
+type PdfLiteral=PDFObject|string|number|boolean|null|undefined|PdfLiteral[]|{[key:string]:PdfLiteral};
+type PdfDictionary=Record<string,PdfLiteral>;
 type Box={x:number;y:number;width:number;height:number};
 export function unitToPdf(u:number,v:number,box:Box,rotation:number):[number,number]{
   const r=(rotation%360+360)%360;
@@ -51,11 +53,11 @@ export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Pa
   const local=(x:number,y:number)=>{const p=world(o,x,y);return map(p[0],p[1]);};
   const pad=Math.max(2,o.width??2),corners=[local(-pad,-pad),local(o.bw+pad,-pad),local(o.bw+pad,o.bh+pad),local(-pad,o.bh+pad)],rect=[Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1])),Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))];
   const origin=local(0,0),a=local(1,0),b=local(0,1),matrix=[a[0]-origin[0],a[1]-origin[1],b[0]-origin[0],b[1]-origin[1],...origin];
-  const opacity=o.opacity*(o.kind==='tape'&&o.revealed?0.16:1),vector=vectorAppearance(o,renderer);let stream='',resources:any={ExtGState:{Opacity:{Type:'ExtGState',ca:opacity,CA:opacity},Fill:{Type:'ExtGState',ca:opacity*.2,CA:opacity},Multiply:{Type:'ExtGState',BM:'Multiply'}}};
+  const opacity=o.opacity*(o.kind==='tape'&&o.revealed?0.16:1),vector=vectorAppearance(o,renderer);let stream='',resources:PdfDictionary={ExtGState:{Opacity:{Type:'ExtGState',ca:opacity,CA:opacity},Fill:{Type:'ExtGState',ca:opacity*.2,CA:opacity},Multiply:{Type:'ExtGState',BM:'Multiply'}}};
   if(vector!==undefined)stream=`q /Opacity gs ${matrix.map(number).join(' ')} cm\n${vector}\nQ`;
   else{
     const screen=[world(o,-pad,-pad),world(o,o.bw+pad,-pad),world(o,o.bw+pad,o.bh+pad),world(o,-pad,o.bh+pad)],sx=Math.min(...screen.map(p=>p[0])),sy=Math.min(...screen.map(p=>p[1])),sw=Math.max(...screen.map(p=>p[0]))-sx,sh=Math.max(...screen.map(p=>p[1]))-sy,scale=Math.min(1.5,Math.sqrt(1_000_000/(sw*sh)));
-    const canvas=document.createElement('canvas');canvas.width=Math.max(1,Math.ceil(sw*scale));canvas.height=Math.max(1,Math.ceil(sh*scale));
+    const canvas=createEl('canvas');canvas.width=Math.max(1,Math.ceil(sw*scale));canvas.height=Math.max(1,Math.ceil(sh*scale));
     try{const ctx=canvas.getContext('2d')!;ctx.scale(scale,scale);ctx.translate(-sx,-sy);renderer.draw(ctx,o,o.resource?await renderer.image(o.resource,book):undefined);
       const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('无法编码批注')),'image/png')),image=await out.embedPng(await blob.arrayBuffer());
       const origin=map(sx,sy+sh),right=map(sx+sw,sy+sh),top=map(sx,sy),m=[right[0]-origin[0],right[1]-origin[1],top[0]-origin[0],top[1]-origin[1],...origin];resources={XObject:{Image:image.ref}};stream=`q ${m.map(number).join(' ')} cm /Image Do Q`;
@@ -63,7 +65,7 @@ export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Pa
   }
   if(o.kind==='text'){resources.Font={Helv:{Type:'Font',Subtype:'Type1',BaseFont:'Helvetica'}};stream=`BT /Helv ${o.fontSize??22} Tf ${rgb(o.color).join(' ')} rg 3 Tr () Tj ET\n${stream}`;}
   const ap=out.context.register(out.context.flateStream(stream,{Type:'XObject',Subtype:'Form',BBox:rect,Resources:resources}));
-  let subtype='Stamp';const extra:any={};
+  let subtype='Stamp';const extra:{InkList?:number[][];QuadPoints?:number[];Name?:string;DA?:PDFString;L?:number[];LE?:string[];Vertices?:number[];A?:{S:string;URI:PDFString};Border?:number[];T?:PDFHexString;Subj?:PDFHexString}={};
   if(o.kind==='stroke'&&o.pen!=='highlighter'){subtype='Ink';extra.InkList=[(o.points??[]).flatMap(p=>local(p[0],p[1]))];}
   else if(o.kind==='stroke'&&o.pen==='highlighter'){subtype='Highlight';extra.QuadPoints=[...local(0,0),...local(o.bw,0),...local(0,o.bh),...local(o.bw,o.bh)];}
   if(o.kind==='stroke'&&['Highlight','Underline','StrikeOut','Squiggly'].includes(o.pdfMarkup?.subtype??'')){
@@ -94,7 +96,7 @@ export function writePdfNavigation(out:PDFDocument,records:{page:Page;target:PDF
   const destinations=new Map(records.map(r=>[r.page.id,r.target.ref]));
   for(const {page,target}of records)for(const link of page.pdfLinks??[]){
     const a=unitToPdf(link.x/page.width,link.y/page.height,target.getCropBox(),target.getRotation().angle),b=unitToPdf((link.x+link.w)/page.width,(link.y+link.h)/page.height,target.getCropBox(),target.getRotation().angle),dest=link.page&&destinations.get(link.page);
-    if(!dest&&!link.url)continue;const value:any={Type:'Annot',Subtype:'Link',Rect:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])],Border:[0,0,0],P:target.ref};
+    if(!dest&&!link.url)continue;const value:PdfDictionary={Type:'Annot',Subtype:'Link',Rect:[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])],Border:[0,0,0],P:target.ref};
     if(dest)value.Dest=[dest,PDFName.of('Fit')];else value.A={S:'URI',URI:PDFString.of(link.url!)};target.node.addAnnot(out.context.register(out.context.obj(value)));
   }
   const entries=records.flatMap(({page,target})=>(page.pdfBookmarks??(page.outline?[{title:page.outline,level:0}]:[])).map(b=>({...b,target})));
@@ -102,7 +104,7 @@ export function writePdfNavigation(out:PDFDocument,records:{page:Page;target:PDF
   type Node={ref:PDFRef;children:Node[];title:string;target?:PDFPage};const root:Node={ref:out.context.nextRef(),children:[],title:''},stack=[root];
   for(const entry of entries){const level=Math.max(0,Math.min(entry.level,stack.length-1));stack.length=level+1;const n:Node={ref:out.context.nextRef(),children:[],title:entry.title,target:entry.target};stack[level].children.push(n);stack.push(n);}
   const write=(n:Node,parent?:Node,prev?:Node,next?:Node)=>{
-    const value:any=n===root?{Type:'Outlines'}:{Title:PDFHexString.fromText(n.title),Parent:parent!.ref,Dest:[n.target!.ref,PDFName.of('Fit')]};
+    const value:PdfDictionary=n===root?{Type:'Outlines'}:{Title:PDFHexString.fromText(n.title),Parent:parent!.ref,Dest:[n.target!.ref,PDFName.of('Fit')]};
     if(prev)value.Prev=prev.ref;if(next)value.Next=next.ref;if(n.children.length){value.First=n.children[0].ref;value.Last=n.children[n.children.length-1].ref;value.Count=n.children.length;}
     out.context.assign(n.ref,out.context.obj(value));n.children.forEach((child,i)=>write(child,n,n.children[i-1],n.children[i+1]));
   };write(root);out.catalog.set(PDFName.of('Outlines'),root.ref);

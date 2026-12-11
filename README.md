@@ -6,7 +6,7 @@
 
 Independently implemented from scratch. Not affiliated with or endorsed by Goodnotes.
 
-Penbook is a local handwriting notebook plugin for Obsidian desktop and Android tablets. It supports pressure input from the S Pen through Pointer Events and does not rely on online services at runtime. Each notebook is a self-contained `.penbook` JSON file that stores strokes, pages, images, and the original PDF.
+Penbook is a local handwriting notebook plugin for Obsidian desktop and Android tablets. It supports pressure input from the S Pen through Pointer Events and does not rely on online services at runtime. Each notebook is a self-contained `.penbook` file that stores strokes, pages, images, and the original PDF.
 
 The interface follows Obsidian theme variables and adapts to light and dark themes. Icons use the regular Phosphor Icons style; rounded-rectangle and laser-pointer symbols are drawn separately. No remote icon fonts are used.
 
@@ -29,7 +29,7 @@ The toolbar has two rows: primary tools above and a rounded settings bar for the
 
 ## Getting started
 
-- Download the complete **penbook.zip** package from [GitHub Releases](https://github.com/wangcccccct/penbook/releases), extract it, and copy the `penbook` folder into your vault's `.obsidian/plugins/` directory. Keep the included PDF resource folders.
+- Requires Obsidian **1.13.0** or later. Download **main.js, styles.css and manifest.json** from [GitHub Releases](https://github.com/wangcccccct/penbook/releases). Place them in your vault’s `.obsidian/plugins/penbook/` directory; leave your existing `data.json` intact. No other runtime files are needed.
 - Enable **Penbook** under Obsidian Settings → Community plugins.
 - Click the pen icon in the left ribbon or run the Penbook command to create a notebook.
 - The default notebook folder is `手写笔记/`; you can change it in plugin settings.
@@ -51,7 +51,7 @@ Default shortcuts include `P` for pen, `E` for eraser, `L` for lasso, `H` for ha
 - Fine, standard, and whole-stroke erasers. Fine mode removes the exact touched area within the cursor radius; standard mode cuts in short segments of about 3 px. Erased strokes split into separate objects where needed. The eraser includes a size preview, highlighter-only and tape-only modes, and an option to return to the previous tool after erasing.
 - Notebook covers and paper gallery, spine colors, standard and custom page sizes, orientation, and built-in planner templates.
 - Tape that hides and reveals strokes; laser-pointer dots and lines that fade one second after release; sticky-note colors and resolved state.
-- In-place text and sticky-note editing. Configure font size, font, bold, italic, alignment, line spacing, and fixed text mode. Desktop font menus read installed fonts locally; Android uses available font families.
+- In-place text and sticky-note editing. Configure font size, font, bold, italic, alignment, line spacing, and fixed text mode. Choose a common font or type its family name. On supported systems, explicitly choose to list installed fonts.
 - Whole-stroke and partial erasing; lasso selection; move, resize, rotate, opacity, grouping, locking, and layer ordering.
 - Lines, arrows, rectangles, ellipses, and triangles, plus text, sticky notes, images, links, and editable tables. Copy or cut selections and paste them into another open notebook.
 - Multi-page management, bookmarks, titles, tags, search across text objects and extracted PDF text, a table of contents, and copying or moving pages between notebooks.
@@ -70,13 +70,15 @@ npm run build
 npm run package
 ```
 
-The built plugin is written to `release/penbook/`. Copy the entire folder into your vault at `.obsidian/plugins/penbook/`, including the `cmaps/`, `standard_fonts/`, and `wasm/` subdirectories, then enable Penbook in Obsidian. You can also copy the plugin and notebooks to an Android vault.
+The three built files are written to `release/current/penbook/`. GitHub release artifacts are built from the corresponding Git tag; use `gh attestation verify FILE --repo wangcccccct/penbook` to verify their provenance.
 
 ## File format and recovery
 
-`format: "penbook"` and `version: 1` identify the notebook format. Each page stores its paper, background reference, objects, and text index. The `resources` object stores complete images and PDFs as base64 data, including large PDFs; reopening and exporting a notebook do not require the original source file. There is no fixed 150 MB import cutoff. PDF encoding uses chunks, document and render caches have budgets, and export shares source resources across pages. If parsing fails or the file uses an unknown version, Penbook reports an error and preserves the original instead of replacing it with an empty notebook. Undo history is kept in memory for the current session; paper-template changes and page deletion can be undone before closing.
+Desktop notebooks can use V2: a single ZIP64 container with on-demand page access and byte-identical, uncompressed source PDFs. Saves append changes, and an interrupted write can recover the last complete commit. Older V1 JSON notebooks remain readable and editable. The explicit V1-to-V2 conversion writes a separate file and leaves the source unchanged. V2 requires local random access; mobile uses V1 only. Unknown or damaged books are not overwritten.
 
-Notebook changes are written after a short delay, and closing the view saves pending edits. Exports use separate filenames to avoid overwriting existing files. Notebook files are not encrypted; avoid editing the same file on multiple devices before sync has finished.
+## Local permissions
+
+Penbook does not run system commands. It filters vault file names when you open a notebook list or file picker; it does not scan note contents at startup. Only the explicit “Copy page link” action writes to the system clipboard. Paste is handled from the event you initiate; copied ink selections stay in memory. Workers for PDFs and erasing are bundled locally; Penbook does not download code or upload documents.
 
 ## License
 

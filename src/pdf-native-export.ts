@@ -61,19 +61,19 @@ export class NativeAnnotations {
       for(const key of['N','R','D']){const value=ap.get(name(key)),object=value&&this.out.context.lookup(value);if(object instanceof PDFStream)ap.set(name(key),wrap(object));else if(object instanceof PDFDict){const states=object.clone(this.out.context);for(const [state,ref]of object.entries()){const stream=this.out.context.lookup(ref);if(stream instanceof PDFStream)states.set(state,wrap(stream));}ap.set(name(key),states);}}
       dict.set(name('AP'),ap);
     }else if(o.resource){
-      const canvas=document.createElement('canvas'),scale=Math.min(2,Math.sqrt(1_000_000/(o.bw*o.bh)));canvas.width=Math.max(1,Math.ceil(o.bw*scale));canvas.height=Math.max(1,Math.ceil(o.bh*scale));
+      const canvas=createEl('canvas'),scale=Math.min(2,Math.sqrt(1_000_000/(o.bw*o.bh)));canvas.width=Math.max(1,Math.ceil(o.bw*scale));canvas.height=Math.max(1,Math.ceil(o.bh*scale));
       try{const ctx=canvas.getContext('2d')!;ctx.scale(scale,scale);if(editedText)renderer.draw(ctx,{...o,x:0,y:0,w:o.bw,h:o.bh,rotation:0,opacity:1});else ctx.drawImage(await renderer.image(o.resource,this.book),0,0,o.bw,o.bh);const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(new Error('无法导出批注外观')),'image/png')),image=await this.out.embedPng(await blob.arrayBuffer());
         const local=(lx:number,ly:number)=>{const a=o.rotation*Math.PI/180,dx=lx*o.w/o.bw-o.w/2,dy=ly*o.h/o.bh-o.h/2;return unitToPdf((o.x+o.w/2+dx*Math.cos(a)-dy*Math.sin(a))/page.width,(o.y+o.h/2+dx*Math.sin(a)+dy*Math.cos(a))/page.height,target.getCropBox(),target.getRotation().angle);},p=local(0,o.bh),q=local(o.bw,o.bh),r=local(0,0),m=[q[0]-p[0],q[1]-p[1],r[0]-p[0],r[1]-p[1],...p],ref=this.out.context.register(this.out.context.flateStream(`${textHint}q /Layer gs ${m.map(number).join(' ')} cm /Image Do Q`,{Type:'XObject',Subtype:'Form',BBox:rect,Resources:{...(font?{Font:font}:{}),XObject:{Image:image.ref},ExtGState:{Layer:{Type:'ExtGState',ca:o.opacity,CA:o.opacity}}}}));dict.set(name('AP'),this.out.context.obj({N:ref}));
       }finally{canvas.width=canvas.height=1;}
     }
-    const ref=this.out.context.register(dict);target.node.addAnnot(ref);this.exported.set(`${target.ref}:${meta.resource}:${meta.id}`,ref);
+    const ref=this.out.context.register(dict);target.node.addAnnot(ref);this.exported.set(`${target.ref.toString()}:${meta.resource}:${meta.id}`,ref);
     if(!this.globalReplies.has(`${meta.resource}:${meta.id}`))this.globalReplies.set(`${meta.resource}:${meta.id}`,ref);
     if(saved.reply)this.replies.push({dict,page:target,key:saved.reply});
     if(saved.popup){const popup=saved.popup.clone(this.out.context),r=values(popup,'Rect',old);popup.set(name('Rect'),this.out.context.obj(bounds(corners(r).map(p=>map(p[0],p[1])))));popup.set(name('P'),target.ref);popup.set(name('Parent'),ref);const pr=this.out.context.register(popup);dict.set(name('Popup'),pr);target.node.addAnnot(pr);}
     if(meta.subtype==='Widget'){dict.set(name('T'),PDFHexString.fromText(meta.fieldName??o.id));this.fields.push(ref);}
   }
   finish(){
-    for(const {dict,page,key}of this.replies){const ref=this.exported.get(`${page.ref}:${key}`)??this.globalReplies.get(key);if(ref)dict.set(name('IRT'),ref);}
+    for(const {dict,page,key}of this.replies){const ref=this.exported.get(`${page.ref.toString()}:${key}`)??this.globalReplies.get(key);if(ref)dict.set(name('IRT'),ref);}
     // Retained hidden widgets also need a field root in the output catalog.
     for(const p of this.out.getPages())for(const ref of p.node.Annots()?.asArray()??[]){if(!(ref instanceof PDFRef)||this.fields.includes(ref))continue;const d=this.out.context.lookup(ref);if(!(d instanceof PDFDict)||d.get(name('Subtype'))!==name('Widget'))continue;
       const chain=[d],seen=new Set(chain);let parent=d.lookupMaybe(name('Parent'),PDFDict);while(parent&&!seen.has(parent)){chain.push(parent);seen.add(parent);parent=parent.lookupMaybe(name('Parent'),PDFDict);}

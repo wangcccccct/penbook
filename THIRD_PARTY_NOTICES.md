@@ -1,6 +1,6 @@
 # Third-party notices
 
-Penbook uses the following open-source packages. Their license texts are included in `licenses/` in the built plugin where the package provides a separate license file. The Clipper JavaScript source is retained as `licenses/clipper-lib.js` with its copyright and Boost Software License notice.
+Penbook uses the following open-source packages. The distribution embeds reusable copyright notices and license texts in the header of `main.js`, including the PDF.js font and image decoding components. The original Clipper JavaScript maintains its copyright and Boost Software License notice.
 
 | Package | Version | License |
 | --- | --- | --- |
@@ -19,4 +19,4 @@ Penbook uses the following open-source packages. Their license texts are include
 
 The complete package metadata and dependency versions are recorded in `package-lock.json`. These third-party components remain under their respective licenses; the MIT license for Penbook does not replace or alter them.
 
-V2 containers use zip.js (BSD-3-Clause) and stream-json / stream-chain (BSD-3-Clause); the shipped distribution includes their license files. For large V2 PDF imports only, Penbook applies a narrow transformation to its dedicated PDF.js indexing worker so it doesn't eagerly fetch raw image pixels when walking text resources. The viewing/rendering worker is the original pdfjs-dist build. PDF.js is licensed under Apache-2.0.
+V2 containers use zip.js (BSD-3-Clause) and stream-json / stream-chain (BSD-3-Clause); their licenses are embedded in the shipped distribution. For large V2 PDF imports only, Penbook applies a narrow transformation to its dedicated PDF.js indexing worker so it doesn't eagerly fetch raw image pixels when walking text resources. The viewing/rendering worker retains PDF.js behavior and resolves software image decoder modules from the included distribution rather than the network. PDF.js is licensed under Apache-2.0.
