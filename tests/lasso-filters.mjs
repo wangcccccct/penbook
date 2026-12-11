@@ -13,12 +13,15 @@ import { movableUnits,movingEdges,snapOffset,targetEdges } from './src/selection
 import { defaultLassoFilters,editableSelection,lassoFiltersOf,lassoKinds,lassoModeOf,lassoSelectAll,lassoSelection,rectangularPath } from './src/lasso-options';
 import { EDIT_ACTIONS,SELECTION_ACTIONS } from './src/shortcuts';
 import { clone,contains,item } from './src/model';
+import { axisResizable, resizeHandleAt, resizeFactors, resizeFromFrame } from './src/shape-resize';
 export { item,lassoFiltersOf,lassoModeOf };
 const FileView=class{},Notice=class{};
 const rememberAnchor=()=>{},panelHeader=()=>{},section=panel=>panel;
+const ICONS={lasso:'lasso'},SHAPE_ICONS={rectangle:'rect',triangle:'tri'},UI_ICONS={tune:'tune'},pathIcon=()=>{},dropdownIcon=()=>{};
 let palette=null;
-const popover=(_anchor,draw)=>{palette={createEl(){},toggles:new Map()};draw(palette,()=>{});};
+const popover=(_anchor,draw)=>{palette={createEl(){},toggles:new Map(),rows:new Map()};draw(palette,()=>{});};
 const toggle=(panel,label,value,onChange)=>panel.toggles.set(label,{value,onChange});
+const row=(panel,label,action,mark)=>panel.rows.set(label,{action,mark});
 export const getPalette=()=>palette;
   `+viewCode,resolveDir:process.cwd(),loader:'ts'},
   bundle:true,write:false,format:'esm',platform:'node',
@@ -55,22 +58,27 @@ Object.assign(view,{
   valid:true,closed:false,tool:'lasso',book:{pages:[page]},index:0,plugin:{settings,
     async saveSettings(){saved.push(JSON.parse(JSON.stringify(settings)));}},
   root,surfaces:[surface],selection:new Set(),touches:new Map(),contentEl:{doc:{activeElement:null}},
-  async run(fn){return fn();},drawContext(){},drawSelectionActions(){},updateSelectionBar(){},repaint(){},drawSidebar(){},
+  async run(fn){return fn();},drawContext(){},drawSelectionActions(){},updateSelectionBar(){},queueSelectionTools(){},repaint(){},drawSidebar(){},
   button(_parent,_label,title,action,active){const button={title,action,active,setText(label){this.text=label;},toggleClass(){},setAttribute(){}};
     rendered.push(button);return button;},
   paintUI(_surface,_item,path){if(path)currentPreview=path;},queuePreview(fn){fn();},snapshot(){counts.push++;return {};},
   changed(){throw Error('Selecting or trying to move a locked group cannot mutate the notebook');},
 });
-const controls=()=>{rendered.length=0;view.drawLassoControls({});return Object.fromEntries(rendered.map(b=>[b.text,b]));};
+const controls=()=>{rendered.length=0;view.drawLassoControls({});return rendered;};
 const pos=(x,y)=>({clientX:rect.left+x*zoom(),clientY:rect.top+y*zoom(),pointerId:1,pointerType:'mouse',button:0,buttons:1,pressure:.5,preventDefault(){}});
 const click=(x,y)=>{view.pointerDown(pos(x,y),surface);view.pointerUp(pos(x,y));};
 const ids=()=>[...view.selection].sort();
-async function choose(name){await controls()[name].action();}
+const top=label=>controls().find(b=>b.title.startsWith(label));
+async function choose(name){top('套索类型：').action();const entry=getPalette().rows.get(name);assert.ok(entry);await entry.action();await Promise.resolve();}
 configureZoom(1);
-assert.equal(controls()['手绘'].active,true);
-await choose('框选');
+assert.equal(controls().length,3,'top has type, filter and snapping only');
+assert.ok(controls().every(b=>!b.text),'upper toolbar presents icons without persistent text labels');
+assert.equal(top('套索类型：').title,'套索类型：手绘套索');
+top('套索类型：').action();assert.equal(getPalette().rows.get('手绘套索').mark,'✓');
+await choose('矩形框选');
 assert.equal(saved.at(-1).lassoMode,'rectangle');
-assert.equal(controls()['框选'].active,true);
+assert.equal(top('套索类型：').title,'套索类型：矩形框选');
+top('移动吸附').action();assert.deepEqual([...getPalette().toggles.keys()],['页面网格','对象边缘与中心']);
 for(const z of [.25,1,3.5]){
   configureZoom(z);view.selection.clear();
   // Reverse direction. Four rectangular corners + closing point, shaped from
@@ -90,7 +98,7 @@ const selectRect=(left,top,right,bottom)=>{
 selectRect(88,93,215,281);
 assert.deepEqual(ids(),['ink','link','photo','rotate','sticky','table','tape','text']);
 assert.equal(counts.push,0,'select-only drags do not allocate a notebook history snapshot');
-controls()['筛选'].action();
+const filter=top('套索对象筛选');filter.action();
 const palette=getPalette();
 assert.equal(palette.toggles.size,5);
 assert.ok([...palette.toggles.values()].every(v=>v.value));
@@ -106,19 +114,19 @@ set('笔迹（含荧光）',false);set('形状',true);
 selectRect(88,93,215,281);assert.deepEqual(ids(),['rotate']);
 set('形状',false);
 set('文字、便签、链接和表格',true);
-assert.ok(controls()['筛选 1/5']);
+assert.equal(filter.title,'套索对象筛选（1/5）');
 selectRect(88,93,215,281);assert.deepEqual(ids(),['link','sticky','table','text']);
 view.selection.clear();click(102,200);assert.deepEqual(ids(),[],'click cannot select an excluded underlying picture');
 view.selection.clear();click(294,86);assert.deepEqual(ids(),[],'partially eligible group must not select through its text member');
-await choose('手绘');
+await choose('手绘套索');
 view.selection.clear();view.pointerDown(pos(90,136),surface);
 view.pointerMove(pos(218,137),surface);view.pointerMove(pos(218,174),surface);view.pointerMove(pos(89,174),surface);
 view.pointerUp(pos(90,136));assert.deepEqual(ids(),['link','sticky','table','text']);
-await choose('多边形');view.selection.clear();
+await choose('多边形套索');view.selection.clear();
 click(92,138);click(214,138);click(214,174);click(92,174);click(92,138);
 assert.deepEqual(ids(),['link','sticky','table','text']);
 assert.ok(!view.polygon);
-await choose('框选');
+await choose('矩形框选');
 set('照片与图像',true);
 selectRect(264,49,305,99);assert.deepEqual(ids(),['mixed photo','mixed text'],'complete group preserved');
 selectRect(263,166,319,199);assert.deepEqual(ids(),['locked member','unlocked member'],'locked group accessible to unlock');

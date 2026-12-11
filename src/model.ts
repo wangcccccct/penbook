@@ -10,7 +10,7 @@ export interface Item {
   id: string; kind: 'stroke' | 'shape' | 'text' | 'image' | 'link' | 'table' | 'sticky' | 'tape';
   x: number; y: number; w: number; h: number; rotation: number; bw: number; bh: number;
   color: string; opacity: number; locked?: boolean; group?: string;
-  points?: Point[]; pen?: Pen; width?: number; shape?: Shape;
+  points?: Point[]; pen?: Pen; width?: number; shape?: Shape; ellipseAxes?:true; smoothContour?:true;
   eraseMasks?: [number,number][][][];
   frozenInk?: [number,number][][];
   text?: string; font?: string; fontSize?: number; bold?: boolean; italic?: boolean;

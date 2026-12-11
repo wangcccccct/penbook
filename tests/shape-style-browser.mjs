@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';import {mkdtemp,rm} from 'node:fs/promis
 const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip nib browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
 const pdf=await PDFDocument.create(),page=pdf.addPage([225,180]),f=await pdf.embedFont(StandardFonts.Helvetica);page.drawRectangle({x:0,y:0,width:225,height:180,color:rgb(.92,.85,.74)});page.drawText('Crop fixture',{x:38,y:124,font:f,size:13});
 const scans=createCanvas(180,126),sc=scans.getContext('2d');sc.fillStyle='#ac9262';sc.fillRect(0,0,180,126);sc.fillStyle='#807061';sc.fillRect(0,63,180,63);
-const source=String.raw`import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,PDFNumber,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {flipSelectedShapes} from './src/shape-style';import {item} from './src/model';import {ANNOTATION_ATTACHMENT,importPdfPages} from './src/pdf-import';import {addObjectAnnotation} from './src/pdf-annotations';import {eraseStroke} from './src/erase';
+const source=String.raw`import {moveContourNode} from './src/shape-contour';
+import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,PDFNumber,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {flipSelectedShapes} from './src/shape-style';import {item} from './src/model';import {ANNOTATION_ATTACHMENT,importPdfPages} from './src/pdf-import';import {addObjectAnnotation} from './src/pdf-annotations';import {eraseStroke} from './src/erase';
 window.createEl=tag=>document.createElement(tag);window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
 const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
 const snapshot=(c,w,h)=>c.getContext('2d').getImageData(0,0,w,h).data;
@@ -22,6 +23,8 @@ const run=async()=>{
  const shape=(shape,x,y,w,h,rotation,points,fillColor)=>Object.assign(item('shape',x,y,w,h,'#1b3d64'),{shape,rotation,points,fill:true,fillColor,width:2});
  const regular=shape('rectangle',12,17,25,13,15);
  const ellipse=shape('ellipse',62,13,32,18,44,undefined,'#21b055');
+ // Storage and exporter parity: local command updates w/h but keeps original points/basis.
+ Object.assign(ellipse,{w:42,h:27,x:57,y:8.5,ellipseAxes:true});
  const triangle=shape('triangle',45,44,61,35,-37,[[5,0,.5],[57,17,.5],[2,35,.5]],'#ec6618');
  const arrow=shape('arrow',116,57,47,28,24,[[2,11,.5],[44,25,.5]]);
  arrow.strokeStyle='dashed';
@@ -31,6 +34,7 @@ const run=async()=>{
  check(mirrored.length===3&&mirrored.every(o=>o.shapeMirror===1),'reflected shape sequence');
  const oldArrow=shape('arrow',8,76,39,27,-4,[[4,23,.5],[38,1,.5]]);
  const oldLine=shape('line',74,12,35,39,8,[[32,3,.5],[0,38,.5]]);
+ const smooth=moveContourNode({...ellipse,x:120,y:45,width:3},2,7,-4);
  const fixture=[regular,ellipse,...mirrored,oldArrow,oldLine];
  const source='__PDF__',scan='__SCAN__',differences={};
  try{
@@ -51,7 +55,22 @@ const run=async()=>{
      const aps=ann.map(d=>new TextDecoder().decode(decodePDFRawStream(d.lookup(PDFName.of('AP'),PDFDict).lookup(PDFName.of('N'))).decode()));
      check(!aps[0].includes('/Fill gs 0.')&&aps[1].includes('/Fill gs 0.129411')&&!aps[3].includes('/Fill gs '),'legacy AP fill instructions untouched, custom color explicit and arrow unfilled');
      const reread=await graphics.withDocument('output',book,doc=>importPdfPages(doc,'output','saved.pdf',book));
-     check(reread[0].items.length===fixture.length&&reread[0].items.every((o,i)=>o.kind===fixture[i].kind&&o.shape===fixture[i].shape&&o.shapeMirror===fixture[i].shapeMirror&&o.fillColor===fixture[i].fillColor&&JSON.stringify(o.points)===JSON.stringify(fixture[i].points)),'editable PDF archive preserves fields '+test);
+     check(reread[0].items.length===fixture.length&&reread[0].items.every((o,i)=>o.kind===fixture[i].kind&&o.shape===fixture[i].shape&&o.shapeMirror===fixture[i].shapeMirror&&o.ellipseAxes===fixture[i].ellipseAxes&&o.smoothContour===fixture[i].smoothContour&&Math.abs(o.w-fixture[i].w)<1e-6&&Math.abs(o.h-fixture[i].h)<1e-6&&o.fillColor===fixture[i].fillColor&&JSON.stringify(o.points)===JSON.stringify(fixture[i].points)),'editable PDF archive preserves fields '+test);
+     // Separate contours from overlapping mirrored legacy fixtures: simple
+     // antialias overlap in PDF.js otherwise conflates contour and ink parity.
+     const geometry={...p,items:[smooth]},geometryBook={...book,pages:[geometry]};
+     const gCanvas=snapshot(await graphics.canvas(geometry,geometryBook,r,1),w,h);
+     const gSvg=compare(gCanvas,snapshot(await renderSvg(geometry,bg,geometryBook,r),w,h));
+     const gPng=compare(gCanvas,snapshot(await decode((await graphics.canvas(geometry,geometryBook,r,1)).toDataURL(),w,h),w,h));
+     const gBytes=await graphics.export(geometryBook,[geometry],r,'all');
+     const gDoc=await PDFDocument.load(gBytes),gPage=gDoc.getPage(0),gAnn=gDoc.context.lookup(gPage.node.Annots().asArray()[0],PDFDict);
+     const contourAppearance=new TextDecoder().decode(decodePDFRawStream(gAnn.lookup(PDFName.of('AP'),PDFDict).lookup(PDFName.of('N'))).decode());
+     check((contourAppearance.match(/ c(?= |\n)/g)?.length ?? 0)===16 && !/(?:^|\s)[+-]?\d+(?:\.\d+)?[eE][+-]?\d+(?=\s|$)/.test(contourAppearance),'smooth filled contour PDF appearance uses 16 valid cubic pen operators and no exponent operands');
+     book.resources.contourPdf={data:encode(gBytes),name:'contour.pdf',type:'pdf',mime:'application/pdf'};
+     const gPdf=compare(gCanvas,snapshot(await graphics.canvas({...p,items:[],background:{resource:'contourPdf'},backgroundCrop:undefined},book,r,1),w,h));
+     check(gSvg.mean<1.4&&gSvg.severe<.06&&gPng.mean<.6&&gPng.severe<.002&&gPdf.mean<1.5&&gPdf.severe<.025,'isolated contour Canvas/SVG/PNG/PDF '+test+' '+JSON.stringify({gSvg,gPng,gPdf}));
+     const gBack=await graphics.withDocument('contourPdf',book,doc=>importPdfPages(doc,'contourPdf','contour.pdf',book));
+     check(gBack[0].items[0]?.smoothContour===true&&JSON.stringify(gBack[0].items[0].points)===JSON.stringify(smooth.points),'contour stays editable and smooth after PDF roundtrip '+test);
      if(test==='light'){
        const legacyPdf=await PDFDocument.create(),legacyPage=legacyPdf.addPage([w,h]);
        const legacyShape=await addObjectAnnotation(legacyPdf,legacyPage,p,oldLine,book,r);
@@ -91,8 +110,8 @@ const run=async()=>{
        check(restyled.mean<2&&restyled.severe<.035,'native edited appearance survives displayed round trip '+JSON.stringify(restyled));
      }
      const parsed=parseBook(JSON.stringify(book));
-     check(parsed.pages[0].items.every((o,i)=>o.shapeMirror===fixture[i].shapeMirror&&o.fillColor===fixture[i].fillColor),'backward-compatible V1 wire '+test);
-     differences[test]={svg:d1,pdf:d3};await graphics.clear();
+     check(parsed.pages[0].items.every((o,i)=>o.shapeMirror===fixture[i].shapeMirror&&o.ellipseAxes===fixture[i].ellipseAxes&&o.smoothContour===fixture[i].smoothContour&&Math.abs(o.w-fixture[i].w)<1e-6&&Math.abs(o.h-fixture[i].h)<1e-6&&o.fillColor===fixture[i].fillColor),'backward-compatible V1 wire '+test);
+     differences[test]={svg:d1,pdf:d3,contourPdf:gPdf};await graphics.clear();
    }
  }finally{await graphics.clear();}
  return differences;

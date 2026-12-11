@@ -1,3 +1,4 @@
+import {hasSmoothContour} from './shape-contour';
 import {shapeMirrorSigns} from './shape-style';
 import type {Item, Notebook, Page} from './model';
 import type {Renderer} from './render';
@@ -14,7 +15,7 @@ export function selectionCrop(page:Pick<Page,'width'|'height'>,items:readonly It
     const stylusStyle=o.strokeStyle??o.ink?.style??'solid';
     const outlines=o.kind==='stroke'&&stylusStyle==='solid'?(o.frozenInk??(renderer?[renderer.strokeOutline(o)]:[])):[];
     const paths=outlines.some(ring=>ring.length)?outlines:[o.points??[]];
-    const usePath=Boolean(paths[0]?.length)&&(o.kind==='stroke'||o.kind==='tape'||o.kind==='shape'&&['line','arrow','polyline','polygon'].includes(o.shape??''));
+    const usePath=Boolean(paths[0]?.length)&&(o.kind==='stroke'||o.kind==='tape'||o.kind==='shape'&&['line','arrow','polyline','polygon'].includes(o.shape??'')&&!hasSmoothContour(o));
     const extent=usePath?{left:Infinity,top:Infinity,right:-Infinity,bottom:-Infinity}:{left:0,top:0,right:o.bw,bottom:o.bh};
     const include=(x:number,y:number)=>{extent.left=Math.min(extent.left,x);extent.right=Math.max(extent.right,x);extent.top=Math.min(extent.top,y);extent.bottom=Math.max(extent.bottom,y);};
     if(usePath)for(const path of paths)for(const [x,y] of path)include(x,y);

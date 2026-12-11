@@ -1,0 +1,12 @@
+import assert from 'node:assert/strict';
+import {build} from 'esbuild';
+const {outputFiles:[bundle]}=await build({entryPoints:['src/selection-toolbar-position.ts'],bundle:true,write:false,format:'esm',platform:'node'});
+const {selectionToolbarPlacement:place}=await import('data:text/javascript;base64,'+Buffer.from(bundle.text).toString('base64'));
+const a=(left,top,right,bottom)=>({left,top,right,bottom}),view=a(100,60,520,400),root=a(0,0,520,452);
+assert.deepEqual(place(view,root,a(205,115,425,240),160,38,305),{left:225,top:249,edge:false});
+assert.deepEqual(place(view,root,a(473,300,510,390),160,38,497),{left:354,top:253,edge:false});
+assert.deepEqual(place(view,root,a(410,66,500,395),160,38,455),{left:241,top:356,edge:false});
+assert.deepEqual(place(view,root,a(100,55,520,402),160,38,310),{left:230,top:411,edge:true});
+assert.equal(place(view,root,a(3,150,67,210),160,38,45),undefined);
+assert.deepEqual(place(a(30,20,158,180),a(0,0,158,220),a(113,40,150,72),116,38,110),{left:36,top:81,edge:false});
+console.log('PASS selection toolbar geometry: below rotation, top/side/dock fallback, narrow clamp and off-page hide');

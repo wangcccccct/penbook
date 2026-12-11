@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.25
+
+- Use four corner and four side handles to resize around the shape’s center. Only an ellipse can stretch along one of its own axes; rotate separately.
+- Edit a round outline in a separate mode with eight independently movable points on its closed, smooth vector path.
+- Keep lasso mode, object filters and snapping in three compact toolbar controls. Show editing actions in a separate floating toolbar for the selected objects.
+
 ## 0.3.24
 
 - Add a Penbook-only stylus handwriting mode to the Text tool. A pen hold opens a local writing pad; preview and confirm recognized text before changing the page.

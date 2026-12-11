@@ -363,12 +363,12 @@ const source=`
    send('pointerdown',76,44,188);send('pointermove',76,90,188);send('pointermove',76,141,188);
    await wait(()=>f.gesture?.holdMarker,'line actually snaps on hold');
    check(fp.items.length===count&&f.undoStack.length===history,'held shape is preview only');
-   const beforeDrag=f.gesture.points.length;
+   const beforeDrag=f.gesture.points.length,initial=f.gesture.snapped;
    send('pointermove',76,151,221);await tick();
-   check(f.gesture.snapped.shape==='line'&&f.gesture.points.length===beforeDrag&&f.gesture.snapped.h>=32,'active drag adjusts endpoint and is not sampled as ink or scratch');
+   check(f.gesture.snapped.shape==='line'&&f.gesture.points.length===beforeDrag&&f.gesture.snapped.w>initial.w&&close(f.gesture.snapped.w/f.gesture.snapped.h,initial.w/initial.h),'active drag scales a line without sampling ink or scratch');
    send('pointerup',76,167,236);await tick();
    const adjusted=fp.items.at(-1);
-   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted.shape==='line'&&!adjusted.fill&&close(adjusted.y+adjusted.points[1][1],236,1),'up-only final displacement, ink outline, one undo');
+   check(fp.items.length===count+1&&f.undoStack.length===history+1&&adjusted.shape==='line'&&!adjusted.fill&&adjusted.w>initial.w&&close(adjusted.x+adjusted.w/2,initial.x+initial.w/2)&&close(adjusted.y+adjusted.h/2,initial.y+initial.h/2),'up-only final displacement, ink outline, one undo');
    send('pointerdown',77,44,237);send('pointermove',77,147,237);
    await wait(()=>f.gesture?.holdMarker,'second line ready to cancel');
    send('pointercancel',77,147,237);await tick();
@@ -424,10 +424,11 @@ const source=`
    const lr=holdVector.getBoundingClientRect(),lx=lr.left+lr.width*.22,ly=lr.top+lr.height*.4;
    pointer(holdLens,'pointerdown',83,lx,ly);pointer(holdLens,'pointermove',83,lx+118,ly);
    await wait(()=>f.gesture?.holdMarker,'lens holds existing same gesture pipeline');
+   const lensInitial=f.gesture.snapped;
    const guideMarker=holdLens.querySelector('.pb-held-shape-marker');
    check(!guideMarker.classList.contains('pb-zoom-hidden')&&Number(guideMarker.getAttribute('r'))>0,'lens shows live handle in its viewport');
    pointer(holdLens,'pointermove',83,lx+130,ly+34);pointer(holdLens,'pointerup',83,lx+136,ly+37,0);await tick();
-   check(fp.items.at(-1).shape==='line'&&fp.items.at(-1).h>4&&guideMarker.classList.contains('pb-zoom-hidden'),'lens commits same adjusted shape once and clears handle');
+   check(fp.items.at(-1).shape==='line'&&fp.items.at(-1).w>lensInitial.w&&close(fp.items.at(-1).x+fp.items.at(-1).w/2,lensInitial.x+lensInitial.w/2)&&guideMarker.classList.contains('pb-zoom-hidden'),'lens commits same adjusted shape once and clears handle');
    const lensCount=fp.items.length,undoCount=f.undoStack.length;
    pointer(holdLens,'pointerdown',87,lx,ly);pointer(holdLens,'pointermove',87,lx+120,ly);
    await wait(()=>f.gesture?.holdMarker,'lens hold before Escape');

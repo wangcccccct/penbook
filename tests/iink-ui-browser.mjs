@@ -86,12 +86,12 @@ const source=String.raw`
    const content=el('div');content.style.cssText='width:680px;height:500px';document.body.append(content);
    const plugin=new PenbookPlugin(app,store);await plugin.onload();
    const view=new PenbookView({app,contentEl:content},plugin);
-   view.drawSidebar=()=>{};view.flush=async()=>{};view.valid=true;
+   view.drawSidebar=()=>{};view.flush=async()=>{};view.valid=true;view.tool='lasso';
    const page=view.book.pages[0];Object.assign(page,{width:880,height:1640,paper:'blank'});view.book.title='PERSONAL_NOTE_NOT_TO_SEND';
    const a=stroke([[90,120,.5],[130,130,.6]],'#121212',4,'fountain'),b=stroke([[110,140,.45],[190,145,.8]],'#101010',5,'fountain'),unselected=item('text',70,220,100,100,'#444444');
    unselected.text='PRIVATE_UNSELECTED';page.items=[a,unselected,b];
    view.selection=new Set([a.id,b.id]);view.render();await tick();
-   const command=name=>view.selectionBar.querySelector('[aria-label="'+name+'"]')?.click();
+   const command=name=>{view.selectionBar.querySelector('[aria-label="更多对象操作"]')?.click();document.querySelector('.pb-selection-more [aria-label="'+name+'"]')?.click();};
    const modal=()=>document.querySelector('.modal');
    const click=label=>[...modal().querySelectorAll('button')].find(b=>b.textContent===label)?.click();
    const field=label=>[...modal().querySelectorAll('label')].find(row=>row.textContent.startsWith(label))?.querySelector('input,select');

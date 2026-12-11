@@ -301,3 +301,13 @@
 .pb-scribble-pad{display:block;box-sizing:border-box;width:100%;height:clamp(100px,24vh,180px);flex-shrink:0;touch-action:none;border-radius:8px;border:1px solid var(--background-modifier-border);background:var(--background-primary)}
 .pb-scribble-actions{display:flex;flex-wrap:wrap;gap:6px}
 .pb-scribble-panel [hidden]{display:none}
+
+.pb-selection-float{position:absolute;z-index:8;display:flex;align-items:center;gap:2px;padding:4px 6px;max-width:calc(100% - 12px);box-sizing:border-box;overflow-x:auto;overflow-y:hidden;touch-action:pan-x;border:1px solid var(--background-modifier-border);border-radius:13px;background:var(--background-primary);color:var(--text-normal);box-shadow:var(--shadow-s);scrollbar-width:thin}
+.pb-selection-float[hidden]{display:none}
+.pb-selection-float .pb-button{min-width:34px;height:34px;flex:none;display:flex;align-items:center;justify-content:center;padding:4px;border:0;border-radius:8px;box-shadow:none;background:transparent;color:inherit}
+.pb-selection-float .pb-button:hover,.pb-selection-float .pb-button:focus-visible{background:var(--background-modifier-hover)}
+.pb-selection-float .pb-selection-divider{border-inline-start:1px solid var(--background-modifier-border);border-radius:0}
+.pb-selection-float .pb-selection-danger{color:var(--text-error)}
+.pb-selection-float .pb-object-swatch{background:var(--pb-selected-color);color:var(--pb-selected-contrast,white);border-radius:50%;min-width:28px;height:28px;margin:0 3px}
+.pb-selection-more{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+@media print{.pb-selection-float{display:none}}

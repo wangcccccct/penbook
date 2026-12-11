@@ -1,3 +1,4 @@
+import {closedCubics,hasSmoothContour} from './shape-contour';
 import {shapeFill,shapeMirrorSigns,SHAPE_FILL_ALPHA} from './shape-style';
 import { specializedNibWidth } from './ink-nibs';
 import { PDFDocument, PDFPage, PDFName, PDFHexString, PDFString, PDFRef, PDFObject } from 'pdf-lib';
@@ -47,6 +48,7 @@ function vectorAppearance(o:Item,renderer:Renderer):string|undefined{
     d=`${r} 0 m ${w-r} 0 l ${w-r+k} 0 ${w} ${r-k} ${w} ${r} c ${w} ${h-r} l ${w} ${h-r+k} ${w-r+k} ${h} ${w-r} ${h} c ${r} ${h} l ${r-k} ${h} 0 ${h-r+k} 0 ${h-r} c 0 ${r} l 0 ${r-k} ${r-k} 0 ${r} 0 c h`;
   }else if(o.shape==='rectangle')d=`0 0 ${w} ${h} re`;
   else if(o.shape==='triangle')d=path(o.points?.length===3?o.points:[[w/2,0],[w,h],[0,h]],true);
+  else if(hasSmoothContour(o)){const pts=o.points!;d=pts[0].slice(0,2).map(number).join(' ')+' m '+closedCubics(pts).map(c=>c.map(number).join(' ')+' c').join(' ')+' h';}
   else if(o.shape==='polygon'||o.shape==='polyline')d=path(o.points??[],o.shape==='polygon');
   else if(o.shape==='diamond')d=path([[w/2,0],[w,h/2],[w/2,h],[0,h/2]],true);
   else{const a=o.points?.[0]??[0,0],b=o.points?.[1]??[w,h],angle=Math.atan2(b[1]-a[1],b[0]-a[0]);d=path([a,b]);if(o.shape==='arrow')d+='\n'+path([[b[0]-16*Math.cos(angle-.45),b[1]-16*Math.sin(angle-.45)],b,[b[0]-16*Math.cos(angle+.45),b[1]-16*Math.sin(angle+.45)]]);}

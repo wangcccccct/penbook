@@ -158,8 +158,8 @@ const source=`
    event(s,113,'pointerup',landing);await tick();
    const movedHere=v.book.pages[1].items.find(o=>o.id==='m');
    check(movedHere&&v.index===1&&close(movedHere.x,base.x+26,.1),'horizontal at independent zoom preserves logical offset');
-   v.drawContext();const oldDialog=v.contextEl.querySelector('[aria-label="移动或复制选区到其他页"]');
-   check(oldDialog,'original keyboard-accessible move/copy dialog stays available');
+   v.drawContext();v.selectionBar.querySelector('[aria-label="更多对象操作"]').click();const oldDialog=document.querySelector('.pb-selection-more [aria-label="移动或复制选区到其他页"]');
+   check(oldDialog,'original keyboard-accessible move/copy dialog stays available');document.querySelector('.pb-popover [aria-label="关闭"]').click();
    const reverseStart=point(target,movedHere.x+39,movedHere.y+11);
    pointer(target.ui,'pointerdown',114,...reverseStart,.5,'mouse',2200);
    check(v.gesture?.pageDrag&&v.gesture.mode==='move','reverse drag on newly moved selection');
