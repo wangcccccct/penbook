@@ -450,7 +450,8 @@ export class PenbookView extends FileView {
   private layoutContextToolbar(){
     const row=this.contextRow;
     if(!Platform.isMobileApp||!row?.isConnected)return;
-    const stacked=this.tool==='pen'&&!this.reading&&(Platform.isPhone||row.clientWidth<=720);
+    const hasContext=this.contextEl.childElementCount>0&&!this.contextWrap.hasClass('pb-context-hidden');
+    const stacked=hasContext&&(Platform.isPhone||row.clientWidth<=720);
     if(row.hasClass('pb-context-stacked')===stacked)return;
     const active=row.ownerDocument.activeElement;
     const focus=this.historyEl.contains(active)?active as HTMLElement:null;
@@ -505,7 +506,7 @@ export class PenbookView extends FileView {
     const lasso=this.penButtons.get('lasso');if(lasso)this.updateLassoToolbarButton(lasso);
     if(this.writingZoom&&(this.tool!=='pen'||this.reading))this.destroyWritingZoom();
     this.root?.toggleClass('pb-lasso',this.tool==='lasso');
-    if(!this.contextEl)return;this.layoutContextToolbar();const scroll=this.contextEl.scrollLeft;this.contextEl.empty();this.deleteRulerButton=undefined;this.contextRow.toggleClass('pb-context-row-hidden',this.tool==='laser');this.contextWrap.toggleClass('pb-context-hidden',this.reading||this.tool==='hand'||this.tool==='laser');
+    if(!this.contextEl)return;const scroll=this.contextEl.scrollLeft;this.contextEl.empty();this.deleteRulerButton=undefined;this.contextRow.toggleClass('pb-context-row-hidden',this.tool==='laser');this.contextWrap.toggleClass('pb-context-hidden',this.reading||this.tool==='hand'||this.tool==='laser');
     const separator=()=>this.contextEl.createDiv('pb-separator');
     const control=(title:string,path:string,active:boolean,fn:(button:HTMLButtonElement)=>void)=>{const b=this.button(this.contextEl,'',title,()=>fn(b),active);pathIcon(b,path,24);return b;};
     if(this.tool==='pen'||this.tool==='tape'){
@@ -609,7 +610,7 @@ export class PenbookView extends FileView {
         for(const button of Array.from(bar.querySelectorAll('button')))button.tabIndex=button===which?0:-1;
       });
     }
-    this.drawSelectionActions();this.queueSelectionTools();
+    this.layoutContextToolbar();this.drawSelectionActions();this.queueSelectionTools();
     this.contentEl.win.requestAnimationFrame(()=>{if(!this.contextEl.isConnected)return;this.contextEl.scrollLeft=scroll;this.updateToolbarEdges();});
   }
   private get editingFavorite(){return this.tool==='pen'&&this.activePenFavorite?.draft.pen===this.pen;}

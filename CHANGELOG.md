@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.67
+
+- Give every populated mobile tool settings strip the full second row, not only pen settings. Keep actions and horizontal scroll in their original order, and avoid adding a row when the selected mode has no contextual controls.
+
 ## 0.3.66
 
 - On Android hosts without reliable range reads, prefer a single private, disk-backed WebView snapshot to one temporary vault file per MiB. Keep the bounded block-file fallback, checksum validation, and ZIP64 format. Open the current page before building the thumbnail sidebar.

@@ -148,7 +148,7 @@
 .pb-root .pb-context-row .pb-current-color,.pb-root .pb-context-row .pb-color-swatch,.pb-root .pb-context-row .pb-add-color{border-radius:50%}
 .pb-root .pb-context-row .pb-eraser-size{width:36px;min-width:36px;height:36px;min-height:36px;padding:0}
 
-/* Keep the pen settings strip full width on small mobile panes. */
+/* Keep the contextual tools full width on small mobile panes. */
 @media screen {
   .pb-root>.pb-context-row.pb-context-stacked:not(.pb-context-row-hidden){
     display:grid;grid-template-columns:minmax(0,1fr);row-gap:4px;
