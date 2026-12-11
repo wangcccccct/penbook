@@ -50,11 +50,11 @@ const report=async()=>{
         class FileSystemAdapter{getFullPath(name){return path.join(root,name);}async exists(name){return fs.existsSync(this.getFullPath(name));}}
         class TFile{constructor(name,size){this.path=name;this.name=path.basename(name);this.extension=path.extname(name).slice(1);this.basename=path.basename(name,'.'+this.extension);this.stat={size};}}
         class Plugin{constructor(context){this.app=context;this.manifest={id:'penbook'};}loadData(){return Promise.resolve(undefined);}
-          registerView(_type,factory){makeView=factory;}registerExtensions(){}addRibbonIcon(){}addCommand(){}registerEvent(){}
+          register(){} registerView(_type,factory){makeView=factory;}registerExtensions(){}addRibbonIcon(){}addCommand(){}registerEvent(){}
           registerObsidianProtocolHandler(){}registerMarkdownCodeBlockProcessor(){}addSettingTab(){}
         }
-        class FileView{constructor(leaf){this.app=leaf.app;this.contentEl=leaf.contentEl;}async onUnloadFile(){}}
-        const stub={Platform:{isDesktopApp:true},Plugin,FileView,FileSystemAdapter,TFile,Notice:class{constructor(message){notices.push(message);}},
+        class FileView{constructor(leaf){this.app=leaf.app;this.contentEl=leaf.contentEl;this.containerEl=leaf.contentEl;}async onUnloadFile(){}}
+        const stub={Platform:{isDesktopApp:true},Plugin,FileView,FileSystemAdapter,TFile,Notice:class{constructor(message){notices.push(message);}hide(){}},
           Scope:class{register(){}},PluginSettingTab:class{},Modal:class{},addIcon(){},normalizePath:s=>s.replace(/\\\\/g,'/').replace(/^\\/|\\/$/g,''),
           getLanguage:()=>'en'};
         const adapter=new FileSystemAdapter(),vault={adapter,on(){return{};},getAbstractFileByPath(name){const full=adapter.getFullPath(name);return fs.existsSync(full)?new TFile(name,fs.statSync(full).size):null;},
@@ -64,7 +64,7 @@ const report=async()=>{
         };
         const leaf={contentEl:document.createElement('div'),view:null,async openFile(f){
           this.view=makeView(this);this.view.render=()=>{};this.view.file=f;await this.view.onLoadFile(f);checks.equal(this.view.valid,true,this.contentEl.textContent);}};
-        const workspace={getActiveViewOfType(){return null;},getLeaf(){return leaf;},on(ev,fn){if(ev==='file-menu')registeredMenu=fn;return{};}};
+        const workspace={layoutReady:false,onLayoutReady(){},getLeavesOfType(){return [];},getActiveViewOfType(){return null;},getLeaf(){return leaf;},on(ev,fn){if(ev==='file-menu')registeredMenu=fn;return{};}};
         leaf.app={vault,workspace};
         // Electron's renderer evaluates CommonJS as Obsidian does; Node's ESM
         // loader is not supplied to new Function. This is what a Node-only
@@ -124,8 +124,8 @@ const report=async()=>{
         const dead=require('node:child_process').spawnSync('/usr/bin/true').pid;
         checks.ok(dead>0);
         const lock=adapter.getFullPath(f.path)+'.writing';await fsp.writeFile(lock,JSON.stringify({pid:dead,host:os.hostname()}));
-        const entries=[];registeredMenu({addItem(make){make({setTitle(){return this;},setIcon(){return this;},onClick(fn){entries.push(fn);}});}},f);
-        entries[1]();for(let i=0;i<100&&fs.existsSync(lock);i++)await new Promise(r=>setTimeout(r,10));
+        const entries=[];registeredMenu({addItem(make){make({setTitle(name){this.title=name;return this;},setIcon(){return this;},onClick(fn){entries.push({fn,title:this.title});}});}},f);
+        const recovery=entries.find(e=>e.title==='Recover an interrupted save lock');checks.ok(recovery);recovery.fn();for(let i=0;i<100&&fs.existsSync(lock);i++)await new Promise(r=>setTimeout(r,10));
         checks.equal(fs.existsSync(lock),false,notices.join('; '));
         // Legacy remains V1 and editable; this release does not auto-migrate it.
         const old={format:'penbook',version:1,title:'Legacy',resources:{},pages:[{id:'b',title:'Legacy page',width:300,height:500,items:[]}]};
@@ -133,7 +133,21 @@ const report=async()=>{
         await leaf.openFile(oldFile);checks.equal(leaf.view.store,undefined);
         leaf.view.book.pages[0].items.push(ink);leaf.view.dirty=true;await leaf.view.saveForMigration();await closeView();await leaf.openFile(oldFile);
         checks.equal(leaf.view.book.pages[0].items[0].id,ink.id);await closeView();
-        return {electron:process.versions.electron,firstPdfImport:true,pages:count,originalPdfBytes:fs.statSync(adapter.getFullPath(source.path)).size,importMillis,reopenAndAppend:true,preservedPdfBytes:true,lockRecovery:true,v1Editable:true};
+        checks.equal((await fsp.readdir(root)).some(name=>name.endsWith('.journal')),false);
+        const autoMigration=process.env.PENBOOK_TEST_AUTOMIGRATE==='1';
+        if(autoMigration){
+          const original=await shaFile(adapter.getFullPath(oldFile.path));
+          workspace.layoutReady=true;
+          await plugin.openNotebook(leaf,oldFile,true);
+          checks.ok(leaf.view.store);
+          checks.equal(leaf.view.book.pages[0].items[0].id,ink.id);
+          const stage=(await fsp.readdir(root)).find(name=>name.startsWith('.penbook-v1-txn-'));
+          checks.equal(await shaFile(path.join(root,stage,'original.v1-backup')),original);
+          checks.ok(entries.every(e=>!e.title.includes('V2 copy')));
+          await closeView();await leaf.openFile(oldFile);
+          checks.ok(leaf.view.store);await closeView();
+        }
+        return {electron:process.versions.electron,firstPdfImport:true,pages:count,originalPdfBytes:fs.statSync(adapter.getFullPath(source.path)).size,importMillis,reopenAndAppend:true,preservedPdfBytes:true,lockRecovery:true,v1Editable:true,autoMigration};
       })(${JSON.stringify(root)},${JSON.stringify(assets)},${JSON.stringify(expectFailure)},${JSON.stringify(large)})
     `);
     console.log(JSON.stringify(raw));

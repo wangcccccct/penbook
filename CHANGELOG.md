@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.38
+
+- When you explicitly reopen a V1 notebook through the desktop file explorer or Penbook, Penbook now verifies and upgrades it in place. Restored or already-open tabs are left alone. Removed the normal context-menu migration entry. The source is archived, and interrupted or conflicting transactions do not overwrite another writer’s file.
+
 ## 0.3.37
 
 - Large PDFs can be indexed and rendered without a contiguous allocation equal to the whole file. The desktop range worker caches chunks on demand and uses safe byte offsets in binary PDF cross-reference indexes, including offsets above 2 GiB. Existing Penbook files, PDF bytes and native export limits are unchanged.

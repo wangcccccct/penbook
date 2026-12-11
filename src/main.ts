@@ -1,3 +1,5 @@
+import {OpenFileIntent,installOpenFileIntents} from './open-file-intent';
+import type {AutoMigrationResult} from './storage-v2/auto-migrate.mjs';
 import {registerEmptyTabAction,type EmptyTabTarget} from './empty-tab';
 import * as Obsidian from 'obsidian';
 import {errorText,setLocaleSource,t} from './i18n';
@@ -8,8 +10,8 @@ import {normalizeToolbar,type ToolbarPreferences} from './writing-toolbar';
 import {normalizeWritingLines,type WritingLineSettings} from './writing-zoom';
 import {defaultLassoFilters,lassoFiltersOf,lassoModeOf,type LassoFilters,type LassoMode} from './lasso-options';
 import {issues,issueLabels,type Issue} from './diagnostics';
-import {backend,desktop,full,metadata,initializeDesktop} from './storage-v2/bridge';
-import { Plugin, PluginSettingTab, Notice, TFile, normalizePath, Modal, Platform, type Setting, type SettingDefinitionItem } from 'obsidian';
+import {backend,desktop,full,kind,metadata,initializeDesktop} from './storage-v2/bridge';
+import { Plugin, PluginSettingTab, Notice, TFile, normalizePath, Modal, MarkdownView, Platform, type WorkspaceLeaf, type Setting, type SettingDefinitionItem } from 'obsidian';
 import { newBook, Notebook, Paper, Pen, InkProfile } from './model';
 import { localizedPaperNames, notebookWizard, PAPER_NAMES } from './templates';
 import { PRESET_COLORS } from './palette';
@@ -45,6 +47,9 @@ export default class PenbookPlugin extends Plugin {
   selectionClipboard:SelectionClipboard|null=null;
   private librarySave=Promise.resolve();
   private notebookWrites=Promise.resolve();
+  private migrationIntent=new OpenFileIntent();
+  private migrations=new Map<string,Promise<'v1'|'v2'>>();
+  private migrationRecovery=new Set<string>();
   async onload(){
     const getLanguage:unknown=Reflect.get(Obsidian,'getLanguage');
     setLocaleSource(typeof getLanguage==='function'?getLanguage as typeof Obsidian.getLanguage:()=>'zh');
@@ -64,7 +69,7 @@ export default class PenbookPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on('file-open',file=>{
       const s=this.settings.library;if(s?.keepHistory&&file?.extension==='penbook')this.updateLibrary(recordLibraryOpen(s,file.path));
     }));
-    const remap=(oldPath:string,path?:string)=>{const s=this.settings.library;if(s)this.updateLibrary(remapLibraryPath(s,oldPath,path));};
+    const remap=(oldPath:string,path?:string)=>{if(path===undefined&&(this.migrations.has(oldPath)||this.migrationRecovery.has(oldPath)))return;const s=this.settings.library;if(s)this.updateLibrary(remapLibraryPath(s,oldPath,path));};
     this.registerEvent(this.app.vault.on('rename',(file,oldPath)=>remap(oldPath,file.path)));
     this.registerEvent(this.app.vault.on('delete',file=>remap(file.path)));
     this.settings.penFavorites=readInkPresets(this.settings.penFavorites);
@@ -73,6 +78,10 @@ export default class PenbookPlugin extends Plugin {
     if(nibs?.flat)this.settings.inkNibProfiles.flat={...copyInkProfile(nibs.flat,'highlighter'),nib:'flat',style:'solid'};
     if(nibs?.gel)this.settings.inkNibProfiles.gel={...copyInkProfile(nibs.gel,'ballpoint'),nib:'gel',style:'solid'};
     this.registerView(VIEW_TYPE,leaf=>new PenbookView(leaf,this));this.registerExtensions(['penbook'],VIEW_TYPE);
+    if(desktop(this.app)){
+      this.registerMigrationIntent();
+      this.addCommand({id:'recover-notebook-migration',name:t('恢复中断的笔记本迁移'),callback:()=>new MigrationRecovery(this).open()});
+    }
     this.addRibbonIcon('pb-pen',t('新建手写笔记本'),()=>void this.startNotebook());
     this.addCommand({id:'new-notebook',name:t('新建手写笔记本'),callback:()=>void this.startNotebook()});
     registerEmptyTabAction(this,target=>this.startNotebook(target));
@@ -89,7 +98,7 @@ export default class PenbookPlugin extends Plugin {
       this.addCommand({id,name,checkCallback:checking=>{const v=this.app.workspace.getActiveViewOfType(PenbookView),target=activeDocument.activeElement?.closest('.prompt')?null:activeDocument.activeElement;if(!v||!v.canShortcut(id,target))return false;if(!checking)void v.executeShortcut(id,false,target).catch(error=>{console.error('Penbook',error);new Notice(errorText(error));});return true;}});
     }
     this.registerEvent(this.app.workspace.on('file-menu',(menu,file)=>{
-      if(file instanceof TFile && file.extension==='penbook' && desktop(this.app)){menu.addItem(i=>i.setTitle(t('升级为 V2 副本（保留原件）')).onClick(()=>void this.migrate(file).catch(e=>new Notice(errorText(e)))));menu.addItem(i=>i.setTitle(t('恢复中断保存的写入锁')).onClick(()=>{void backend(this.app).unlockInterrupted(full(this.app,file.path)).then(ok=>new Notice(ok?t('已解锁，重新打开将读取完整提交'):t('没有中断写入锁'))).catch(e=>new Notice(errorText(e)))}));}
+      if(file instanceof TFile && file.extension==='penbook' && desktop(this.app)){menu.addItem(i=>i.setTitle(t('恢复中断保存的写入锁')).onClick(()=>{void backend(this.app).unlockInterrupted(full(this.app,file.path)).then(ok=>new Notice(ok?t('已解锁，重新打开将读取完整提交'):t('没有中断写入锁'))).catch(e=>new Notice(errorText(e)))}));}
       if(file instanceof TFile && file.extension==='pdf')menu.addItem(i=>i.setTitle(t('用 Penbook 批注 PDF')).setIcon('pb-pen').onClick(()=>void this.fromPdf(file)));
       if(file instanceof TFile && file.extension==='penbook')menu.addItem(i=>i.setTitle(t('复制笔记本')).setIcon('pb-copy').onClick(()=>void this.duplicate(file)));
     }));
@@ -104,7 +113,7 @@ export default class PenbookPlugin extends Plugin {
       if(!file||file.extension!=='penbook'){el.setText(t('找不到 Penbook 笔记本'));return;}
       try{const book=await metadata(this.app,file),page=book.pages.find(p=>p.id===pageId)??book.pages[0];
         const button=el.createEl('button',{text:`${book.title} · ${page.title||t('第 {0} 页',book.pages.indexOf(page)+1)}`});icon(button,'notebook');
-        button.onclick=async()=>{const leaf=this.app.workspace.getLeaf(false);await leaf.openFile(file);if(leaf.view instanceof PenbookView)leaf.view.goToId(page.id);};
+        button.onclick=async event=>{const leaf=this.app.workspace.getLeaf(false);await this.openNotebook(leaf,file,event.isTrusted);if(leaf.view instanceof PenbookView)leaf.view.goToId(page.id);};
         const cached=this.app.vault.getAbstractFileByPath(`${file.parent?.path??''}/${file.basename}.preview.png`);if(cached instanceof TFile)el.createEl('img',{attr:{src:this.app.vault.getResourcePath(cached),alt:book.title}});
       }catch{el.setText(t('无法读取 Penbook 文件'));}
     });
@@ -147,12 +156,128 @@ export default class PenbookPlugin extends Plugin {
     return leaf.view instanceof PenbookView?leaf.view:undefined;
   }
   async waitFile(path:string){for(let i=0;i<100;i++){const f=this.app.vault.getAbstractFileByPath(path);if(f instanceof TFile)return f;await new Promise(r=>window.setTimeout(r,50))}throw Error(t('文件已写入：{0}。请从文件列表打开。',path))}
-  async migrate(file:TFile){const view=this.app.workspace.getActiveViewOfType(PenbookView);if(view?.file?.path===file.path)await view.saveForMigration();const dest=await this.unique(file.path.slice(0,-8)+'-V2.penbook');new Notice(t('正在逐块迁移并校验；保留 V1 原件。'));await backend(this.app).migrateV1(full(this.app,file.path),full(this.app,dest));new Notice(t('已生成并校验：{0}',dest));return this.waitFile(dest)}
+
+  private registerMigrationIntent(){
+    const workspace=this.app.workspace,docs=new Map<Document,()=>void>();let enabled=true;
+    const inUse=(path:string)=>workspace.getLeavesOfType(VIEW_TYPE).some(({view})=>view instanceof PenbookView&&view.file?.path===path);
+    const add=(doc:Document)=>{
+      if(!enabled||docs.has(doc))return;
+      docs.set(doc,installOpenFileIntents(doc,this.migrationIntent,{
+        file:path=>this.app.vault.getFileByPath(path),
+        link:(target,anchor)=>{
+          const source=workspace.getLeavesOfType('markdown').find(({view})=>view instanceof MarkdownView&&view.containerEl.contains(anchor))?.view;
+          if(!(source instanceof MarkdownView)||!source.file)return;
+          return this.app.metadataCache.getFirstLinkpathDest(target,source.file.path);
+        },
+        eligible:path=>!inUse(path),
+      }));
+    };
+    workspace.onLayoutReady(()=>{
+      if(!enabled)return;
+      add(workspace.containerEl.ownerDocument);
+      workspace.iterateAllLeaves(({view})=>add(view.containerEl.ownerDocument));
+    });
+    this.registerEvent(workspace.on('window-open',(_workspace,win)=>{if(workspace.layoutReady)add(win.document);}));
+    this.registerEvent(workspace.on('window-close',(_workspace,win)=>{docs.get(win.document)?.();docs.delete(win.document);}));
+    this.register(()=>{enabled=false;for(const cleanup of docs.values())cleanup();docs.clear();this.migrationIntent.clear();});
+  }
+
+  async openNotebook(leaf:WorkspaceLeaf,file:TFile,userInitiated:boolean){
+    if(userInitiated&&desktop(this.app)&&this.app.workspace.layoutReady&&
+      !this.app.workspace.getLeavesOfType(VIEW_TYPE).some(({view})=>view instanceof PenbookView&&view.file?.path===file.path))
+      this.migrationIntent.mark(file,leaf.view.containerEl.ownerDocument);
+    await leaf.openFile(file);
+  }
+
+  async prepareNotebookOpen(view:PenbookView,file:TFile,stillHere:()=>boolean):Promise<'v1'|'v2'>{
+    if(!desktop(this.app))return kind(this.app,file);
+    const path=file.path,requested=this.migrationIntent.consume(path,view.contentEl.ownerDocument);
+    const existing=this.migrations.get(path);
+    if(existing)return existing;
+    if(this.migrationRecovery.has(path))throw Error(t('此笔记本正在迁移。请稍等后重新打开。'));
+    if(!requested)return kind(this.app,file);
+    const workspace=this.app.workspace;
+    if(!stillHere()||workspace.getLeavesOfType(VIEW_TYPE).some(({view:other})=>other!==view&&other instanceof PenbookView&&other.file?.path===path))
+      return kind(this.app,file);
+
+    // Register synchronously so a second view cannot start reading/writing V1
+    // while the explicit opening is waiting for its first disk operation.
+    const pending=this.convertNotebook(file,path,stillHere);
+    this.migrations.set(path,pending);
+    try{return await pending;}finally{this.migrations.delete(path);}
+  }
+
+  private async convertNotebook(file:TFile,path:string,stillHere:()=>boolean):Promise<'v1'|'v2'>{
+    const result=await kind(this.app,file);
+    if(result==='v2'||!stillHere())return result;
+    const progress=new Notice(t('正在升级旧笔记本。校验完成前保留原件。'),0);
+    try{
+      let migrated:AutoMigrationResult;
+      try{
+        migrated=await backend(this.app).autoMigrateV1(full(this.app,path),{vaultRoot:full(this.app,'')});
+      }catch(error){
+        const message=errorText(error);
+        if(file.path!==path)throw error;
+        const current=await kind(this.app,file).catch(()=>null);
+        // An exception in final cleanup may follow a successful publish. The
+        // normal V2 opener will still verify the on-disk generation.
+        if(current==='v2')return 'v2';
+        if(current==='v1'&&file.stat.size<=48*1024*1024){
+          new Notice(t('未能升级，已按旧格式打开。下次打开会重试。原因：{0}',message));
+          return 'v1';
+        }
+        throw Error(t('未能升级旧笔记本：{0}。请检查存储空间后重新打开；如原路径暂时不可见，请使用“恢复中断的笔记本迁移”。',message));
+      }
+      if(migrated.status==='busy'||migrated.status==='conflict')throw Error(this.migrationNotice(migrated,path));
+      if(migrated.status==='absent')throw Error(t('没有找到原路径。请使用“恢复中断的笔记本迁移”。'));
+      if(migrated.status==='migrated')new Notice(t('笔记本已在原位置升级为 V2。'));
+      return 'v2';
+    }finally{progress.hide();}
+  }
+
+  private migrationNotice(result:AutoMigrationResult,path:string){
+    switch(result.status){
+      case 'busy':return t('此笔记本正在迁移。请稍等后重新打开。');
+      case 'conflict':return [t('迁移发现文件冲突。'),t('没有覆盖原路径：{0}',path),
+        result.backupPath?t('旧文件备份：{0}',result.backupPath):'',
+        result.candidatePath?t('已校验的 V2 文件：{0}',result.candidatePath):''].filter(Boolean).join('\n');
+      case 'migrated':return t('已恢复笔记本：{0}',path);
+      case 'v2':return t('此笔记本已在原位置。');
+      case 'absent':return t('未找到该笔记本的迁移恢复记录。');
+    }
+  }
+  async recoverNotebookMigration(path:string){
+    path=path.trim();
+    if(!path||path.startsWith('/')||path.includes('\\')||/^[a-z][\w+.-]*:/i.test(path)||path.split('/').some(x=>!x||x==='..'||x==='.')||!/\.penbook$/i.test(path))
+      throw Error(t('请输入资料库内的笔记本路径，例如：教材/课程.penbook。'));
+    const backendApi=backend(this.app);
+    if(this.migrations.has(path)||this.migrationRecovery.has(path))return t('此笔记本正在迁移。请稍等后重新打开。');
+    if(this.app.workspace.getLeavesOfType(VIEW_TYPE).some(({view})=>view instanceof PenbookView&&view.valid&&view.file?.path===path))
+      return t('笔记本仍开着。请合上它，再恢复迁移。');
+    this.migrationRecovery.add(path);
+    try{return this.migrationNotice(await backendApi.recoverAutoMigration(full(this.app,path),{vaultRoot:full(this.app,'')}),path);}
+    finally{this.migrationRecovery.delete(path);}
+  }
   async duplicate(file:TFile){const path=await this.unique(file.path.slice(0,-8)+' 副本.penbook');await this.app.vault.copy(file,path);new Notice(t('已复制：{0}',path))}
   async fromPdf(file?:TFile){const pdf=file??await pickFile(this.app,f=>f.extension==='pdf',t('选择库中的 PDF'));if(!pdf)return;const view=await this.createNotebook(pdf.basename);if(view)await view.importVaultFile(pdf,true);}
 }
 export const PAPERS=PAPER_NAMES;
 
+class MigrationRecovery extends Modal {
+  constructor(private plugin:PenbookPlugin){super(plugin.app);}
+  onOpen(){
+    this.titleEl.setText(t('恢复中断的笔记本迁移'));
+    this.contentEl.createEl('p',{text:t('请输入原路径。只查找这一本的中断记录，不扫描其他文件，也不会覆盖新文件。')});
+    const form=this.contentEl.createEl('form'),input=form.createEl('input',{attr:{type:'text',placeholder:'教材/课程.penbook','aria-label':t('原笔记本路径'),required:''}});
+    const submit=form.createEl('button',{text:t('恢复'),attr:{type:'submit'}});
+    const status=this.contentEl.createEl('pre',{attr:{role:'status'}});
+    form.addEventListener('submit',event=>{
+      event.preventDefault();if(submit.disabled)return;
+      submit.disabled=true;status.setText(t('正在检查迁移记录…'));
+      void this.plugin.recoverNotebookMigration(input.value).then(text=>status.setText(text),error=>status.setText(errorText(error))).finally(()=>{submit.disabled=false;});
+    });
+  }
+}
 class DiagnosticsPanel extends Modal {
   constructor(private plugin:PenbookPlugin){super(plugin.app);}
   onOpen(){

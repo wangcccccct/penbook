@@ -134,10 +134,10 @@ export class Library extends Modal{
           save({...now,favorites:present?now.favorites.filter(p=>p!==file.path):[file.path,...now.favorites]});
           if(mode==='favorites')void refresh();else draw();
         };
-        card.onclick=()=>void (async()=>{
+        card.onclick=event=>void (async()=>{
           try{
             const leaf=this.app.workspace.getLeaf(false);
-            await leaf.openFile(file);
+            await this.plugin.openNotebook(leaf,file,event.isTrusted);
             if(selectedQuery&&state().keepHistory)this.plugin.rememberLibrarySearch(selectedTerm);
             if(epoch===this.epoch)this.close();
             if(hit.kind!=='book'&&leaf.view instanceof PenbookView)await leaf.view.goToSearchHit(hit,selectedQuery);

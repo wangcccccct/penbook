@@ -1,17 +1,20 @@
+import type {AutoMigrationOptions,AutoMigrationResult} from './auto-migrate.mjs';
+import {t} from '../i18n';
 import { App, Platform, FileSystemAdapter, TFile } from 'obsidian';
 import type { Notebook, Resource, Page } from '../model';
 import { parseBook } from '../model';
 import { installHooks,searchText,type ByteSource } from './hooks';
 export type {ByteSource} from './hooks';
 export interface Store{pin(id:string):void;book:Notebook;capture():unknown;save(plan:unknown):Promise<unknown>;close():Promise<void>;source(id:string):ByteSource|undefined;attach(r:Resource,source:ByteSource):void;restore(p:Page):Page}
-interface Backend{pageSearchText(p:Page):string;formatOf(path:string):Promise<string>;openDoc(path:string):Promise<Store>;createDoc(path:string,b:Notebook):Promise<void>;migrateV1(src:string,dest:string):Promise<void>;fileSource(path:string):Promise<ByteSource>;blobSource(f:Blob):ByteSource;unlockInterrupted(path:string):Promise<boolean>;snapshotStub(p:Page):Page|null;pendingPage(p:Page):unknown;sourceFor(r:Resource):ByteSource|undefined}
+interface Backend{autoMigrateV1(path:string,options?:AutoMigrationOptions):Promise<AutoMigrationResult>;recoverAutoMigration(path:string,options?:AutoMigrationOptions):Promise<AutoMigrationResult>;pageSearchText(p:Page):string;formatOf(path:string):Promise<'v1'|'v2'>;openDoc(path:string):Promise<Store>;createDoc(path:string,b:Notebook):Promise<void>;migrateV1(src:string,dest:string):Promise<void>;fileSource(path:string):Promise<ByteSource>;blobSource(f:Blob):ByteSource;unlockInterrupted(path:string):Promise<boolean>;snapshotStub(p:Page):Page|null;pendingPage(p:Page):unknown;sourceFor(r:Resource):ByteSource|undefined}
 let api:Backend|undefined;
 export const desktop=(app:App)=>Platform.isDesktopApp&&app.vault.adapter instanceof FileSystemAdapter;
 export const full=(app:App,path:string)=>(app.vault.adapter as FileSystemAdapter).getFullPath(path);
 export async function initializeDesktop(app:App){
   if(!desktop(app)||api)return;
   // esbuild keeps this module's initialization behind the desktop guard.
-  api=await import('./doc.mjs');
+  const [doc,migration]=await Promise.all([import('./doc.mjs'),import('./auto-migrate.mjs')]);
+  api={...doc,...migration};
   installHooks(api);
 }
 export function backend(app:App){
@@ -19,7 +22,7 @@ export function backend(app:App){
   return api;
 }
 export async function kind(app:App,f:TFile){if(desktop(app))return backend(app).formatOf(full(app,f.path));if(f.stat.size>32*1024*1024)throw Error('此设备没有可靠的随机读取接口，不整包打开超过 32 MiB 的笔记本。');const raw=new Uint8Array(await app.vault.readBinary(f));return raw[0]===80&&raw[1]===75?'v2':'v1'}
-export async function legacy(app:App,f:TFile){if(f.stat.size>48*1024*1024)throw Error('较大的 V1 笔记本请右键文件 → 升级为 V2 副本；原件保留。');return parseBook(await app.vault.read(f))}
+export async function legacy(app:App,f:TFile){if(f.stat.size>48*1024*1024)throw Error(t('旧笔记本太大，无法在当前入口读取。请在桌面端从文件列表重新打开。'));return parseBook(await app.vault.read(f))}
 function libraryMetadata(book:Notebook):Notebook {
   return {...book,pages:book.pages.map(p=>({...Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(p)).filter(([key])=>key!=='items').map(([key,entry])=>[key,entry.value])),items:[],indexedText:searchText(p)} as unknown as Page)),resources:{}};
 }

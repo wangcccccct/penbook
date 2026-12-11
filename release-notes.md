@@ -1,9 +1,9 @@
-## Penbook 0.3.37
+## Penbook 0.3.38
 
-- Fixed an allocation error when importing or opening a PDF of 2 GiB or more. The PDF worker now reads the bytes it needs without allocating a buffer for the whole document.
-- Fixed offsets above 2 GiB in binary PDF cross-reference indexes. The original PDF bytes and notebook format are unchanged. Existing whole-PDF export limits are unchanged. A PDF object that needs more than 64 MiB at once, or a damaged index that requires loading the whole PDF, is not handled by the large-file reader.
+- Legacy V1 notebooks upgrade in place when explicitly reopened from the desktop file explorer or the Penbook library. Restoring a tab or starting Obsidian does not upgrade it. The normal context-menu upgrade is no longer needed.
+- Penbook verifies the new notebook before writing it to the original path and keeps the old bytes in a hidden backup. If a migration is interrupted and the original path is missing, use **Recover interrupted notebook migration** and enter the original vault-relative path. The recovery command never overwrites a file at that path.
 
 ## 简体中文
 
-- 修复 2 GiB 以上 PDF 导入和打开时的内存分配失败，按需读取，不为整份文件分配连续内存。
-- 修复二进制 PDF 交叉引用中超过 2 GiB 的位置。原始 PDF 字节、笔记本格式和原有的整份 PDF 导出限制均未改变。单个对象需一次读取超过 64 MiB、或损坏索引需整份重建的 PDF，不支持此大文件读取路径。
+- 从桌面文件列表或 Penbook 笔记本列表重新打开旧 V1 笔记本时，会在原路径自动升级。启动时恢复的标签和当前已开的文档不迁移，已移除日常右键升级选项。
+- 新版本校验完成后才写到原路径，旧文件保留在隐藏备份里。若中断后原路径暂时不见，用命令面板的「恢复中断的笔记本迁移」并输入原来的库内路径；不会覆盖该路径的新文件。

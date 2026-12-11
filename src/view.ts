@@ -159,7 +159,28 @@ export class PenbookView extends FileView {
   private pageAudio?:PageAudioPanel;
   private sources:ByteSource[]=[];
   async saveForMigration(){await this.savePendingEdits();if(this.dirty)throw Error(t("未保存，迁移已取消"))}
-  async onLoadFile(file:TFile){this.clear();this.raw='';this.contentEl.setText(t("正在读取笔记本…"));try{if(await kind(this.app,file)==='v2'){const store=await backend(this.app).openDoc(full(this.app,file.path));this.store=store;this.book=store.book;for(const p of this.book.pages){p.tags??=[];p.pdfText??='';p.ocr??='';p.spacing??=28}if(this.book.pages.length>256)this.layout='single';}else{if(file.stat.size>48*1024*1024)throw Error(t("较大的 V1 笔记本请右键升级为 V2 副本；原件保留。"));this.raw=await this.app.vault.read(file);this.book=parseBook(this.raw)}this.valid=true;this.render()}catch(e){this.valid=false;this.contentEl.setText(String(e))}}
+  private notebookLoad=0;
+  async onLoadFile(file:TFile){
+    const epoch=++this.notebookLoad,path=file.path,here=()=>this.notebookLoad===epoch&&!this.closed&&file.path===path;
+    this.clear();this.raw='';this.contentEl.setText(t("正在读取笔记本…"));
+    try{
+      const format=await this.plugin.prepareNotebookOpen(this,file,here);
+      if(!here())return;
+      if(format==='v2'){
+        const store=await backend(this.app).openDoc(full(this.app,path));
+        if(!here()){await store.close();return;}
+        this.store=store;this.book=store.book;
+        for(const p of this.book.pages){p.tags??=[];p.pdfText??='';p.ocr??='';p.spacing??=28;}
+        if(this.book.pages.length>256)this.layout='single';
+      }else{
+        if(file.stat.size>48*1024*1024)throw Error(t("旧笔记本太大，无法在当前入口读取。请在桌面端从文件列表重新打开。"));
+        const raw=await this.app.vault.read(file);
+        if(!here())return;
+        this.book=parseBook(raw);this.raw=raw;
+      }
+      this.valid=true;this.render();
+    }catch(error){if(here()){this.valid=false;this.contentEl.setText(errorText(error));}}
+  }
   getViewData(){if(!this.valid)return this.raw;if(!this.dirty&&!this.gesture&&this.raw)return this.raw;return JSON.stringify(this.book);}
   setViewData(data:string,clear:boolean){
     // Vault echoes our own saves; rebuilding here would discard an active text editor.
@@ -188,8 +209,8 @@ export class PenbookView extends FileView {
     this.resizeObserver=new ResizeObserver(()=>{if(this.zoom<=0)this.fit();this.updateToolbarEdges();this.queueSelectionTools();});this.resizeObserver.observe(this.contentEl);
     this.register(()=>this.resizeObserver?.disconnect());
   }
-  async onClose(){this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();rememberAnchor(null);if(this.laserFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.laserFrame);this.laserFrame=undefined;this.laserTrail=undefined;await this.savePendingEdits();this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.undoStack=[];this.redoStack=[];this.snapshots.clear();this.thumbPainters.clear();this.pageCards.clear();this.sidebarItems.clear();this.pendingThumbs.clear();this.uiTheme=undefined;this.backgroundEraser.stop();this.closed=true;this.renderEpoch++;this.thumbEpoch++;this.pageObservers.forEach(o=>o.disconnect());this.thumbObservers.forEach(o=>o.disconnect());await this.pdfs.clear();this.renderer.clear();}
-  async onUnloadFile(file:TFile){this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();await this.saveForMigration();this.destroyWritingZoom();await this.pdfs.clear();await this.store?.close();this.store=undefined;for(const src of this.sources)await src.close?.();this.sources=[];this.clear();await super.onUnloadFile(file);}
+  async onClose(){this.notebookLoad++;this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();rememberAnchor(null);if(this.laserFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.laserFrame);this.laserFrame=undefined;this.laserTrail=undefined;await this.savePendingEdits();this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.undoStack=[];this.redoStack=[];this.snapshots.clear();this.thumbPainters.clear();this.pageCards.clear();this.sidebarItems.clear();this.pendingThumbs.clear();this.uiTheme=undefined;this.backgroundEraser.stop();this.closed=true;this.renderEpoch++;this.thumbEpoch++;this.pageObservers.forEach(o=>o.disconnect());this.thumbObservers.forEach(o=>o.disconnect());await this.pdfs.clear();this.renderer.clear();}
+  async onUnloadFile(file:TFile){this.notebookLoad++;this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();await this.saveForMigration();this.destroyWritingZoom();await this.pdfs.clear();await this.store?.close();this.store=undefined;for(const src of this.sources)await src.close?.();this.sources=[];this.clear();await super.onUnloadFile(file);}
   private async savePendingEdits(){this.inlineEditor?.finish(true);await this.finishGesture(true);await this.flush();}
   private async run(fn:()=>void|Promise<void>){try{await fn();}catch(error){if(error instanceof Error&&['AbortError','RenderingCancelledException'].includes(error.name))return;console.error('Penbook',error);new Notice(t('Penbook：{0}',errorText(error)));}}
   private snapshot():Snapshot{return this.snapshots.capture(this.book);}
@@ -2503,7 +2524,7 @@ export class PenbookView extends FileView {
   private pageUrl(path:string,id:string){return `obsidian://penbook?vault=${encodeURIComponent(this.app.vault.getName())}&file=${encodeURIComponent(path)}&page=${id}`;}
   private async transferPage(move:boolean){const book=this.book,page=this.page,sourcePath=this.file?.path??'',destination=await pickFile(this.app,f=>f.extension==='penbook'&&f.path!==sourcePath,t("选择目标笔记本"));if(!destination||this.book!==book||!book.pages.includes(page))return;let copiedId='';
     if(await kind(this.app,destination)==='v2'){const store=await backend(this.app).openDoc(full(this.app,destination.path));try{const [p]=copyPages([page],book,store.book,id=>this.pageUrl(sourcePath,id));copiedId=p.id;store.book.pages.push(p);store.book.modified=new Date().toISOString();await store.save(store.capture())}finally{await store.close()}}
-    else {if(destination.stat.size>48*1024*1024)throw Error(t("目标 V1 笔记本过大，请先升级为 V2 副本"));await this.app.vault.process(destination,data=>{const target=parseBook(data),[copied]=copyPages([page],book,target,id=>this.pageUrl(sourcePath,id));copiedId=copied.id;target.pages.push(copied);target.modified=new Date().toISOString();return JSON.stringify(target);});}
+    else {if(destination.stat.size>48*1024*1024)throw Error(t("目标笔记本仍是较大的旧格式。请先在桌面端从文件列表打开它。"));await this.app.vault.process(destination,data=>{const target=parseBook(data),[copied]=copyPages([page],book,target,id=>this.pageUrl(sourcePath,id));copiedId=copied.id;target.pages.push(copied);target.modified=new Date().toISOString();return JSON.stringify(target);});}
     if(move&&this.book===book){const before=this.snapshot();book.pages.splice(book.pages.indexOf(page),1);for(const p of book.pages)for(const link of p.pdfLinks??[])if(link.page===page.id){link.url=this.pageUrl(destination.path,copiedId);delete link.page;}if(!book.pages.length)book.pages.push(newPage());this.index=Math.min(this.index,book.pages.length-1);this.changed(before);this.render();}new Notice(move?t("页面已移动"):t("页面已复制"));
   }
   private importMenu(){const menu=new Menu();const add=(title:string,fn:()=>void|Promise<void>)=>menu.addItem(i=>i.setTitle(t(title)).setIcon(`pb-${actionIcon(title)}`).onClick(()=>void this.run(fn)));

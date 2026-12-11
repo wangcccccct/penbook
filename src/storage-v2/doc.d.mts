@@ -1,7 +1,7 @@
 import type {Notebook,Page} from '../model';
 import type {ByteSource,Store} from './bridge';
 export function pageSearchText(p:Page):string;
-export function formatOf(path:string):Promise<string>;
+export function formatOf(path:string):Promise<'v1'|'v2'>;
 export function openDoc(path:string):Promise<Store>;
 export function createDoc(path:string,b:Notebook):Promise<void>;
 export function migrateV1(src:string,dest:string):Promise<void>;

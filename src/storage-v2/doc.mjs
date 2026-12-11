@@ -1,4 +1,5 @@
 import {createReadStream} from 'node:fs';
+import {Readable} from 'node:stream';
 import {Buffer} from 'node:buffer';
 import {open,readFile,mkdtemp,rm,link,unlink,stat} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
@@ -32,15 +33,30 @@ export async function createDoc(dest,book,overrides=new Map()){
  async function* contents(){yield ['notebook.json',jsonReader(meta),6];for(const p of book.pages)yield [pkey(p.id),jsonReader(limited({id:p.id,items:p.items},PAGE)),6];for(const [id,s]of sources)yield [descs[id].entry,new RangeReader(s),0]}
  await publish(dest,async tmp=>{await create(tmp,contents());const check=await openBook(tmp);try{const got=await check.readJSON('notebook.json');if(digest(got)!==digest(meta))throw Error('索引回读不一致');for(const p of book.pages){const test=await check.readJSON(pkey(p.id));if(test.id!==p.id||digest(test.items)!==digest(p.items))throw Error('笔迹回读不一致');}for(const[id,sha]of expected){if(await shaSource(await check.rangeResource(descs[id].entry))!==sha)throw Error('资源校验失败：'+id)}}finally{await check.close()}})
 }
-export async function migrateV1(src,dest){
- if(await formatOf(src)!=='v1')throw Error('已经是 V2');const stamp=await stat(src),dir=await mkdtemp(join(dirname(dest),'.penbook-migrate-')),outs=new Map(),sources=new Map();let active=null,carry='',parts=[],chars=0,padded=false;
- const a=new Assembler(),s=createReadStream(src,{highWaterMark:CH}),tokens=s.pipe(parserStream({packKeys:true,streamKeys:false,packStrings:false,streamStrings:true,packNumbers:true,streamNumbers:false}));s.on('error',e=>tokens.destroy(e));
+export async function migrateV1(src,dest,source){
+ if(!source&&await formatOf(src)!=='v1')throw Error('已经是 V2');const original=source?.handle,inspect=()=>original?original.stat({bigint:true}):stat(src,{bigint:true}),stamp=await inspect(),dir=await mkdtemp(join(dirname(dest),'.penbook-migrate-')),outs=new Map(),sources=new Map();let active=null,carry='',parts=[],chars=0,padded=false;
+ const hash=original?createHash('sha256'):null;
+ async function* pinnedChunks(){
+  const size=Number(stamp.size);
+  if(!Number.isSafeInteger(size)||size<0)throw Error('无效文件大小');
+  for(let pos=0;pos<size;){
+   const chunk=Buffer.allocUnsafe(Math.min(CH,size-pos)),{bytesRead}=await original.read(chunk,0,chunk.length,pos);
+   if(!bytesRead)throw Error('原件读取不完整');
+   const bytes=chunk.subarray(0,bytesRead);hash.update(bytes);
+   if(pos===0)await source.firstChunk?.();
+   pos+=bytesRead;yield bytes;
+  }
+ }
+ const a=new Assembler(),s=original?Readable.from(pinnedChunks(),{objectMode:false,highWaterMark:CH}):createReadStream(src,{highWaterMark:CH}),
+  tokens=s.pipe(parserStream({packKeys:true,streamKeys:false,packStrings:false,streamStrings:true,packNumbers:true,streamNumbers:false}));s.on('error',e=>tokens.destroy(e));
  try{for await(const t of tokens){const {name,value}=t;if(name==='keyValue'&&['__proto__','constructor','prototype'].includes(value))throw Error('不支持的 JSON 键');if(name==='startString'){parts=[];carry='';padded=false;const path=a.path;if(path.length===2&&path[0]==='resources'&&a.key==='data'){const id=path[1];if(outs.has(id))throw Error('资源数据键重复');const file=join(dir,randomUUID());const f=await open(file,'wx');active={id,f,file,chunks:[],len:0};outs.set(id,active)}}
  else if(name==='stringChunk'){if(active){if((padded&&value.length)||/[^A-Za-z0-9+/=]/.test(value))throw Error('无效 Base64');const all=carry+value,n=all.length-all.length%4,seg=all.slice(0,n);if(seg.includes('=')){if(!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)$/.test(seg))throw Error('无效资源结尾');padded=true}if(n){active.chunks.push(seg);active.len+=seg.length;if(active.len>=CH){await active.f.writeFile(Buffer.from(active.chunks.join(''),'base64'));active.chunks=[];active.len=0}}carry=all.slice(n)}else{chars+=Buffer.byteLength(value);if(chars>48*M)throw Error('V1 非资源内容超过 48 MiB；原文件保留，未迁移');parts.push(value)}}
  else if(name==='endString'){if(active){if(carry)throw Error('资源文本不完整');if(active.len)await active.f.writeFile(Buffer.from(active.chunks.join(''),'base64'));await active.f.close();active=null;a.stringValue('')}else a.stringValue(parts.join(''));parts=[]}
  else{chars+=name==='keyValue'?Buffer.byteLength(value)+8:16;if(chars>48*M)throw Error('V1 页面与元数据超过 48 MiB；原文件保留，未迁移');if(a[name])a[name](value)}}
  const book=a.current;if(!a.done||book?.format!=='penbook'||book.version!==1||!Array.isArray(book.pages)||!book.resources||book.pages.some(p=>!Array.isArray(p.items)))throw Error('原笔记本无效');for(const[id,x]of outs)sources.set(id,await fileSource(x.file));for(const id of Object.keys(book.resources))if(!sources.has(id))throw Error('资源缺少 data：'+id);
- const after=await stat(src);if(stamp.ino!==after.ino||stamp.mtimeMs!==after.mtimeMs||stamp.size!==after.size)throw Error('原件正被修改，已取消迁移');await createDoc(dest,book,sources);
+ const after=await inspect();if(stamp.dev!==after.dev||stamp.ino!==after.ino||stamp.mtimeNs!==after.mtimeNs||stamp.ctimeNs!==after.ctimeNs||stamp.size!==after.size)throw Error('原件正被修改，已取消迁移');
+ await createDoc(dest,book,sources);
+ if(source&&hash)source.sha256=hash.digest('hex');
  }finally{s.destroy();tokens.destroy();if(active)await active.f.close().catch(()=>{});for(const x of sources.values())await x.close();await rm(dir,{recursive:true,force:true})}
 }
 

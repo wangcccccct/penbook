@@ -16,8 +16,8 @@ class FileSystemAdapter{constructor(base){this.base=base;}getFullPath(path){retu
 class TFile{constructor(path,bytes){this.path=path;this.extension=path.split('.').at(-1);this.basename=basename(path,'.'+this.extension);this.stat={size:bytes};}}
 let makeView;
 class Plugin{constructor(app){this.app=app;this.manifest={id:'penbook'};}loadData(){return Promise.resolve(undefined);}
- registerView(_type,factory){makeView=factory;}registerExtensions(){}addRibbonIcon(){}addCommand(){}registerEvent(){}registerObsidianProtocolHandler(){}registerMarkdownCodeBlockProcessor(){}addSettingTab(){}}
-class Notice{constructor(){}}
+ register(){} registerView(_type,factory){makeView=factory;}registerExtensions(){}addRibbonIcon(){}addCommand(){}registerEvent(){}registerObsidianProtocolHandler(){}registerMarkdownCodeBlockProcessor(){}addSettingTab(){}}
+class Notice{constructor(){} hide(){}}
 const normalizePath=x=>String(x).replace(/\/{2,}/g,'/').replace(/^\//,'').replace(/\/$/,'');
 const mock={FileSystemAdapter,TFile,Plugin,Notice,normalizePath,FileView:class{constructor(leaf){this.app=leaf.app;this.contentEl={setText(){},win:{clearTimeout}};}},Scope:class{register(){}},Modal:class{},PluginSettingTab:class{},addIcon(){},Platform:{isDesktopApp:true}};
 let plugin;
@@ -31,7 +31,7 @@ try{
  const vault={adapter,on(){return{};},getAbstractFileByPath(file){const real=adapter.getFullPath(file);try{return new TFile(file,req('node:fs').statSync(real).size);}catch{return null;}},
    async createFolder(path){await mkdir(adapter.getFullPath(path),{recursive:true});},
    async create(path,string){await writeFile(adapter.getFullPath(path),string,{flag:'wx'});return this.getAbstractFileByPath(path);}};
- const workspace={on(){return{}},getActiveViewOfType(){return null},getLeaf(){return{async openFile(){},view:null};}};
+ const workspace={on(){return{}},onLayoutReady(){},layoutReady:false,getLeavesOfType(){return[];},getActiveViewOfType(){return null},getLeaf(){return{async openFile(){},view:null};}};
  const Penbook=req(main).default;plugin=new Penbook({vault,workspace});await plugin.onload();
  const pos=join(root,'手写笔记','Bundled penbook.penbook');
  const seed={format:'penbook',version:1,title:'Bundled penbook',pages:[{id:'a',title:'Test',width:500,height:600,items:[]}],resources:{}};
@@ -56,10 +56,20 @@ try{
    if(trailing.length)await write(trailing.toString('base64'));
    await write('"}}}');
  }finally{await handle.close();}
+ const legacyFile=vault.getAbstractFileByPath('legacy.penbook');
+ const scan=makeView({app:plugin.app});scan.render=()=>{};scan.file=legacyFile;
+ await scan.onLoadFile(legacyFile); // startup/restored or programmatic opening
+ assert.equal(await formatOf(v1),'v1');
+ assert.equal((await readdir(root)).some(n=>n.startsWith('.penbook-v1-')),false);
+ workspace.layoutReady=true;
+ const opening={view:{containerEl:{}},async openFile(file){const actual=makeView({app:plugin.app});actual.file=file;actual.render=()=>{};this.view=actual;await actual.onLoadFile(file);} };
  const start=performance.now();
- const migrated=await plugin.migrate(vault.getAbstractFileByPath('legacy.penbook'));
- // Verify legacy data and source PDF bytes end-to-end without a full buffer.
- const migratedTo=adapter.getFullPath(migrated.path),book=await openDoc(migratedTo);
+ await plugin.openNotebook(opening,legacyFile,true);
+ assert.equal(opening.view.valid,true,opening.view.contentEl.textContent);
+ await opening.view.store.close();
+ const migrated=vault.getAbstractFileByPath('legacy.penbook'),migratedTo=adapter.getFullPath(migrated.path),book=await openDoc(migratedTo);
+ const stage=(await readdir(root)).find(n=>n.startsWith('.penbook-v1-txn-'));
+ const originalBackup=join(root,stage,'original.v1-backup');
  const elapsed=performance.now()-start;
  let actualReadBytes=0, editSaveMs=0;
  try{
@@ -85,8 +95,8 @@ try{
    const source=book.source('source'),digest=createHash('sha256');
    for(let at=0;at<source.size;at+=512*1024)digest.update(await source.read(at,Math.min(512*1024,source.size-at)));
    assert.equal(digest.digest('hex'),sourceHash.digest('hex'));
-   const untouched=createHash('sha256');for await(const bytes of createReadStream(v1))untouched.update(bytes);
+   const untouched=createHash('sha256');for await(const bytes of createReadStream(originalBackup))untouched.update(bytes);
    assert.equal(untouched.digest('hex'),origHash.digest('hex'));
-   console.log(JSON.stringify({version:JSON.parse(await readFile(join(install,'manifest.json'),'utf8')).version,pages:count,pdfBytes:source.size,migratedFileBytes:(await stat(migratedTo)).size,migrationMs:elapsed,peakRSS:process.resourceUsage().maxRSS*1024,readReopen:true,originalUnchanged:true,usingActualThreeAssets:true,readAfterEditBytes:actualReadBytes,editSaveMs,verifiedStrokes:5000},null,2));
+   console.log(JSON.stringify({autoMigrationAtOriginalPath:true,starterViewUnchanged:true,version:JSON.parse(await readFile(join(install,'manifest.json'),'utf8')).version,pages:count,pdfBytes:source.size,migratedFileBytes:(await stat(migratedTo)).size,migrationMs:elapsed,peakRSS:process.resourceUsage().maxRSS*1024,readReopen:true,originalUnchanged:true,usingActualThreeAssets:true,readAfterEditBytes:actualReadBytes,editSaveMs,verifiedStrokes:5000},null,2));
  }finally{await book.close();}
 }finally{Module._load=origin;await rm(dir,{recursive:true,force:true});}
