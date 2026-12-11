@@ -1,11 +1,20 @@
 import {t} from './i18n';
 import type { Point } from './model';
+import type {PaperWindow} from './ruler-viewport';
 
 export const RULER_DEPTH=28; // page units, shared by the guide and pen geometry
 export type Ruler={a:Point;b:Point};
-export type RulerLatch={x:number;y:number;ux:number;uy:number;edge:'top'|'bottom'};
+export type RulerLatch={x:number;y:number;edgeX:number;edgeY:number;ux:number;uy:number;edge:'top'|'bottom'};
 export function initialRuler(width:number,height:number):Ruler{
   return {a:[width*.24,height*.43,.5],b:[width*.76,height*.43,.5]};
+}
+/** Center the physical band, rather than its top edge, in the visible page window. */
+export function rulerInViewport(width:number,height:number,area:PaperWindow):Ruler|undefined{
+  if(![width,height,area.x,area.y,area.w,area.h].every(Number.isFinite)||width<1||height<RULER_DEPTH||area.w<1||area.h<1)return;
+  const length=Math.min(width*.52,area.w*.8),cx=Math.max(length/2,Math.min(width-length/2,area.x+area.w/2));
+  const top=Math.max(0,Math.min(height-RULER_DEPTH,area.y+(area.h-RULER_DEPTH)/2));
+  if(length<1)return;
+  return{a:[cx-length/2,top,.5],b:[cx+length/2,top,.5]};
 }
 export function rulerGeometry({a,b}:Ruler){
   const dx=b[0]-a[0],dy=b[1]-a[1],length=Math.hypot(dx,dy);
@@ -24,11 +33,25 @@ export function latchRuler(p:Point,ruler:Ruler,zoom:number,clearance:number,slop
   const dTop=Math.abs(across),dBottom=Math.abs(across-RULER_DEPTH);
   const edge=dTop<=dBottom?'top':'bottom',offset=edge==='top'?top:bottom;
   if(Math.min(Math.abs(across-offset),edge==='top'?dTop:dBottom)*zoom>slop)return;
-  return {x:g.a[0]+g.nx*offset,y:g.a[1]+g.ny*offset,ux:g.ux,uy:g.uy,edge};
+  const line=edge==='top'?0:RULER_DEPTH;
+  return {x:g.a[0]+g.nx*offset,y:g.a[1]+g.ny*offset,edgeX:g.a[0]+g.nx*line,edgeY:g.a[1]+g.ny*line,ux:g.ux,uy:g.uy,edge};
 }
 export function projectRulerStroke(p:Point,latch:RulerLatch):Point{
   const t=(p[0]-latch.x)*latch.ux+(p[1]-latch.y)*latch.uy;
   return [latch.x+latch.ux*t,latch.y+latch.uy*t,p[2]];
+}
+/** Translate the existing nib geometry; do not clip it or change pressure,
+ * caps, texture, dashes, or stored point coordinates. Only newly drawn
+ * ruler-latched marks call this. The nearest real outline touches the guide. */
+export function rulerEdgeOffset(latch:RulerLatch,x:number,y:number,geometry:readonly (readonly number[])[],radius=0):[number,number]{
+  const side=latch.edge==='top'?-1:1,nx=-latch.uy*side,ny=latch.ux*side;
+  let nearest=Infinity;
+  for(const p of geometry){
+    const distance=(x+p[0]-latch.edgeX)*nx+(y+p[1]-latch.edgeY)*ny-radius;
+    if(!Number.isFinite(distance))return [0,0];
+    if(distance<nearest)nearest=distance;
+  }
+  return Number.isFinite(nearest)?[-nearest*nx,-nearest*ny]:[0,0];
 }
 export function moveRulerHandle(ruler:Ruler,key:'a'|'b',point:Point,width:number,height:number):boolean{
   const p:Point=[Math.max(0,Math.min(width,point[0])),Math.max(0,Math.min(height,point[1])),point[2]];

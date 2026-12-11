@@ -42,7 +42,8 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
- import {PenbookView} from './src/view'; import {DEFAULT_INK,newPage,stroke} from './src/model';
+ import {PenbookView} from './src/view'; import {DEFAULT_INK,newBook,newPage,stroke,encode} from './src/model';
+ import {itemSvg} from './src/svg-export';
  import {latchRuler,projectRulerStroke,rulerGeometry,RULER_DEPTH} from './src/ruler';
  import {nextWritingArea,zoomArea,zoomProjection} from './src/writing-zoom'; import {projectPoint} from './src/pen-input';
  import PenbookPlugin from './src/main';
@@ -174,8 +175,13 @@ const source=`
    input.value='30.125';input.dispatchEvent(new Event('change',{bubbles:true}));g=rulerGeometry(rulerGuide);
    check(close(g.degrees,30.125,.000001),'exact angle');
    const px=(r,along,across)=>[r.left+(g.a[0]+g.ux*along+g.nx*across)*r.width/p.width,r.top+(g.a[1]+g.uy*along+g.ny*across)*r.height/p.height];
-   const expected=(across,halfWidth)=>g.a[0]*g.nx+g.a[1]*g.ny+(across===0?-halfWidth:RULER_DEPTH+halfWidth);
-   const checkStroke=(s,d)=>{for(const [x,y] of s.points)check(close((s.x+x)*g.nx+(s.y+y)*g.ny,d,.02),'fixed ruler edge with clearance');};
+   const checkStroke=(s,bottom,geometry=view.renderer.strokeOutline(s),extra=0)=>{
+     const edge=g.a[0]*g.nx+g.a[1]*g.ny+(bottom?RULER_DEPTH:0);
+     const depth=geometry.map(([x,y])=>((s.x+x)*g.nx+(s.y+y)*g.ny-edge)*(bottom?1:-1)-extra);
+     check(Math.abs(Math.min(...depth))<1e-5,'actual outside stroke edge and ruler coincide: '+JSON.stringify(depth));
+   };
+   const priorPaint=view.paintUI.bind(view);let shown;
+   view.paintUI=(s,preview,...args)=>{if(preview?.kind==='stroke')shown=preview;priorPaint(s,preview,...args);};
    const startTop=px(sb,45,-1),cross=px(sb,90,40),finish=px(sb,110,35);
    for(const point of [startTop,px(sb,45,RULER_DEPTH+1)]){
      const target=document.elementFromPoint(...point);
@@ -184,20 +190,128 @@ const source=`
    const bodyHit=document.elementFromPoint(...px(sb,110,RULER_DEPTH/2));
    check(bodyHit?.closest('.pb-ruler-body')===dragger,'centre strip is a distinct pointer target');
    const initCount=p.items.length;
-   pointer(main,'pointerdown',19,...startTop,.49);pointer(main,'pointermove',19,...cross,.72);pointer(main,'pointerup',19,...finish,0);await tick();
-   check(p.items.length===initCount+1,'one main ruler stroke');checkStroke(p.items.at(-1),expected(0,view.width+.8));
+   pointer(main,'pointerdown',19,...startTop,.49);pointer(main,'pointermove',19,...cross,.72);await tick();checkStroke(shown,false);pointer(main,'pointerup',19,...finish,0);await tick();
+   check(p.items.length===initCount+1,'one main ruler stroke');checkStroke(p.items.at(-1),false);check(p.items.at(-1).width===view.width&&p.items.at(-1).points.every(p=>p[2]===.5),'real ruler stroke stores selected width with neutral pressure');
    view.hover={surface:view.surfaces[0],point:[g.a[0]+g.ux*110+g.nx*RULER_DEPTH,g.a[1]+g.uy*110+g.ny*RULER_DEPTH,.5]};
    view.contextEl.querySelector('[aria-label="放大书写"]').click();await tick();
    const lens=view.root.querySelector('.pb-zoom-pane'),lensVector=lens.querySelector('.pb-zoom-vector'),lensGuide=lens.querySelector('.pb-zoom-ruler');
    const box=lensVector.getAttribute('viewBox').split(' ').map(Number),actual=lensVector.getBoundingClientRect(),mapped=zoomProjection({x:box[0],y:box[1],w:box[2],h:box[3]},actual,p.width,p.height);
-   check(lensGuide.getAttribute('viewBox')===lensVector.getAttribute('viewBox')&&lensGuide.querySelector('rect').getBBox().height===RULER_DEPTH,'lens guide matches the real ruler');
+   check(lensGuide.getAttribute('viewBox')===lensVector.getAttribute('viewBox')&&lensGuide.querySelector(':scope > rect').getBBox().height===RULER_DEPTH,'lens guide matches the real ruler');
    pointer(lens,'pointerdown',20,...px(mapped,120,RULER_DEPTH+1),.36);pointer(lens,'pointermove',20,...px(mapped,130,2),.63);
-   pointer(lens,'pointerup',20,...px(mapped,140,-4),0);await tick();
-   check(p.items.length===initCount+2,'one lens ruler stroke');checkStroke(p.items.at(-1),expected(1,view.width+.8));
+   await tick();checkStroke(shown,true);pointer(lens,'pointerup',20,...px(mapped,140,-4),0);await tick();
+   check(p.items.length===initCount+2,'one lens ruler stroke');checkStroke(p.items.at(-1),true);check(p.items.at(-1).points.every(p=>p[2]===.5),'ruler lens also disregards hardware pressure');
+   const lensEdge=lensGuide.querySelector(':scope > rect'),clipName=lensEdge.getAttribute('clip-path').slice(5,-1);
+   const lensClip=document.getElementById(clipName).querySelector('rect');
+   check(lensClip.getAttribute('width')===lensEdge.getAttribute('width')&&lensClip.getAttribute('height')===lensEdge.getAttribute('height'),'writing lens border clips inward to same visible guide geometry');
+   view.paintUI=priorPaint;
+   // Test actual raster edges, not the nominal centerline. Also check a saved/copy
+   // round trip preserves the same edge without storing a ruler reference.
+   {
+     const pen=view.pen,nib=view.penNib,width=view.width;
+     const track={a:[10,40,.5],b:[140,40,.5]},scale=6;
+     for(const [kind,point,press] of [['ballpoint',undefined,.45],['fountain',undefined,.54],['highlighter','flat',.46]]){
+       view.pen=kind;view.penNib=point;view.width=7;
+       for(const bottom of [false,true]){
+         const line=40+(bottom?RULER_DEPTH:0),sgn=bottom?1:-1;
+         const start=[20,line+sgn,.3],latch=latchRuler(start,track,1,view.width+.8);
+         const points=Array.from({length:27},(_,i)=>projectRulerStroke([20+i*3,line+sgn,i%2?.02:press],latch));
+         const mark=view.inkStroke(points,latch),clone=JSON.parse(JSON.stringify(mark)),width=160*scale,height=115*scale;
+         check(!('ruler' in clone)&&!('frozenInk' in clone)&&clone.points.every(p=>p[2]===.5)&&clone.width===7,'normal persisted geometry, fixed chosen width, no pressure');
+         const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const ctx=canvas.getContext('2d');ctx.scale(scale,scale);
+         view.renderer.draw(ctx,clone);
+         const image=ctx.getImageData(0,0,width,height).data,alpha=(i,j)=>image[4*(i+j*width)+3],edge=line*scale;
+         for(let i=40*scale;i<82*scale;i++){
+           check(alpha(i,edge+(bottom?-1:0))===0,'no pigment on guide side of boundary');
+           check(alpha(i,edge+(bottom?0:-1))>8,'pigment meets actual ruler boundary '+kind);
+         }
+       }
+     }
+     view.pen='fountain';view.penNib=undefined;
+     const profile=view.ink.sensitivity;
+     const varied=Array.from({length:24},(_,i)=>[20+i*3,39,i%2?.05:.97]),fixed=varied.map(([x,y])=>[x,y,.5]);
+     const ordinary=view.inkStroke(varied);
+     check(ordinary.points[0][2]===.97&&ordinary.points[1][2]===.05&&ordinary.ink.sensitivity===profile,'ordinary strokes leave input pressure and pen sensitivity intact');
+     for(const chosen of [4.5,11]){
+       view.width=chosen;const ruler=latchRuler(varied[0],track,1,chosen+.8);
+       const a=view.inkStroke(varied.map(p=>projectRulerStroke(p,ruler)),ruler),b=view.inkStroke(fixed.map(p=>projectRulerStroke(p,ruler)),ruler);
+       const outline=view.renderer.strokeOutline(a),normal=outline.map(p=>p[1]);
+       check(a.width===chosen&&close(Math.max(...normal)-Math.min(...normal),chosen,.03)&&JSON.stringify(outline)===JSON.stringify(view.renderer.strokeOutline(b)),'variable pressure matches neutral outline at manually selected width '+chosen);
+       check(view.ink.sensitivity===profile,'ruler never changes the active pressure settings');
+     }
+     view.pen='ballpoint';view.penNib=undefined;view.width=7;
+     const latch=latchRuler([20,39,.45],track,1,view.width+.8);
+     const mark=view.inkStroke(Array.from({length:27},(_,i)=>projectRulerStroke([20+i*3,39,.45],latch)),latch);
+     mark.color='#151515';
+     const proof=newBook('Ruler isolated fixture'),page=proof.pages[0];Object.assign(page,{width:160,height:115,paper:'blank',color:'#ffffff',items:[mark]});
+     const png=await view.pdfs.canvas(page,proof,view.renderer,scale);
+     const pxOutside=240,pxEdge=40*scale;
+     const match=(ctx,format)=>{const band=ctx.getImageData(pxOutside,pxEdge-1,1,2).data;check(band[0]<220&&band[4]>240,format+' exported pixels meet ruler edge '+[...band]);};
+     match(png.getContext('2d'),'PNG');
+     const output=document.createElement('canvas');output.width=160*scale;output.height=115*scale;const out=output.getContext('2d');
+     const previewSvg=new Image(),serialized='<svg xmlns="http://www.w3.org/2000/svg" width="160" height="115" viewBox="0 0 160 115"><rect width="160" height="115" fill="#fff"/>'+itemSvg(mark,proof,view.renderer,out,'ruler-proof')+'</svg>';
+     previewSvg.src='data:image/svg+xml,'+encodeURIComponent(serialized);await previewSvg.decode();out.drawImage(previewSvg,0,0,output.width,output.height);
+     match(out,'SVG');
+     const bytes=await view.pdfs.export(proof,[page],view.renderer,'all');
+     proof.resources.exported={type:'pdf',name:'ruler-proof.pdf',mime:'application/pdf',data:encode(bytes)};
+     const restored=await view.pdfs.canvas({...page,items:[],background:{resource:'exported',page:0}},proof,view.renderer,scale);
+     match(restored.getContext('2d'),'PDF');
+     view.pen=pen;view.penNib=nib;view.width=width;
+   }
    check(!('ruler' in p)&&!('ruler' in view.book)&&!view.surfaces[0].vectorInk.el.querySelector('[class*=ruler]'),'ruler stays out of notebook and ink layers');
    // Page change closes the lens, so late events cannot reach the next page.
    view.layout='continuous';view.drawPages();view.goTo(1,'instant');check(!view.root.querySelector('.pb-zoom-panel')&&second.items.length===0,'page change cannot commit into the wrong page');
    view.releaseSurfaces();await view.pdfs.clear();
+
+   // New actual-scroll fixture: stale selection, clipped sheet, and an independent lens.
+   {
+     const centerHost=el('div');document.body.append(centerHost);content.remove();
+     const centered=new PenbookView({app,contentEl:centerHost},fresh);
+     centered.valid=true;centered.layout='continuous';centered.zoom=1.35;
+     centered.root=centerHost.createDiv('pb-root');centered.root.style.cssText='width:620px;height:440px';
+     centered.contextRow=centered.root.createDiv('pb-context-row');centered.contextWrap=centered.contextRow.createDiv('pb-context-wrap');centered.contextEl=centered.contextWrap.createDiv('pb-toolbar');
+     centered.stage=centered.root.createDiv('pb-stage');centered.pagesEl=centered.stage.createDiv('pb-pages');
+     centered.drawSidebar=()=>{};centered.drawFooter=()=>{};centered.updateHistory=()=>{};
+     for(let j=0;j<12;j++)centered.book.pages.push(newPage('blank'));
+     for(const p of centered.book.pages)Object.assign(p,{width:800,height:980,paper:'blank'});
+     centered.drawPages();centered.drawContext();await tick();
+     const tool=()=>centered.contextEl.querySelector('[aria-label="显示或隐藏标尺"]');
+     const scroll=(i,x,y)=>{
+       const sheet=centered.surfaces[i].sheet,r=sheet.getBoundingClientRect(),box=centered.stage.getBoundingClientRect();
+       centered.stage.scrollTop+=r.top-box.top+y;centered.stage.scrollLeft+=r.left-box.left+x;
+     };
+     const centerOn=(s)=>{
+       const stage=centered.stage,port=stage.getBoundingClientRect(),r=s.sheet.getBoundingClientRect();
+       const left=Math.max(r.left,port.left+stage.clientLeft),right=Math.min(r.right,port.left+stage.clientLeft+stage.clientWidth);
+       const top=Math.max(r.top,port.top+stage.clientTop),bottom=Math.min(r.bottom,port.top+stage.clientTop+stage.clientHeight);
+       return [(left+right-2*r.left)/2/r.width*s.page.width,(top+bottom-2*r.top)/2/r.height*s.page.height];
+     };
+     const centerGuide=()=>{const g=centered.rulerPage.guide;return[(g.a[0]+g.b[0])/2,g.a[1]+RULER_DEPTH/2];};
+     const checkPosition=(expected,msg)=>check(centerGuide().every((n,i)=>close(n,expected[i],.2)),msg+' expected '+expected+' got '+centerGuide());
+     for(const [index,left,top] of [[1,140,220],[10,260,500]]){
+       if(centered.rulerShown)tool().click();
+       scroll(index,left,top);await tick();centered.index=0;
+       const s=centered.surfaces[index],at=[centered.stage.scrollLeft,centered.stage.scrollTop],point=centerOn(s);
+       tool().click();
+       check(centered.rulerPage.id===s.page.id&&centered.index===0&&centered.stage.scrollLeft===at[0]&&centered.stage.scrollTop===at[1],'show ruler uses visible page and never navigates to stale selection');
+       checkPosition(point,'centers clipped page on both scaled axes '+index);await tick();
+       const old=[...centerGuide()];centered.stage.scrollTop+=30;centered.stage.dispatchEvent(new Event('scroll'));await tick();
+       checkPosition(old,'scrolling does not move an existing ruler');
+     }
+     tool().click();check(!centered.surfaces.some(s=>s.sheet.querySelector('.pb-ruler')),'toggle off detaches overlay');
+     scroll(10,230,280);await tick();centered.index=10;
+     const active=centered.surfaces[10];
+     centered.hover={surface:active,point:[550,550,.5]};
+     centered.contextEl.querySelector('[aria-label="放大书写"]').click();await tick();
+     const glass=centered.root.querySelector('.pb-zoom-vector');
+     centered.root.querySelector('[aria-label="向右移动书写区域"]').click();await tick();
+     const values=glass.getAttribute('viewBox').split(' ').map(Number),at=[centered.stage.scrollLeft,centered.stage.scrollTop];
+     tool().click();await tick();
+     check(centered.rulerPage.id===active.page.id&&centered.stage.scrollLeft===at[0]&&centered.stage.scrollTop===at[1],'visible lens does not pan underlying stage');
+     checkPosition([values[0]+values[2]/2,values[1]+values[3]/2],'ruler starts in independent writing lens viewport');
+     const guide=centered.root.querySelector('.pb-zoom-ruler > rect');
+     check(guide&&guide.getBBox().width<=values[2]&&!guide.classList.contains('pb-zoom-hidden'),'lens guide fits available width');
+     centered.destroyWritingZoom();centered.releaseSurfaces();await centered.pdfs.clear();centerHost.remove();
+   }
 
    // New fixture for real toolbar and persistence flows, using a separate
    // plugin instance and synthetic settings adapter (no live vault).

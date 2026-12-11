@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.41
+
+- Opening the ruler centers it in the visible writing area, including the writing zoom panel, without changing the current page or scroll position.
+- Ruler-guided strokes use the current line width without pressure variation. Their visible edges align with the ruler; off-ruler strokes keep normal pressure.
+
 ## 0.3.40
 
 - On reopening a notebook, restore its last visible page and scroll position, zoom, last used pen, and explicitly chosen page layout. The resume setting is enabled by default on this device and is separate from browsing and search history. Explicit page links still go to their target.

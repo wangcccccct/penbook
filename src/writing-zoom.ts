@@ -1,4 +1,5 @@
 import {t} from './i18n';
+import {clientClip,clipRect,paperWindow,viewportRect} from './ruler-viewport';
 import {RULER_DEPTH,rulerGeometry,type Ruler} from './ruler';
 import type { Item } from './model';
 import { pageSvg } from './vector-ink';
@@ -60,6 +61,7 @@ export class WritingZoom{
   private pdf:SVGUseElement;
   private ink:SVGUseElement;
   private rulerShape:SVGRectElement;
+  private rulerClip:SVGRectElement;
   private heldMarker:SVGCircleElement;
   private heldPoint?:[number,number];
   private previewCanvas:HTMLCanvasElement;
@@ -126,7 +128,13 @@ export class WritingZoom{
     this.guideLines=Array.from({length:4},(_,i)=>{const line=this.pane.doc.createElementNS(ns,'line');if(i>=2)line.classList.add('pb-zoom-baseline');this.guide.append(line);return line;});
     const guide=pageSvg(1,1,'pb-zoom-ruler');
     guide.setAttribute('aria-hidden','true');
+    const ruleClip=this.pane.doc.createElementNS(ns,'clipPath');
+    ruleClip.id='pb-zoom-ruler-edge-'+crypto.randomUUID();
+    this.rulerClip=this.pane.doc.createElementNS(ns,'rect');
+    this.rulerClip.setAttribute('height',String(RULER_DEPTH));
+    ruleClip.append(this.rulerClip);guide.append(ruleClip);
     this.rulerShape=this.pane.doc.createElementNS(ns,'rect');
+    this.rulerShape.setAttribute('clip-path','url(#'+ruleClip.id+')');
     this.rulerShape.setAttribute('height',String(RULER_DEPTH));
     this.rulerShape.classList.add('pb-zoom-hidden');
     this.heldMarker=this.pane.doc.createElementNS(ns,'circle');
@@ -183,11 +191,20 @@ export class WritingZoom{
     }
     this.requestRefresh();
   }
+  visiblePaperWindow(){
+    const s=this.source;if(!s||this.destroyed||!this.pane.isConnected)return;
+    const screen=this.vector.getBoundingClientRect(),host=clientClip(this.host),viewport=viewportRect(this.host.win);
+    const visible=host&&clipRect(host,viewport);
+    if(!visible||screen.width<=0||screen.height<=0)return;
+    const area=this.captured!==undefined&&this.area?this.area:zoomArea(this.cx,this.cy,screen.width,screen.height,s.page.width,s.page.height,this.scale);
+    return paperWindow(screen,visible,area);
+  }
   setRuler(ruler:Ruler|undefined){
     const shape=ruler&&rulerGeometry(ruler);
     this.rulerShape.classList.toggle('pb-zoom-hidden',!shape);
     if(shape){
       this.rulerShape.setAttribute('width',String(shape.length));
+      this.rulerClip.setAttribute('width',String(shape.length));
       this.rulerShape.setAttribute('transform',`translate(${shape.a[0]} ${shape.a[1]}) rotate(${shape.degrees})`);
     }
   }
