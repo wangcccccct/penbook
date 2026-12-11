@@ -48,6 +48,12 @@ export class VectorInk{
   private serial=0;
   constructor(readonly el:SVGSVGElement){}
   clear(){this.records.clear();this.el.replaceChildren();}
+  textSource(o:Item):SVGTextElement|null{
+    const r=this.records.get(o.id);
+    if(!r||r.item!==o||r.key!==keyOf(o)||!r.node.isConnected)return null;
+    return r.node.querySelector('text');
+  }
+
   paint(items:Item[],images:(HTMLImageElement|undefined)[],book:Notebook,renderer:Renderer){
     const indexed=new Map<string,NodeRecord>(),nodes:Element[]=[];
     if(items.length>9500)return false;

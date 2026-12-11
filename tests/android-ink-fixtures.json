@@ -1,0 +1,183 @@
+{
+  "note": "Synthetic contract and transport only. Fake candidate is not an ML Kit output.",
+  "clock": 1800000000000,
+  "keyBase64Url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "plain": {
+    "gesture": {
+      "contentType": "Gesture",
+      "strokes": [
+        {
+          "x": [
+            0,
+            18,
+            3,
+            21,
+            5
+          ],
+          "y": [
+            0,
+            1,
+            2,
+            4,
+            7
+          ],
+          "t": [
+            0,
+            39,
+            72,
+            106,
+            151
+          ]
+        }
+      ],
+      "issuedAtMs": 1800000000000
+    },
+    "handwriting": {
+      "contentType": "Text",
+      "locale": "zh-Hani-CN",
+      "strokes": [
+        {
+          "x": [
+            0,
+            32
+          ],
+          "y": [
+            10,
+            10
+          ]
+        },
+        {
+          "x": [
+            16,
+            16
+          ],
+          "y": [
+            0,
+            30
+          ]
+        }
+      ],
+      "issuedAtMs": 1800000000000
+    },
+    "capabilities": {
+      "operation": "capabilities",
+      "issuedAtMs": 1800000000000
+    },
+    "fakeResult": {
+      "contentType": "Gesture",
+      "model": "en-x-gesture",
+      "candidates": [
+        {
+          "label": "scribble",
+          "score": 0.2
+        }
+      ]
+    },
+    "writingResult": {
+      "contentType": "Gesture",
+      "model": "en-x-gesture",
+      "candidates": [
+        {
+          "label": "writing",
+          "score": 0.08
+        },
+        {
+          "label": "scribble",
+          "score": 1.1
+        }
+      ]
+    },
+    "unsupported": {
+      "contentType": "Math",
+      "strokes": [
+        {
+          "x": [
+            0,
+            32
+          ],
+          "y": [
+            10,
+            10
+          ]
+        },
+        {
+          "x": [
+            16,
+            16
+          ],
+          "y": [
+            0,
+            30
+          ]
+        }
+      ],
+      "issuedAtMs": 1800000000000
+    },
+    "unknown": {
+      "contentType": "NotAGesture",
+      "strokes": [
+        {
+          "x": [
+            0,
+            32
+          ],
+          "y": [
+            10,
+            10
+          ]
+        },
+        {
+          "x": [
+            16,
+            16
+          ],
+          "y": [
+            0,
+            30
+          ]
+        }
+      ],
+      "issuedAtMs": 1800000000000
+    },
+    "capabilitiesResult": {
+      "operation": "capabilities",
+      "supportedContentTypes": [
+        "Text",
+        "Gesture"
+      ],
+      "unsupportedContentTypes": [
+        "Math"
+      ],
+      "gestureModels": [
+        {
+          "id": "en-x-gesture",
+          "state": "ready"
+        }
+      ],
+      "textModels": [
+        {
+          "id": "zh-Hani-CN",
+          "state": "not-downloaded"
+        }
+      ]
+    }
+  },
+  "wire": {
+    "request": {
+      "nonce": "AAECAwQFBgcICQoL",
+      "ciphertext": "PCC1dKuRp3X5Fe771MtCT8Sz9ECFCTpeFEWW8W8Ga9dyMpSn1ONquk7_T8G5vwQLwmtRoW-Lj_hGtRBCKM_EwsIQ8lbkjApDaHaQNd-jPdEUvftOR1NlRMzIr5EFrZWvoosqk8EliW7TbxyIeU0RT4pXUpvT9RWqfYIPKW74pbBk8c1vz2Jw_yEw"
+    },
+    "response": {
+      "nonce": "EBESExQVFhcYGRob",
+      "ciphertext": "Btz7eSe9X92-IXFtaltTcZA1PXpusDKTy9uPCDoxOPlqyzJt2N5DiBtF5iT4_TE3Md8mHYfiPZPIe0kTyczfSWmZXUYlnDEWHuNHl7qjhNsflbDeBfIgX6LKEDHc-b5o8Bb9UeH0o7Qc9Na3PAgN7w"
+    },
+    "unsupported": {
+      "nonce": "ICEiIyQlJicoKSor",
+      "ciphertext": "qRjFHwLsf2BuKDu-pDrO250omPSlrEGdGIQDeSz5fDMu9cd8rB9u6jjOXM90K2bq2HHdvrYNHTyzTgQ_NJAwhukQ4Tqgysm08kjTfItxClGI6m4olZL1bboqpmtuUe3-OGUWZvh0rsP5rJQ3k8awQrxLI-sNTtts_FZOeez0ow"
+    },
+    "unknown": {
+      "nonce": "MDEyMzQ1Njc4OTo7",
+      "ciphertext": "yBdSr4cbL21eZ_ecd7sEStJIOxaEWzdxUsw0bsSRDUoxD2cBX-Kh_NUGamtAneMBnX4AZQnI5x32cVF4cXgMiXwdnPe2k2wOxjeoYDtDXrke42szr_Yigni7F5AKI2ydrtMXbR0LJTdvkStgNMfZIQ9UfmlgO2nkXR1Z5J4PZvgOirHVB8I"
+    }
+  }
+}

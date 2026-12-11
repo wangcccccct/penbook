@@ -30,7 +30,7 @@ const stub={name:'obsidian-test',setup:b=>{
       registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(){}
     }
     export class Modal{} export class PluginSettingTab{}
-    export class Setting{
+    export class SecretComponent{} export class Setting{
       constructor(host){this.row=host.createDiv();}
       setName(name){this.name=name;this.row.createSpan({text:name});return this;}
       addToggle(fn){const input=this.row.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});

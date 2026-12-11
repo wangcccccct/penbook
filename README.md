@@ -67,7 +67,7 @@ Default shortcuts include `P` for pen, `E` for eraser, `L` for lasso, `H` for ha
 - PDF page annotation, merging, reordering, and cropping. Imported bookmarks appear in the table of contents; native internal links follow the corresponding pages. Reading mode supports text selection. Common standard PDF annotations become editable Penbook objects; PDF export writes standard annotation objects and preserves original searchable page text. An embedded annotation archive retains Penbook-specific object details for reimport.
 - Native annotations retain their standard subtype, appearance streams, embedded files, comments, and popup/reply relationships. Select, move, resize, rotate, copy, delete, or edit their comments. FreeText text/style edits regenerate the visible appearance. Complex media, 3D, redaction, and form annotations retain their original data and preview; this feature handles interchange rather than adding playback, 3D interaction, form filling, signing, or applying redactions.
 - PDF export range and annotation/background options, PNG, SVG with vector strokes, shapes, text, tables, and tape, original-file copies, and Markdown indexes. Images and page backgrounds retain their image representation in SVG.
-- No external APIs, CDNs, or online recognition services. The PDF parser, character maps, standard fonts, and WASM resources ship with the plugin.
+- Built-in editing and PDF features work offline. Optional [stroke recognition providers and sharing settings](docs/INK-PROVIDERS.md) are off by default. The PDF parser, character maps, fonts and WASM ship with the plugin.
 
 ## Build and install
 

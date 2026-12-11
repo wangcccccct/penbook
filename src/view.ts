@@ -5,20 +5,23 @@ import { paintSelectionPng } from './selection-png';
 import { paperOnlyTemplate } from './paper-template-plan';
 import { selectPdfPages } from './page-export-dialog';
 import { exportPageSnapshots,listPageChoices,selectedPages } from './page-export-options';
-import { detectScratch } from './scratch-gesture';
+import { detectScratch,type ScratchTrace } from './scratch-gesture';
+import {externalScratchTrace,PendingExternalScratch,type ExternalScratchClassifier} from './external-scratch-host';
 import { scratchBaseline, scratchTargetIds } from './scratch-target';
+import {scratchTextBaseline,scratchTextMatch} from './text-scratch';
+import {coveredByTape} from './ink-concealment';
 import {normalizedNib,type Nib} from './ink-nibs';
 import {draftFromInkPreset,editInkPresets,quickInkPresets,INK_PRESET_LIMIT,type InkDraft,type InkPreset,type InkPresetEdit} from './ink-presets';
 import {defaultLassoFilters,editableSelection,lassoKinds,lassoModeOf,lassoSelectAll,lassoSelection,rectangularPath,type LassoMode} from './lasso-options';
 import {initialRuler,mountRuler,latchRuler,projectRulerStroke,rulerGeometry,setRulerAngle,type Ruler,type RulerLatch} from './ruler';
-import {layoutSelection,movableUnits,movingEdges,snapOffset,targetEdges} from './selection-layout';
+import {corners,layoutSelection,movableUnits,movingEdges,snapOffset,targetEdges} from './selection-layout';
 import { WritingZoom, type ZoomInput } from './writing-zoom';
 import { appendInkPacket, appendRelease, projectPoint } from './pen-input';
 import { InkMetrics } from './ink-metrics';
 import {unloaded} from './storage-v2/hooks';
 import {findHitObject,indexPage,matchPage,normalizeQuery,type PageHit,type PageSearchIndex} from './search';
 import {backend,desktop,full,kind,readNotebook,type Store,type ByteSource} from './storage-v2/bridge';
-import { FileView, WorkspaceLeaf, Notice, Menu, TFile, normalizePath, Setting, Scope } from 'obsidian';
+import { FileView, WorkspaceLeaf, Platform, Notice, Menu, TFile, normalizePath, Setting, Scope } from 'obsidian';
 import PenbookPlugin, { PAPERS } from './main';
 import { Notebook, Page, Item, Point, Pen, Shape, Paper, InkProfile, Resource, DEFAULT_INK, uid, clone, newBook, newPage, parseBook, item, stroke, contains, localPoint, encode, decode } from './model';
 import { Renderer, usesMultiply } from './render';
@@ -42,6 +45,12 @@ import { SnapshotStore, Snapshot, historyWeight } from './history';
 import { extendLaserTrail } from './laser';
 import { SHORTCUTS, ShortcutAction, EDIT_ACTIONS, SELECTION_ACTIONS, shortcutAction, shortcutHint } from './shortcuts';
 import { pageAtOffset } from './page-navigation';
+import {IinkSelectionDialog,IinkSettingsDialog} from './iink-dialog';
+import {AndroidInkSettingsDialog,AndroidInkTextDialog} from './android-ink-dialog';
+import {androidInkClassifyGesture,androidGestureTrajectory,canUseAndroidInk} from './android-ink';
+import {androidInkDevice,browserAndroidInkRuntime,loadAndroidInkPrefs} from './android-ink-device';
+import {classifyExternalScratch,useExternalScratch,eligibleDevice,IinkIssue,snapshotSelectedInk,type IinkTask} from './iink-core';
+import {browserIinkRuntime,iinkDevice,loadIinkPrefs} from './iink-device';
 import { SelectionClipboard, selectionClipboard, pasteItems } from './selection-clipboard';
 import { importPdfPages } from './pdf-import';
 import { cropPage, rotateCrop } from './page-crop';
@@ -51,7 +60,9 @@ const AUTO_SHAPE_MOVE_THRESHOLD=8;
 type Tool='pen'|'eraser'|'lasso'|'shape'|'text'|'sticky'|'link'|'table'|'hand'|'laser'|'tape';
 interface Surface {page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;vectorInk:VectorInk;highlightPreview?:HTMLCanvasElement;blendBackdrop?:Promise<HTMLCanvasElement>;blendPixels?:HTMLCanvasElement;usesInkBackdrop?:boolean;w:number;h:number;ui:HTMLCanvasElement;text:HTMLElement;epoch:number;visible?:boolean;backgroundReady?:boolean;controller?:AbortController;paintVersion?:number;images?:Map<string,HTMLImageElement>;}
 interface SelectionFrame {cx:number;cy:number;w:number;h:number;angle:number;}
-interface Gesture { scratch?:{book:Notebook;started:number;released?:number;zoom:number;before:ReadonlyMap<string,Item>}; lassoPath?:'free'|'rectangle';lassoMoved?:boolean;ruler?:RulerLatch; snap?:{source:ReturnType<typeof movingEdges>;targets:ReturnType<typeof targetEdges>;grid:number};zoomInput?:ZoomInput;pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;holdShape?:NonNullable<ReturnType<typeof startHeldShape>>;holdMarker?:[number,number];holdReleased?:boolean;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
+type ScratchRoute={id:string;classify?:ExternalScratchClassifier};
+type ScratchAction={marks:Item[];text?:{item:Item;before:string|undefined;after:string}};
+interface Gesture { scratch?:{book:Notebook;started:number;released?:number;zoom:number;before:ReadonlyMap<string,Item>;text?:ReturnType<typeof scratchTextBaseline>;route?:ScratchRoute}; lassoPath?:'free'|'rectangle';lassoMoved?:boolean;ruler?:RulerLatch; snap?:{source:ReturnType<typeof movingEdges>;targets:ReturnType<typeof targetEdges>;grid:number};zoomInput?:ZoomInput;pointer:number;surface:Surface;tool:Tool;points:Point[];start:Point;last:Point;lastMoved?:number;holdPoint?:Point;snapped?:Item;holdShape?:NonNullable<ReturnType<typeof startHeldShape>>;holdMarker?:[number,number];holdReleased?:boolean;edited?:boolean;erasedStrokes?:Set<string>;eraseOutlines?:Map<string,number[][]>;eraseSession?:string;eraseQueue?:{from:Point;to:Point}[];erasePending?:Promise<void>;ending?:Promise<void>;finalized?:boolean;mode?:'move'|'resize'|'rotate';original?:Item[];frame?:SelectionFrame;before?:Snapshot;}
 
 export class PenbookView extends FileView {
   private writingZoom?:WritingZoom;
@@ -118,20 +129,20 @@ export class PenbookView extends FileView {
     // Vault echoes our own saves; rebuilding here would discard an active text editor.
     if(!clear&&this.valid&&(data===this.lastWritten||data===this.raw&&!this.dirty&&!this.gesture))return;
     this.inlineEditor?.finish(false);
-    if(clear)this.clear();else this.closePageAudio();this.raw=data;
+    if(clear)this.clear();else{this.externalScratch?.cancel();this.closePageAudio();}this.raw=data;
     try{this.book=parseBook(data);this.valid=true;this.index=Math.min(this.index,this.book.pages.length-1);this.selection.clear();this.renderer.clear();void this.pdfs.clear();this.render();}
     catch(error){this.valid=false;this.contentEl.empty();this.contentEl.createDiv({cls:'pb-error',text:String(error)});}
   }
-  clear(){this.inlineEditor?.finish(false);this.closePageAudio();void this.run(()=>this.finishGesture(false));this.restoreOrdinaryPen();this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.snapshots.clear();this.undoStack=[];this.redoStack=[];this.selection.clear();this.index=0;this.valid=false;this.renderer.clear();void this.pdfs.clear();if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.dirty=false;this.lastWritten=undefined;}
+  clear(){this.externalScratch?.cancel();this.inlineEditor?.finish(false);this.closePageAudio();void this.run(()=>this.finishGesture(false));this.restoreOrdinaryPen();this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.snapshots.clear();this.undoStack=[];this.redoStack=[];this.selection.clear();this.index=0;this.valid=false;this.renderer.clear();void this.pdfs.clear();if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.dirty=false;this.lastWritten=undefined;}
   async onOpen(){this.closed=false;this.contentEl.addClass('pb-view-content');
     this.wasActive=this.app.workspace.getActiveViewOfType(PenbookView)===this;
-    this.registerEvent(this.app.workspace.on('active-leaf-change',leaf=>{const active=leaf?.view===this;if(!active){this.closePageAudio();if(this.wasActive)void this.run(()=>this.savePendingEdits());}this.wasActive=active;}));
+    this.registerEvent(this.app.workspace.on('active-leaf-change',leaf=>{const active=leaf?.view===this;if(!active){this.externalScratch?.cancel();this.closePageAudio();if(this.wasActive)void this.run(()=>this.savePendingEdits());}this.wasActive=active;}));
     // Obsidian waits for quit Tasks; an async beforeunload callback alone cannot
     // keep the window alive until the vault write has completed.
     this.registerEvent(this.app.workspace.on('quit',tasks=>tasks.add(()=>this.savePendingEdits())));
     const doc=this.contentEl.ownerDocument,win=doc.defaultView;
     if(win)this.registerDomEvent(win,'blur',()=>void this.run(()=>this.savePendingEdits()));
-    this.registerDomEvent(doc,'visibilitychange',()=>{if(doc.hidden){this.closePageAudio();void this.run(()=>this.savePendingEdits());}});
+    this.registerDomEvent(doc,'visibilitychange',()=>{if(doc.hidden){this.externalScratch?.cancel();this.closePageAudio();void this.run(()=>this.savePendingEdits());}});
     this.registerEvent(this.app.workspace.on('css-change',()=>{this.uiTheme=undefined;for(const s of this.surfaces)if(s.visible)this.paintUI(s);}));
     this.registerDomEvent(this.contentEl,'keydown',e=>this.key(e));
     this.registerDomEvent(this.contentEl,'paste',e=>void this.pasteEvent(e));
@@ -141,15 +152,16 @@ export class PenbookView extends FileView {
     this.resizeObserver=new ResizeObserver(()=>{if(this.zoom<=0)this.fit();this.updateToolbarEdges();});this.resizeObserver.observe(this.contentEl);
     this.register(()=>this.resizeObserver?.disconnect());
   }
-  async onClose(){this.closePageAudio();rememberAnchor(null);if(this.laserFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.laserFrame);this.laserFrame=undefined;this.laserTrail=undefined;await this.savePendingEdits();this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.undoStack=[];this.redoStack=[];this.snapshots.clear();this.thumbPainters.clear();this.pageCards.clear();this.sidebarItems.clear();this.pendingThumbs.clear();this.uiTheme=undefined;this.backgroundEraser.stop();this.closed=true;this.renderEpoch++;this.thumbEpoch++;this.pageObservers.forEach(o=>o.disconnect());this.thumbObservers.forEach(o=>o.disconnect());await this.pdfs.clear();this.renderer.clear();}
-  async onUnloadFile(file:TFile){this.closePageAudio();await this.saveForMigration();this.destroyWritingZoom();await this.pdfs.clear();await this.store?.close();this.store=undefined;for(const src of this.sources)await src.close?.();this.sources=[];this.clear();await super.onUnloadFile(file);}
+  async onClose(){this.externalScratch?.cancel();this.closePageAudio();rememberAnchor(null);if(this.laserFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.laserFrame);this.laserFrame=undefined;this.laserTrail=undefined;await this.savePendingEdits();this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.undoStack=[];this.redoStack=[];this.snapshots.clear();this.thumbPainters.clear();this.pageCards.clear();this.sidebarItems.clear();this.pendingThumbs.clear();this.uiTheme=undefined;this.backgroundEraser.stop();this.closed=true;this.renderEpoch++;this.thumbEpoch++;this.pageObservers.forEach(o=>o.disconnect());this.thumbObservers.forEach(o=>o.disconnect());await this.pdfs.clear();this.renderer.clear();}
+  async onUnloadFile(file:TFile){this.externalScratch?.cancel();this.closePageAudio();await this.saveForMigration();this.destroyWritingZoom();await this.pdfs.clear();await this.store?.close();this.store=undefined;for(const src of this.sources)await src.close?.();this.sources=[];this.clear();await super.onUnloadFile(file);}
   private async savePendingEdits(){this.inlineEditor?.finish(true);await this.finishGesture(true);await this.flush();}
   private async run(fn:()=>void|Promise<void>){try{await fn();}catch(error){if(error instanceof Error&&['AbortError','RenderingCancelledException'].includes(error.name))return;console.error('Penbook',error);new Notice(`Penbook：${error instanceof Error?error.message:String(error)}`);}}
   private snapshot():Snapshot{return this.snapshots.capture(this.book);}
   private trimHistory(){while(this.undoStack.length>1&&(this.undoStack.length+this.redoStack.length>50||historyWeight([...this.undoStack,...this.redoStack])>64*1024*1024))this.undoStack.shift();while(this.redoStack.length>1&&(this.undoStack.length+this.redoStack.length>50||historyWeight([...this.undoStack,...this.redoStack])>64*1024*1024))this.redoStack.shift();}
   private push(before:Snapshot){this.undoStack.push(before);this.redoStack=[];this.trimHistory();}
   private selectionImageRevision=0;
-  private changed(before?:Snapshot){this.selectionImageRevision++;if(before)this.push(before);this.updateHistory();this.sidebarPageIndex=undefined;this.book.modified=new Date().toISOString();this.dirty=true;if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.saveTimer=this.contentEl.win.setTimeout(()=>void this.flush(),650);this.updateSelectionBar();}
+  private externalScratch?:PendingExternalScratch;
+  private changed(before?:Snapshot){this.externalScratch?.cancel();this.selectionImageRevision++;if(before)this.push(before);this.updateHistory();this.sidebarPageIndex=undefined;this.book.modified=new Date().toISOString();this.dirty=true;if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.saveTimer=this.contentEl.win.setTimeout(()=>void this.flush(),650);this.updateSelectionBar();}
   private async flush(){if(!this.valid||!this.dirty||!this.file){await this.saving;return;}if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.saveTimer=undefined;
     if(this.gesture){this.saveTimer=this.contentEl.win.setTimeout(()=>void this.flush(),650);return;}
     if(this.store){const store=this.store;this.dirty=false;this.saving=this.saving.catch(()=>{}).then(async()=>{await store.save(store.capture())});try{await this.saving}catch(e){this.dirty=true;new Notice('笔记本未保存：'+String(e));throw e}return;}
@@ -189,7 +201,7 @@ export class PenbookView extends FileView {
       top:this.stage.scrollTop+(bounds.top+bounds.height/2)-(stage.top+stage.height/2),behavior:'instant'});
     this.contentEl.win.setTimeout(()=>marker.remove(),2300);
   }
-  private goTo(i:number,behavior:ScrollBehavior='smooth',finish=true){if(i!==this.index){this.inlineEditor?.finish(true,true);this.closePageAudio();this.cancelPolygon();}if(finish)void this.run(()=>this.finishGesture(true));if(i!==this.index)this.destroyWritingZoom();this.index=i;this.selection.clear();if(this.layout==='continuous'){this.syncRuler();this.surfaces.forEach(s=>s.sheet.toggleClass('is-active',s.page.id===this.page.id));this.surfaces.find(s=>s.page.id===this.page.id)?.sheet.scrollIntoView({block:'start',behavior});this.drawSidebar();this.drawFooter();this.updateSelectionBar();}else this.render();}
+  private goTo(i:number,behavior:ScrollBehavior='smooth',finish=true){if(i!==this.index){this.externalScratch?.cancel();this.inlineEditor?.finish(true,true);this.closePageAudio();this.cancelPolygon();}if(finish)void this.run(()=>this.finishGesture(true));if(i!==this.index)this.destroyWritingZoom();this.index=i;this.selection.clear();if(this.layout==='continuous'){this.syncRuler();this.surfaces.forEach(s=>s.sheet.toggleClass('is-active',s.page.id===this.page.id));this.surfaces.find(s=>s.page.id===this.page.id)?.sheet.scrollIntoView({block:'start',behavior});this.drawSidebar();this.drawFooter();this.updateSelectionBar();}else this.render();}
   render(preserveScroll=false){if(!this.valid||this.closed)return;this.inlineEditor?.finish(true,true);this.syncPageAudio();const audio=this.pageAudio?.el;this.destroyWritingZoom();const scroll=preserveScroll&&this.stage?{left:this.stage.scrollLeft,top:this.stage.scrollTop}:undefined,hidden=this.root?.hasClass('pb-sidebar-hidden')??false,immersive=this.root?.hasClass('pb-immersive')??false;this.releaseSurfaces();this.renderEpoch++;this.contentEl.empty();this.surfaces=[];this.root=this.contentEl.createDiv('pb-root');this.root.toggleClass('pb-sidebar-hidden',hidden);this.root.toggleClass('pb-immersive',immersive);this.root.toggleClass('pb-left',this.plugin.settings.leftHanded);this.root.toggleClass('pb-bottom',this.plugin.settings.toolbarBottom);this.root.tabIndex=0;
     this.toolbarWrap=this.root.createDiv('pb-toolbar-row');this.toolbarWrap.setAttribute('role','toolbar');this.toolbarWrap.setAttribute('aria-label','笔记本工具栏');
     this.toolbarLeft=this.toolbarWrap.createDiv('pb-toolbar pb-toolbar-fixed');
@@ -604,7 +616,7 @@ export class PenbookView extends FileView {
     control('行距',UI_ICONS.lineHeight,false,b=>popover(b,(panel,close)=>{panelHeader(panel,'行距',close);slider(panel,'行距',this.textStyle.lineHeight,1,3,.1,n=>{this.textStyle.lineHeight=n;this.applyTextStyle();},n=>n.toFixed(1));}));control('固定文本工具',UI_ICONS.pin,this.textStyle.pinned,()=>{this.textStyle.pinned=!this.textStyle.pinned;this.drawContext();});separator();
   }
   private contrast(hex:string){const n=parseInt(hex.replace('#',''),16);return(((n>>16)&255)*.299+((n>>8)&255)*.587+(n&255)*.114)>150?'#000000':'#ffffff';}
-  private setTool(tool:Tool){if(tool!==this.tool)this.inlineEditor?.finish(true,true);if(tool!=='lasso')this.cancelPolygon();void this.run(()=>this.finishGesture(true));if(tool==='eraser'&&this.tool!=='eraser')this.previousTool=this.tool;if(tool!=='lasso'&&tool!=='text')this.selection.clear();this.tool=tool;this.reading=false;this.syncRuler();for(const[t,b]of this.penButtons){b.toggleClass('is-active',t===tool);b.setAttribute('aria-pressed',String(t===tool));}for(const s of this.surfaces)s.sheet.toggleClass('is-reading',tool==='hand');this.drawContext();this.drawFooter();this.updateSelectionBar();this.repaint();}
+  private setTool(tool:Tool){if(tool!==this.tool){this.externalScratch?.cancel();this.inlineEditor?.finish(true,true);}if(tool!=='lasso')this.cancelPolygon();void this.run(()=>this.finishGesture(true));if(tool==='eraser'&&this.tool!=='eraser')this.previousTool=this.tool;if(tool!=='lasso'&&tool!=='text')this.selection.clear();this.tool=tool;this.reading=false;this.syncRuler();for(const[t,b]of this.penButtons){b.toggleClass('is-active',t===tool);b.setAttribute('aria-pressed',String(t===tool));}for(const s of this.surfaces)s.sheet.toggleClass('is-reading',tool==='hand');this.drawContext();this.drawFooter();this.updateSelectionBar();this.repaint();}
   private drawSidebar(){
     const structure=JSON.stringify([this.sidebarQuery,this.book.pages.map(p=>[p.id,p.title,p.locked,p.bookmark,p.width,p.height,p.tags,p.paper,p.color,p.spacing,p.background,p.backgroundRotation])]);
     if(!this.sidebarQuery&&this.sidebar===this.sidebarElement&&structure===this.sidebarStructure){for(const[id,card]of this.pageCards)card.toggleClass('is-active',id===this.page.id);this.pendingThumbs.add(this.page.id);for(const p of this.book.pages){if(this.store||unloaded(p))continue;const old=this.sidebarItems.get(p.id);if(!old||old.items!==p.items||old.length!==p.items.length){this.pendingThumbs.add(p.id);this.sidebarItems.set(p.id,{items:p.items,length:p.items.length});}}if(this.thumbFrame===undefined)this.thumbFrame=this.contentEl.win.requestAnimationFrame(()=>{this.thumbFrame=undefined;for(const id of this.pendingThumbs)this.thumbPainters.get(id)?.();this.pendingThumbs.clear();});return;}
@@ -995,9 +1007,10 @@ export class PenbookView extends FileView {
     this.laserFrame=this.contentEl.win.requestAnimationFrame(tick);
   }
   private point(e:{clientX:number;clientY:number;pressure?:number},s:Surface,r:ZoomInput['rect']=s.sheet.getBoundingClientRect()):Point{return projectPoint(e,r,s.page.width,s.page.height,this.plugin.settings.pressure);}
-  private activate(s:Surface){if(s.page.id===this.page.id)return;if(this.writingZoom){if(this.gesture?.zoomInput)return;this.destroyWritingZoom();this.drawContext();}const previous=this.surfaces.find(v=>v.page===this.page),hadSelection=this.selection.size>0;this.closePageAudio();this.cancelPolygon();this.index=this.book.pages.indexOf(s.page);this.syncRuler();this.selection.clear();if(hadSelection&&previous?.visible)this.paintUI(previous);this.drawSidebar();this.drawFooter();this.updateSelectionBar();this.surfaces.forEach(v=>v.sheet.toggleClass('is-active',v===s));}
+  private activate(s:Surface){if(s.page.id===this.page.id)return;this.externalScratch?.cancel();if(this.writingZoom){if(this.gesture?.zoomInput)return;this.destroyWritingZoom();this.drawContext();}const previous=this.surfaces.find(v=>v.page===this.page),hadSelection=this.selection.size>0;this.closePageAudio();this.cancelPolygon();this.index=this.book.pages.indexOf(s.page);this.syncRuler();this.selection.clear();if(hadSelection&&previous?.visible)this.paintUI(previous);this.drawSidebar();this.drawFooter();this.updateSelectionBar();this.surfaces.forEach(v=>v.sheet.toggleClass('is-active',v===s));}
   private pointerDown(e:PointerEvent,s:Surface,input?:ZoomInput){
     if(!this.valid||e.pointerType==='pen'&&!this.plugin.settings.penEnabled)return;
+    this.externalScratch?.cancel();
     rememberAnchor(null);
     if(e.pointerType==='pen'){this.lastPen=Date.now();this.touches.clear();this.pinch=undefined;}
     if(e.pointerType==='touch'&&(Date.now()-this.lastPen<700||this.gesture?.pointer!==undefined&&this.gesture.tool!=='hand'))return;
@@ -1047,9 +1060,9 @@ export class PenbookView extends FileView {
     const ruler=guide?latchRuler(pt,guide,input?.zoom??this.zoom,radius):undefined;
     if(ruler)pt=projectRulerStroke(pt,ruler);
     const before=['hand','laser','sticky'].includes(tool)||tool==='lasso'&&!selectionHit?undefined:this.snapshot();
-    const scratch=this.plugin.settings.scratchErase===true&&e.pointerType==='pen'&&tool==='pen'&&!ruler
+    const scratch=(this.plugin.settings.scratchErase===true||this.plugin.settings.scratchText===true)&&e.pointerType==='pen'&&tool==='pen'&&!ruler
       &&this.pen!=='highlighter'&&this.ink.nib!=='flat'&&!this.ink.straight&&(this.ink.style??'solid')==='solid'
-      ?{book:this.book,started:e.timeStamp,zoom:input?.zoom??this.zoom,before:scratchBaseline(s.page.items)}
+      ?{book:this.book,started:e.timeStamp,zoom:input?.zoom??this.zoom,before:scratchBaseline(s.page.items),text:this.plugin.settings.scratchText===true?scratchTextBaseline(s.page.items):undefined,route:this.scratchRoute()}
       :undefined;
     const lassoPath=tool==='lasso'&&!selectionHit?(this.lassoMode==='rectangle'?'rectangle':'free'):undefined;
     this.gesture={scratch,lassoPath,ruler,zoomInput:input,pointer:e.pointerId,surface:s,tool,points:[pt],start:pt,last:pt,lastMoved:performance.now(),before,eraseSession:tool==='eraser'?uid():undefined,erasedStrokes:tool==='eraser'?new Set():undefined,eraseOutlines:tool==='eraser'?new Map():undefined};
@@ -1132,18 +1145,21 @@ export class PenbookView extends FileView {
     if(g.tool==='laser'){if(this.laserTrail){if(commit){this.laserTrail.releasedAt=performance.now();this.animateLaser();}else this.laserTrail=undefined;}this.paintUI(g.surface);return;}
     if(!commit){if(!g.before||g.tool==='pen'){this.paintUI(g.surface);return;}Object.assign(this.book,clone(g.before));this.index=Math.min(this.index,this.book.pages.length-1);this.selection.clear();if(this.valid&&this.root)this.render();return;}
     let edited=false;
+    let pending:{route:ScratchRoute;trace:ScratchTrace;ink:Item;action:ScratchAction}|undefined;
     if(g.tool==='pen'){
-      const draft=g.scratch,origin=g.surface.page,release=draft?.released;
+      const draft=g.scratch,origin=g.surface.page,release=draft?.released,route=draft?.route;
       if(this.ink.straight&&!g.ruler){const first=g.points[0],last=g.points.at(-1)!;g.points=[first,[last[0],this.pen==='highlighter'?first[1]:last[1],last[2]]];}
-      const canDelete=draft&&release!==undefined&&this.plugin.settings.scratchErase===true&&draft.book===this.book&&origin===this.page&&!origin.locked
+      const canDelete=draft&&release!==undefined&&(this.plugin.settings.scratchErase===true||this.plugin.settings.scratchText===true)&&draft.book===this.book&&origin===this.page&&!origin.locked
         &&!g.ruler&&this.pen!=='highlighter'&&this.ink.nib!=='flat'&&!this.ink.straight&&(this.ink.style??'solid')==='solid';
-      const recognized=canDelete&&detectScratch(g.points,draft.zoom,release-draft.started);
-      // A scratch candidate that doesn't erase is plain ink; never turn a
-      // deliberate scratch into an auto-shape. A previewed shape cannot erase.
-      const ink=recognized?this.inkStroke(g.points):g.snapped??this.inkStroke(g.points);
-      const targets=recognized&&!g.snapped?scratchTargetIds(ink,origin.items,draft.before,o=>this.renderer.strokeOutline(o)):undefined;
-      if(targets?.size){origin.items=origin.items.filter(o=>!targets.has(o.id));for(const id of targets)this.selection.delete(id);}
-      else origin.items.push(ink);
+      // External decisions never run detectScratch, even for strokes with a single pass.
+      const trace=canDelete&&!g.snapped&&(route?externalScratchTrace(g.points,draft.zoom):detectScratch(g.points,draft.zoom,release-draft.started));
+      const ink=trace?this.inkStroke(g.points):g.snapped??this.inkStroke(g.points);
+      const action=trace&&this.scratchAction(g,trace,ink);
+      if(action&&!route)this.applyScratchAction(origin,action);
+      else{
+        origin.items.push(ink); // visible and saved normally unless a safe positive arrives
+        if(action&&trace&&route?.classify)pending={route,trace,ink,action};
+      }
       edited=true;
     }
     else if(g.tool==='tape'&&g.points.some(p=>Math.hypot(p[0]-g.start[0],p[1]-g.start[1])>3/this.zoom)){g.surface.page.items.push(this.makeTape(g));edited=true;}
@@ -1161,6 +1177,58 @@ export class PenbookView extends FileView {
       else this.selection.clear();
     }
     if(edited){this.changed(g.before);this.drawSidebar();}this.repaint();this.updateSelectionBar();if(g.tool==='eraser'&&this.plugin.settings.eraserAutoPrevious)this.setTool(this.previousTool);
+    if(pending)this.queueExternalScratch(g,pending);
+  }
+  private scratchRoute():ScratchRoute|undefined {
+    if(typeof this.app?.loadLocalStorage!=='function')return;
+    const prefs=loadIinkPrefs(this.app),device=iinkDevice(Platform);
+    const iink=useExternalScratch(prefs,device);
+    const local=Platform.isAndroidApp?loadAndroidInkPrefs(this.app):undefined,ad=androidInkDevice(Platform);
+    const android=local?.externalScratch===true&&canUseAndroidInk(local,ad);
+    // Do not send to either provider if both are enabled, or fall back to local guessing.
+    if(iink&&android)return {id:'conflicting-providers'};
+    if(android&&local)return {id:'android:'+JSON.stringify(local),classify:(points,signal)=>{
+      const stroke=androidGestureTrajectory(points);
+      return stroke?androidInkClassifyGesture({prefs:local,device:ad,stroke,locale:local.gestureLocale,hasLocalTarget:true,signal},browserAndroidInkRuntime(this.app,this.contentEl.win)):Promise.resolve(false);
+    }};
+    if(iink)return {id:'iink:'+device+':'+JSON.stringify(prefs),classify:(points,signal)=>
+      classifyExternalScratch({prefs,device,points,hasLocalTarget:true,signal},browserIinkRuntime(this.app,this.contentEl.win))};
+  }
+  private scratchAction(g:Gesture,trace:ScratchTrace,ink:Item):ScratchAction|undefined {
+    const draft=g.scratch,origin=g.surface.page;
+    if(!draft||draft.book!==this.book||origin!==this.page||origin.locked)return;
+    const targets=scratchTargetIds(ink,origin.items,draft.before,o=>this.renderer.strokeOutline(o));
+    const text=draft.text&&this.plugin.settings.scratchText===true
+      ?scratchTextMatch(this.contentEl.doc,trace,origin.items,draft.text,o=>{
+        if(o.id===this.inlineEditingId||!g.surface.visible)return null;
+        const vector=g.surface.vectorInk;
+        return vector.el.classList.contains('pb-vector-hidden')?undefined:vector.textSource(o);
+      }):null;
+    if(text&&text!=='ambiguous'&&!targets.size&&(!draft.route||!coveredByTape(text.item,origin.items)))return {marks:[],text:{item:text.item,before:text.item.text,after:text.text}};
+    if(!text&&targets.size&&this.plugin.settings.scratchErase===true){
+      const marks=origin.items.filter(o=>targets.has(o.id));
+      if(!draft.route||marks.every(o=>!coveredByTape(o,origin.items)))return {marks};
+    }
+  }
+  private applyScratchAction(page:Page,action:ScratchAction,provisional?:Item){
+    if(action.text)action.text.item.text=action.text.after;
+    const removed=new Set(action.marks);if(provisional)removed.add(provisional);
+    if(removed.size){page.items=page.items.filter(o=>!removed.has(o));for(const o of removed)this.selection.delete(o.id);}
+  }
+  private queueExternalScratch(g:Gesture,{route,trace,ink,action}:{route:ScratchRoute;trace:ScratchTrace;ink:Item;action:ScratchAction}){
+    const page=g.surface.page,book=this.book,revision=this.selectionImageRevision,doc=this.contentEl.doc,ownUndo=g.before;
+    if(!route.classify||!ownUndo)return;
+    const valid=()=>!this.closed&&this.valid&&!this.gesture&&!this.inlineEditor&&this.tool==='pen'&&!this.reading&&!doc.hidden
+      &&this.book===book&&this.page===page&&!page.locked&&this.contentEl.doc===doc&&this.selectionImageRevision===revision
+      &&this.undoStack.at(-1)===ownUndo&&this.scratchRoute()?.id===route.id
+      &&page.items.includes(ink)&&action.marks.every(o=>page.items.includes(o)&&!o.locked)
+      &&(!action.marks.length||this.plugin.settings.scratchErase===true)
+      &&(!action.text||this.plugin.settings.scratchText===true&&page.items.includes(action.text.item)&&!action.text.item.locked&&action.text.item.text===action.text.before);
+    this.externalScratch??=new PendingExternalScratch();
+    this.externalScratch.enqueue(trace.points,route.classify,valid,()=>{
+      // The first commit already put the exact pre-stroke snapshot on Undo.
+      this.applyScratchAction(page,action,ink);this.changed();this.drawSidebar();this.repaint();this.updateSelectionBar();
+    });
   }
   private autoShape(g:Gesture){const o=recognizeShape(g.points,this.color,this.width,g.tool==='pen'?{allowed:BASIC_PEN_SHAPES,minDiagonal:20/(g.zoomInput?.zoom??this.zoom)}:undefined);if(!o)return null;setShapeFill(o,g.tool==='shape'?this.shapeDraftFill():{mode:'none'});o.strokeStyle=this.ink.style;o.opacity=this.pen==='highlighter'?.3:1;if(this.pen==='highlighter')o.pen='highlighter';if(this.ink.alignShapes){for(const existing of g.surface.page.items.filter(o=>o.kind==='shape')){for(const x of[existing.x,existing.x+existing.w])if(Math.abs(o.x-x)<6/this.zoom)o.x=x;for(const y of[existing.y,existing.y+existing.h])if(Math.abs(o.y-y)<6/this.zoom)o.y=y;}}return o;}
   private adjustHeldShape(g:Gesture,pt:Point){
@@ -1175,7 +1243,12 @@ export class PenbookView extends FileView {
     g.holdPoint=[...pt];g.snapped=undefined;
     this.shapeTimer=this.contentEl.win.setTimeout(()=>{
       this.shapeTimer=undefined;if(this.gesture!==g||g.ending)return;
-      if(g.scratch&&detectScratch(g.points,g.scratch.zoom,eventTime-g.scratch.started))return;
+      if(g.scratch){
+        if(g.scratch.route){
+          const tentative=externalScratchTrace(g.points,g.scratch.zoom);
+          if(tentative&&this.scratchAction(g,tentative,this.inkStroke(g.points)))return;
+        }else if(detectScratch(g.points,g.scratch.zoom,eventTime-g.scratch.started))return;
+      }
       const candidate=this.autoShape(g);if(!candidate)return;
       // Only explicit pen hold claims the pointer. The dedicated free-shape
       // tool retains its release-time fitting and manual preset workflow.
@@ -1253,8 +1326,56 @@ export class PenbookView extends FileView {
     if(objects.length===1&&editable.length===1){this.button(this.selectionBar,'编辑','编辑内容与样式',()=>this.editItem(objects[0]));if(objects[0].kind==='image'&&!objects[0].pdfNative)this.button(this.selectionBar,'裁剪','裁剪图片',()=>this.cropImage(objects[0]));}
     this.button(this.selectionBar,'移至页面','移动或复制选区到其他页',()=>this.transferObjects());
     const imageExport=this.button(this.selectionBar,'导出','导出选区 PNG',()=>this.selectionPng());imageExport.setText('导出 PNG');
+    if(objects.some(o=>o.kind==='stroke')){
+      const recognize=this.button(this.selectionBar,'','手写转文本',()=>this.recognizeInk('Text'));recognize.setText('手写转文本');
+      const math=this.button(this.selectionBar,'','数学识别',()=>this.recognizeInk('Math'));math.setText('数学识别');
+      if(Platform.isAndroidApp){const local=this.button(this.selectionBar,'','Android 本机手写转文字',()=>this.recognizeInk('Text','android'));local.setText('本机转文字');}
+    }
     if(editable.length&&editable.every(o=>o.kind==='tape')){const reveal=!editable.every(o=>o.revealed);const tape=this.button(this.selectionBar,reveal?'揭开':'盖上',reveal?'揭开所选胶带':'盖上所选胶带',()=>mutate(()=>editable.forEach(o=>o.revealed=reveal)));tape.setText(reveal?'揭开':'盖上');}
     if(editable.length&&editable.every(o=>o.kind==='sticky'))this.button(this.selectionBar,'解决便签','标记或取消已解决',()=>mutate(()=>editable.forEach(o=>o.resolved=!o.resolved)));
+  }
+  private recognizeInk(task:IinkTask,provider:'iink'|'android'='iink'){
+    const prefs=loadIinkPrefs(this.app),device=iinkDevice(Platform);
+    const local=provider==='android'&&task==='Text'&&Platform.isAndroidApp?loadAndroidInkPrefs(this.app):undefined;
+    if(provider==='android'){
+      if(!local||!canUseAndroidInk(local,androidInkDevice(Platform))){new AndroidInkSettingsDialog(this.app,{externalGestureConfigured:()=>useExternalScratch(loadIinkPrefs(this.app),device)}).open();return;}
+    }else if(!eligibleDevice(prefs,device)){new IinkSettingsDialog(this.app).open();return;}
+    const page=this.page,book=this.book,revision=this.selectionImageRevision,selected=new Set(this.selection);
+    const items=page.items.filter(o=>selected.has(o.id)),doc=this.contentEl.doc;
+    let geometry:ReturnType<typeof snapshotSelectedInk>, geometryKey:string;
+    try{
+      if(page.locked||items.some(o=>o.locked)){new Notice('请先解锁页面和选中的笔迹。');return;}
+      geometry=snapshotSelectedInk(page,selected);geometryKey=JSON.stringify(geometry);
+    }catch(error){new Notice(error instanceof IinkIssue?error.message:'这些笔迹暂不能识别。');return;}
+    const current=()=>{
+      if(this.closed||this.gesture||this.inlineEditor||this.contentEl.doc!==doc||doc.hidden||typeof this.app.workspace.getActiveViewOfType==='function'&&this.app.workspace.getActiveViewOfType(PenbookView)!==this||this.book!==book||this.page!==page||page.locked||this.selectionImageRevision!==revision||this.selection.size!==selected.size)return;
+      if(items.some(o=>o.locked||!this.selection.has(o.id)))return;
+      const now=page.items.filter(o=>selected.has(o.id));if(now.length!==items.length||now.some((o,i)=>o!==items[i]))return;
+      try{if(JSON.stringify(snapshotSelectedInk(page,selected))===geometryKey)return{page,selected};}catch{/* Discard stale or hidden ink. */}
+    };
+    const replace=(text:string)=>{
+      if(!current())return false;
+      const points=items.flatMap(corners),left=Math.max(0,Math.min(...points.map(p=>p[0]))),top=Math.max(0,Math.min(...points.map(p=>p[1])));
+      const right=Math.max(...points.map(p=>p[0])),width=Math.min(page.width,Math.max(240,right-left)),x=Math.min(left,page.width-width);
+      const fontSize=22,ctx=this.contentEl.doc.createElement('canvas').getContext('2d');let lines=0;
+      if(ctx)ctx.font=fontSize+'px sans-serif';
+      for(const paragraph of text.split('\n')){
+        lines++;let span=0;
+        for(const char of paragraph){const advance=ctx?.measureText(char).width??fontSize;if(span>0&&span+advance>Math.max(1,width-16)){lines++;span=0;}span+=advance;}
+      }
+      const height=Math.max(60,lines*fontSize*1.4+20),color=this.contrast(page.color);
+      if(!Number.isFinite(height)||height>page.height){new Notice('识别文字太长，当前页放不下；原笔迹仍保留。可从预览复制结果。');return false;}
+      const replacement={...item('text',x,Math.min(top,Math.max(0,page.height-height)),width,height,color),text,fontSize,font:'sans-serif',lineHeight:1.4};
+      const before=this.snapshot();
+      const at=page.items.findIndex(o=>selected.has(o.id));
+      page.items=page.items.filter(o=>!selected.has(o.id));page.items.splice(at,0,replacement);
+      this.selection=new Set([replacement.id]);this.changed(before);this.repaint();this.drawSidebar();
+      return true;
+    };
+    if(local)new AndroidInkTextDialog(this.app,{prefs:local,strokes:geometry.strokes,
+      isCurrent:()=>!!current()&&JSON.stringify(loadAndroidInkPrefs(this.app))===JSON.stringify(local),
+      apply:text=>{if(!replace(text))throw Error('页面或选区已变化，或文字超出页面。');}}).open();
+    else new IinkSelectionDialog(this.app,task,prefs,items.length,current,replace).open();
   }
   private selectionPng(){
     const page=this.page,book=this.book,revision=this.selectionImageRevision;

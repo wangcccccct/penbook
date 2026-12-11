@@ -27,7 +27,7 @@ const stub={name:'obsidian-test',setup:b=>{
     }
     export class Modal{constructor(app){this.app=app;this.titleEl=document.createElement('h2');this.contentEl=document.createElement('div');this.contentEl.className='modal';}
       open(){document.body.append(this.titleEl,this.contentEl);this.onOpen();}close(){this.onClose();this.titleEl.remove();this.contentEl.remove();}} export class PluginSettingTab{}
-    export class Setting{
+    export class SecretComponent{} export class Setting{
       constructor(host){this.row=host.createDiv();}
       setName(name){this.name=name;this.row.createSpan({text:name});return this;}
       addDropdown(fn){const b={addOptions(){return b;},setValue(){return b;},onChange(){return b;}};fn(b);return this;}

@@ -7,12 +7,19 @@ export function tableSize(o: Item) {
 export function tableCells(o: Item, rows=tableSize(o).rows, columns=tableSize(o).columns):string[][] {
   return Array.from({length:rows},(_,r)=>Array.from({length:columns},(_,c)=>o.cells?.[r]?.[c]??''));
 }
-export function wrapText(text:string,width:number,measure:(text:string)=>number):string[] {
-  const lines:string[]=[];
+export interface TextRow {text:string;start:number;end:number}
+export function wrapTextRows(text:string,width:number,measure:(text:string)=>number):TextRow[] {
+  const rows:TextRow[]=[];let offset=0;
   for(const paragraph of text.split('\n')){
-    let line='';
-    for(const character of paragraph){if(line&&measure(line+character)>width){lines.push(line);line='';}line+=character;}
-    lines.push(line);
+    let line='',start=offset;
+    for(const character of paragraph){
+      if(line&&measure(line+character)>width){rows.push({text:line,start,end:offset});line='';start=offset;}
+      line+=character;offset+=character.length;
+    }
+    rows.push({text:line,start,end:offset});offset++;
   }
-  return lines;
+  return rows;
+}
+export function wrapText(text:string,width:number,measure:(text:string)=>number):string[] {
+  return wrapTextRows(text,width,measure).map(row=>row.text);
 }

@@ -36,7 +36,7 @@ export class Renderer {
   private generation=0;
   private paperTiles=new BudgetCache<string,HTMLCanvasElement>(1024*1024,canvas=>{canvas.width=canvas.height=1;});
   private textLayouts=new BudgetCache<Item,{key:string;lines:string[]}>(4*1024*1024);
-  private textLines(ctx:CanvasRenderingContext2D,o:Item){const text=o.text??'',key=`${ctx.font}:${o.bw}:${text}`,cached=this.textLayouts.get(o);if(cached?.key===key)return cached.lines;const lines:string[]=[];for(const paragraph of text.split('\n')){let line='';for(const ch of paragraph){if(ctx.measureText(line+ch).width>o.bw-16&&line){lines.push(line);line='';}line+=ch;}lines.push(line);}this.textLayouts.set(o,{key,lines},512+key.length*2+lines.reduce((sum,line)=>sum+line.length*2,0));return lines;}
+  private textLines(ctx:CanvasRenderingContext2D,o:Item){const text=o.text??'',key=`${ctx.font}:${o.bw}:${text}`,cached=this.textLayouts.get(o);if(cached?.key===key)return cached.lines;const lines=wrapText(text,o.bw-16,value=>ctx.measureText(value).width);this.textLayouts.set(o,{key,lines},512+key.length*2+lines.reduce((sum,line)=>sum+line.length*2,0));return lines;}
   clear() { this.generation++;this.images.clear();this.loadedImages.clear();this.outlines.clear();this.clips.clear();this.paperTiles.clear();this.textLayouts.clear(); }
   cachedImage(key:string){return this.loadedImages.get(key);}
   image(key: string, book: Notebook): Promise<HTMLImageElement> {

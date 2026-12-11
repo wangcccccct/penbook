@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.20
+
+- Add optional scratch-to-delete for editable text and selected-ink recognition through a user-supplied iink endpoint.
+- Add Android loopback companion pairing for text and gestures; keep math as a separate iink capability.
+- External gesture classification runs only on newly drawn, locally eligible hits. Negative, stale, cancelled and conflicting results preserve ink.
+
 ## 0.3.19
 
 - Separate native text editing and canvas ink input. Preserve native input method composition and support system Scribble where Obsidian exposes it.

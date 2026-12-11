@@ -4,7 +4,7 @@ import {normalizeWritingLines,type WritingLineSettings} from './writing-zoom';
 import {defaultLassoFilters,lassoFiltersOf,lassoModeOf,type LassoFilters,type LassoMode} from './lasso-options';
 import {issues,issueLabels,type Issue} from './diagnostics';
 import {backend,desktop,full,metadata,initializeDesktop} from './storage-v2/bridge';
-import { Plugin, PluginSettingTab, Notice, TFile, normalizePath, Modal, type SettingDefinitionItem } from 'obsidian';
+import { Plugin, PluginSettingTab, Notice, TFile, normalizePath, Modal, Platform, type Setting, type SettingDefinitionItem } from 'obsidian';
 import { newBook, Notebook, Paper, Pen, InkProfile } from './model';
 import { notebookWizard, PAPER_NAMES } from './templates';
 import { PRESET_COLORS } from './palette';
@@ -14,6 +14,10 @@ import { icon, registerIcons } from './icons';
 import { SHORTCUTS, shortcutHint } from './shortcuts';
 import { SelectionClipboard } from './selection-clipboard';
 import {Library} from './library';
+import {IinkSettingsDialog} from './iink-dialog';
+import {AndroidInkSettingsDialog} from './android-ink-dialog';
+import {iinkDevice,loadIinkPrefs} from './iink-device';
+import {useExternalScratch} from './iink-core';
 import {normalizeLibraryState,recordLibraryOpen,recordLibraryTerm,remapLibraryPath,type LibraryState} from './library-state';
 
 export interface Preferences {
@@ -26,9 +30,9 @@ export interface Preferences {
   writingLines?:WritingLineSettings;
   shapeFill?:ShapeFillStyle;
   library?:LibraryState;
-  penEnabled:boolean;scratchErase:boolean; scrollDirection:'vertical'|'horizontal'; showResolved:boolean;
+  penEnabled:boolean;scratchErase:boolean;scratchText:boolean; scrollDirection:'vertical'|'horizontal'; showResolved:boolean;
 }
-export const DEFAULTS:Preferences={folder:'手写笔记',paper:'ruled',penColor:'#000000',penWidth:3,pressure:1,fingerInk:false,leftHanded:false,toolbarBottom:false,language:'zh',exportScale:1.5,eraser:'stroke',customColors:[],presetColors:PRESET_COLORS,colorHistory:[],inkProfiles:{},eraserPrecision:'standard',eraserOnly:'all',eraserAutoPrevious:false,penFavorites:[],inkNibProfiles:{},lassoMode:'free',lassoFilters:defaultLassoFilters,penEnabled:true,scratchErase:false,scrollDirection:'vertical',showResolved:false};
+export const DEFAULTS:Preferences={folder:'手写笔记',paper:'ruled',penColor:'#000000',penWidth:3,pressure:1,fingerInk:false,leftHanded:false,toolbarBottom:false,language:'zh',exportScale:1.5,eraser:'stroke',customColors:[],presetColors:PRESET_COLORS,colorHistory:[],inkProfiles:{},eraserPrecision:'standard',eraserOnly:'all',eraserAutoPrevious:false,penFavorites:[],inkNibProfiles:{},lassoMode:'free',lassoFilters:defaultLassoFilters,penEnabled:true,scratchErase:false,scratchText:false,scrollDirection:'vertical',showResolved:false};
 
 export default class PenbookPlugin extends Plugin {
   settings:Preferences={...DEFAULTS};
@@ -40,6 +44,7 @@ export default class PenbookPlugin extends Plugin {
     const saved:unknown=await this.loadData();
     this.settings={...DEFAULTS,...(saved&&typeof saved==='object'?saved as Partial<Preferences>:{})};
     this.settings.scratchErase=this.settings.scratchErase===true;
+    this.settings.scratchText=this.settings.scratchText===true;
     const shapeFill=normalizeShapeFillStyle(this.settings.shapeFill);
     if(shapeFill)this.settings.shapeFill=shapeFill;else delete this.settings.shapeFill;
     this.settings.presetColors=[...new Set([...this.settings.presetColors,...this.settings.customColors])];this.settings.inkProfiles={...this.settings.inkProfiles};this.settings.colorHistory=[...this.settings.colorHistory];
@@ -147,6 +152,7 @@ class PenbookSettings extends PluginSettingTab {
         {name:'默认笔宽',render:row=>void row.addSlider(c=>c.setLimits(1,20,1).setValue(prefs.penWidth).onChange(v=>save('penWidth',v)))},
         {name:'压感响应',desc:'小于 1 时轻触更粗，大于 1 时需要更大压力。',render:row=>void row.addSlider(c=>c.setLimits(.3,2,.1).setValue(prefs.pressure).onChange(v=>save('pressure',v)))},
         {name:'涂划擦除',desc:'用触控笔快速来回涂划，抬笔时仅擦除盖住的旧笔迹；不确定时仍保留为笔迹。',render:row=>void row.addToggle(t=>t.setValue(prefs.scratchErase).onChange(v=>save('scratchErase',v)))},
+        {name:'涂划删除文本',desc:'仅用触控笔删除普通文本框内实际涂到的字；保留空格和文本框。与旧笔迹重叠或无法判断时不删除。',render:row=>void row.addToggle(t=>t.setValue(prefs.scratchText).onChange(v=>save('scratchText',v)))},
         {name:'允许手指书写',desc:'关闭时手指只负责平移和双指缩放，S Pen 与鼠标负责书写。',render:row=>void row.addToggle(t=>t.setValue(prefs.fingerInk).onChange(v=>save('fingerInk',v)))},
         {name:'左手布局',desc:'将页面导航放在右侧。',render:row=>void row.addToggle(t=>t.setValue(prefs.leftHanded).onChange(v=>save('leftHanded',v)))},
         {name:'工具栏放在底部',desc:'适合平板横屏书写。',render:row=>void row.addToggle(t=>t.setValue(prefs.toolbarBottom).onChange(v=>save('toolbarBottom',v)))},
@@ -156,7 +162,9 @@ class PenbookSettings extends PluginSettingTab {
         ...SHORTCUTS.map(([,name,keys])=>({name,desc:keys.join(' / ')||'可在快捷键设置中绑定'})),
         {name:'方向键移动',desc:'方向键移动 1 像素；Shift 加方向键移动 10 像素。复制或剪切后可切换到另一本 Penbook 粘贴选区。'},
       ]},
-      {name:'离线使用',desc:'运行时完全本地。OCR、手写转文本与识别搜索暂未实现。'},
+      {name:'外部笔迹识别',desc:'默认关闭。使用自己配置的 HTTPS iink 服务；文字和数学识别只发送主动提交的所选笔迹。',render:row=>void row.addButton(b=>b.setButtonText('设置此设备').onClick(()=>new IinkSettingsDialog(this.app).open()))},
+      ...(Platform.isAndroidApp?[{name:'Android ML Kit 伴侣',desc:'默认关闭。只通过配对加密连接当前 Android 的本机回环地址，支持文字和手势，不支持数学。',render:(row:Setting)=>void row.addButton(b=>b.setButtonText('设置 Android 本机伴侣').onClick(()=>new AndroidInkSettingsDialog(this.app,{externalGestureConfigured:()=>useExternalScratch(loadIinkPrefs(this.app),iinkDevice(Platform))}).open()))}]:[]),
+      {name:'离线使用',desc:'不启用外部识别时，书写、编辑、原有本地涂划等功能不需要连接服务。'},
     ];
   }
 }

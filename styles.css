@@ -263,3 +263,15 @@
 .pb-audio-list{display:grid;gap:.35rem;padding:0;margin:.45rem 0 0;list-style:none}
 .pb-audio-recording{color:var(--text-error);font-weight:var(--font-semibold)}
 .pb-audio-play audio{inline-size:min(100%,22rem);flex:none}
+
+.pb-iink-check,.pb-iink-field{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem;margin:.45rem 0}
+.pb-iink-field input[type=url]{flex:1;min-width:min(100%,18rem)}
+.pb-iink-secret-refs fieldset{margin-block:.45rem;min-width:0;border:1px solid var(--background-modifier-border)}
+.pb-iink-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.45rem;margin-top:1rem}
+.pb-iink-preview{max-height:45vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.pb-iink-preview[hidden],.pb-iink-actions [hidden]{display:none}
+.pb-android-ink-settings{display:grid;gap:.65rem}
+.pb-android-ink-settings label{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;min-block-size:2.5rem}
+.pb-android-ink-settings input[type=text]{flex:1 1 14rem;min-inline-size:0}
+.pb-android-ink-settings input[type=checkbox]{flex:none}
+.pb-android-ink-actions{display:flex;align-items:center;justify-content:flex-end;gap:.5rem;flex-wrap:wrap;margin-block-start:.75rem}

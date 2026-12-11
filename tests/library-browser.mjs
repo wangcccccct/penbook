@@ -26,7 +26,7 @@ const stub={name:'obsidian-test',setup:b=>{
       registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(){}
     }
     export class Modal {constructor(app){this.app=app;this.contentEl=document.createElement('div');this.titleEl=document.createElement('h2');}open(){document.body.append(this.titleEl,this.contentEl);this.onOpen();}close(){this.onClose();this.contentEl.remove();this.titleEl.remove();}}
-    export class PluginSettingTab{} export class Setting{}
+    export class PluginSettingTab{} export class SecretComponent{} export class Setting{}
     export class FuzzySuggestModal{} export class Menu{} export class TFile{constructor(path,basename,mtime){this.path=path;this.basename=basename;this.extension='penbook';this.stat={mtime,size:10};}} export class FileSystemAdapter{}
     export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
   `}));
