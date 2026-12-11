@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11
+
+- Add separate round and flat highlighter nibs and a gel pen, with independent brush settings.
+- Keep legacy strokes intact and new solid nibs consistent across vector, PNG and editable PDF output.
+
 ## 0.3.10
 
 - Save named pen presets and apply them without changing regular pen defaults or existing strokes.

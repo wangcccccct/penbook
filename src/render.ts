@@ -1,14 +1,20 @@
+import { specializedOutline, normalizedNib } from './ink-nibs';
 import { getStroke } from 'perfect-freehand';
 import { Item, Page, Notebook, resourceUrl, nativeTextStyle } from './model';
 import { erasureClipPath } from './erase';
 import { BudgetCache } from './resources';
 import { tableSize, wrapText } from './table';
 
+export const specializedSolidNib=(item:Item)=>{
+  if(item.kind!=='stroke'||(item.strokeStyle??item.ink?.style??'solid')!=='solid')return undefined;
+  const nib=normalizedNib(item.pen,item.ink?.nib);
+  return nib==='flat'||nib==='gel'?nib:undefined;
+};
 export const usesMultiply=(item:Item)=>item.pen==='highlighter'||item.pdfMarkup?.subtype==='Highlight';
 
 export class Renderer {
   private outlines=new BudgetCache<Item,{points:Item['points'];key:string;outline:number[][]}>(24*1024*1024);
-  private outlineKey(o:Item){return `${o.width}:${o.pen}:${JSON.stringify(o.ink)}`;}
+  private outlineKey(o:Item){return `${o.width}:${o.pen}:${o.strokeStyle}:${JSON.stringify(o.ink)}`;}
   cacheOutline(o:Item,outline:number[][]){this.outlines.set(o,{points:o.points,key:this.outlineKey(o),outline},outline.length*48);}
   private clips=new BudgetCache<Item,{masks:Item['eraseMasks'];ink:Item['frozenInk'];path:Path2D;inkPath?:Path2D}>(16*1024*1024);
   cacheClip(o:Item,clip:string){this.clips.set(o,{masks:o.eraseMasks,ink:o.frozenInk,path:new Path2D(clip)},clip.length*4);}
@@ -19,7 +25,9 @@ export class Renderer {
   strokeOutline(o:Item){
     if(o.frozenInk)return o.frozenInk[0];
     const cached=this.outlines.get(o),key=this.outlineKey(o);if(cached&&cached.points===o.points&&cached.key===key)return cached.outline;
-    const profile=o.ink,squeeze=1-(profile?.flatness??0)/160,points=(o.points??[]).map(p=>[p[0],p[1]/squeeze,p[2]]);
+    const profile=o.ink;
+    if(specializedSolidNib(o)){const outline=specializedOutline(o.pen,profile,o.points??[],o.width??3);if(outline){this.cacheOutline(o,outline);return outline;}}
+    const squeeze=1-(profile?.flatness??0)/160,points=(o.points??[]).map(p=>[p[0],p[1]/squeeze,p[2]]);
     const outline=getStroke(points,{size:o.width??3,thinning:o.pen==='ballpoint'||o.pen==='highlighter'?0:(profile?.sensitivity??50)/100,smoothing:.45+(profile?.stability??0)/200,streamline:profile?.reduceLatency===false?.4:(profile?.stability??0)/125,simulatePressure:false,last:true,start:{taper:0,cap:true},end:{taper:0,cap:true}}).map(p=>[p[0],p[1]*squeeze]);this.cacheOutline(o,outline);return outline;
   }
   images = new Map<string, Promise<HTMLImageElement>>();

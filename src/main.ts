@@ -1,4 +1,4 @@
-import {readInkPresets,type InkPreset} from './ink-presets';
+import {copyInkProfile,readInkPresets,type InkPreset} from './ink-presets';
 import {normalizeWritingLines,type WritingLineSettings} from './writing-zoom';
 import {defaultLassoFilters,lassoFiltersOf,lassoModeOf,type LassoFilters,type LassoMode} from './lasso-options';
 import {issues,issueLabels,type Issue} from './diagnostics';
@@ -19,12 +19,12 @@ export interface Preferences {
   leftHanded:boolean; toolbarBottom:boolean; language:'zh'; exportScale:number; eraser:'stroke'|'pixel';
   customColors:string[];presetColors:string[];
   colorHistory:string[]; inkProfiles:Partial<Record<Pen,InkProfile>>; eraserPrecision:'fine'|'standard'; eraserOnly:'all'|'highlighter'|'tape'; eraserAutoPrevious:boolean;
-  penFavorites:InkPreset[];
+  penFavorites:InkPreset[]; inkNibProfiles:Partial<Record<'flat'|'gel',InkProfile>>;
   lassoMode:LassoMode; lassoFilters:LassoFilters;
   writingLines?:WritingLineSettings;
   penEnabled:boolean; scrollDirection:'vertical'|'horizontal'; showResolved:boolean;
 }
-export const DEFAULTS:Preferences={folder:'手写笔记',paper:'ruled',penColor:'#000000',penWidth:3,pressure:1,fingerInk:false,leftHanded:false,toolbarBottom:false,language:'zh',exportScale:1.5,eraser:'stroke',customColors:[],presetColors:PRESET_COLORS,colorHistory:[],inkProfiles:{},eraserPrecision:'standard',eraserOnly:'all',eraserAutoPrevious:false,penFavorites:[],lassoMode:'free',lassoFilters:defaultLassoFilters,penEnabled:true,scrollDirection:'vertical',showResolved:false};
+export const DEFAULTS:Preferences={folder:'手写笔记',paper:'ruled',penColor:'#000000',penWidth:3,pressure:1,fingerInk:false,leftHanded:false,toolbarBottom:false,language:'zh',exportScale:1.5,eraser:'stroke',customColors:[],presetColors:PRESET_COLORS,colorHistory:[],inkProfiles:{},eraserPrecision:'standard',eraserOnly:'all',eraserAutoPrevious:false,penFavorites:[],inkNibProfiles:{},lassoMode:'free',lassoFilters:defaultLassoFilters,penEnabled:true,scrollDirection:'vertical',showResolved:false};
 
 export default class PenbookPlugin extends Plugin {
   settings:Preferences={...DEFAULTS};
@@ -38,6 +38,10 @@ export default class PenbookPlugin extends Plugin {
     this.settings.lassoMode=lassoModeOf(this.settings.lassoMode);this.settings.lassoFilters=lassoFiltersOf(this.settings.lassoFilters);
     this.settings.writingLines=normalizeWritingLines(this.settings.writingLines);
     this.settings.penFavorites=readInkPresets(this.settings.penFavorites);
+    const nibs=this.settings.inkNibProfiles;
+    this.settings.inkNibProfiles={};
+    if(nibs?.flat)this.settings.inkNibProfiles.flat={...copyInkProfile(nibs.flat,'highlighter'),nib:'flat',style:'solid'};
+    if(nibs?.gel)this.settings.inkNibProfiles.gel={...copyInkProfile(nibs.gel,'ballpoint'),nib:'gel',style:'solid'};
     this.registerView(VIEW_TYPE,leaf=>new PenbookView(leaf,this));this.registerExtensions(['penbook'],VIEW_TYPE);
     this.addRibbonIcon('pb-pen','新建手写笔记本',()=>void this.createNotebook());
     this.addCommand({id:'new-notebook',name:'新建手写笔记本',callback:()=>void this.createNotebook()});

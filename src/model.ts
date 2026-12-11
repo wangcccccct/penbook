@@ -3,7 +3,7 @@ export type Paper = 'blank' | 'ruled' | 'grid' | 'dots' | 'cornell' | 'music' | 
 export type Pen = 'ballpoint' | 'fountain' | 'brush' | 'pencil' | 'highlighter';
 export type Shape = 'line' | 'arrow' | 'rectangle' | 'ellipse' | 'triangle' | 'diamond' | 'rounded' | 'polygon' | 'polyline';
 export type StrokeStyle='solid'|'dashed'|'dotted';
-export interface InkProfile { tip:number; sensitivity:number; flatness:number; stability:number; style:StrokeStyle; reduceLatency:boolean; straight:boolean; holdToSnap:boolean; alignShapes:boolean; fill:boolean; autoShape?:boolean }
+export interface InkProfile { tip:number; sensitivity:number; flatness:number; stability:number; style:StrokeStyle; reduceLatency:boolean; straight:boolean; holdToSnap:boolean; alignShapes:boolean; fill:boolean; autoShape?:boolean; nib?:'round'|'flat'|'gel' }
 export const DEFAULT_INK:InkProfile={tip:25,sensitivity:50,flatness:0,stability:0,style:'solid',reduceLatency:true,straight:false,holdToSnap:false,alignShapes:true,fill:false};
 export interface Item {
   id: string; kind: 'stroke' | 'shape' | 'text' | 'image' | 'link' | 'table' | 'sticky' | 'tape';

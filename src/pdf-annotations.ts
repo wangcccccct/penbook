@@ -1,6 +1,7 @@
+import { specializedNibWidth } from './ink-nibs';
 import { PDFDocument, PDFPage, PDFName, PDFHexString, PDFString, PDFRef, PDFObject } from 'pdf-lib';
 import { Item, Page, Notebook } from './model';
-import { Renderer, usesMultiply } from './render';
+import { Renderer, usesMultiply, specializedSolidNib } from './render';
 import { getStroke } from 'perfect-freehand';
 import { erasureClipPath } from './erase';
 import type { AnnotationArchive } from './pdf-import';
@@ -25,13 +26,15 @@ const number=(value:number)=>Math.abs(value)<.000001?'0':value.toFixed(6).replac
 const path=(points:number[][],close=false)=>points.map((p,i)=>`${number(p[0])} ${number(p[1])} ${i?'l':'m'}`).join('\n')+(close?'\nh':'');
 const clipCommands=(d:string)=>d.replace(/[ML]\s*(-?[\d.]+(?:e[+-]?\d+)?)[, ]+(-?[\d.]+(?:e[+-]?\d+)?)/gi,(command,x,y)=>`${number(Number(x))} ${number(Number(y))} ${command[0].toUpperCase()==='M'?'m':'l'}\n`).replace(/Z/gi,'h\n');
 function vectorAppearance(o:Item,renderer:Renderer):string|undefined{
-  const w=o.bw,h=o.bh,width=o.width??2,color=rgb(o.color).join(' '),style=o.strokeStyle??o.ink?.style??'solid';
+  const w=o.bw,h=o.bh,width=specializedSolidNib(o)?specializedNibWidth(o.width):o.width??2,color=rgb(o.color).join(' '),style=o.strokeStyle??o.ink?.style??'solid';
   let ops=`${color} rg ${color} RG ${width} w 1 J 1 j\n`;
   if(usesMultiply(o))ops+='/Multiply gs\n';
   if(style!=='solid')ops+=`[${style==='dashed'?`${width*4} ${width*2}`:`0.1 ${width*2}`}] 0 d\n`;
   if(o.kind==='stroke'){
     if(o.eraseMasks?.length||o.frozenInk&&style!=='solid')ops+=clipCommands(erasureClipPath(o))+'W* n\n';
-    return ops+(style==='solid'?(o.frozenInk??[renderer.strokeOutline(o)]).map(r=>path(r,true)).join('\n')+'\nf*':path(o.points??[])+'\nS');
+    // New nib outlines use the same nonzero winding as the live Canvas/SVG.
+    // Legacy and frozen outlines retain their historical evenodd appearance.
+    return ops+(style==='solid'?(o.frozenInk??[renderer.strokeOutline(o)]).map(r=>path(r,true)).join('\n')+(o.frozenInk||!specializedSolidNib(o)?'\nf*':'\nf'):path(o.points??[])+'\nS');
   }
   if(o.kind==='tape')return ops+(o.points?path(getStroke(o.points,{size:o.width??24,thinning:0,simulatePressure:false}),true):`0 0 ${w} ${h} re`)+'\nf';
   if(o.kind!=='shape')return;
@@ -51,7 +54,7 @@ function vectorAppearance(o:Item,renderer:Renderer):string|undefined{
 export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Page,o:Item,book:Notebook,renderer:Renderer):Promise<AnnotationArchive['pages'][number]['annotations'][number]>{
   const map=(x:number,y:number)=>unitToPdf(x/page.width,y/page.height,target.getCropBox(),target.getRotation().angle);
   const local=(x:number,y:number)=>{const p=world(o,x,y);return map(p[0],p[1]);};
-  const pad=Math.max(2,o.width??2),corners=[local(-pad,-pad),local(o.bw+pad,-pad),local(o.bw+pad,o.bh+pad),local(-pad,o.bh+pad)],rect=[Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1])),Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))];
+  const width=specializedSolidNib(o)?specializedNibWidth(o.width):o.width??2,pad=Math.max(2,width),corners=[local(-pad,-pad),local(o.bw+pad,-pad),local(o.bw+pad,o.bh+pad),local(-pad,o.bh+pad)],rect=[Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1])),Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))];
   const origin=local(0,0),a=local(1,0),b=local(0,1),matrix=[a[0]-origin[0],a[1]-origin[1],b[0]-origin[0],b[1]-origin[1],...origin];
   const opacity=o.opacity*(o.kind==='tape'&&o.revealed?0.16:1),vector=vectorAppearance(o,renderer);let stream='',resources:PdfDictionary={ExtGState:{Opacity:{Type:'ExtGState',ca:opacity,CA:opacity},Fill:{Type:'ExtGState',ca:opacity*.2,CA:opacity},Multiply:{Type:'ExtGState',BM:'Multiply'}}};
   if(vector!==undefined)stream=`q /Opacity gs ${matrix.map(number).join(' ')} cm\n${vector}\nQ`;
@@ -82,8 +85,8 @@ export async function addObjectAnnotation(out:PDFDocument,target:PDFPage,page:Pa
   if(o.pdfMarkup?.lineEndings)extra.LE=o.pdfMarkup.lineEndings;
   if(o.pdfMarkup?.author!==undefined)extra.T=PDFHexString.fromText(o.pdfMarkup.author);
   if(o.pdfMarkup?.subject!==undefined)extra.Subj=PDFHexString.fromText(o.pdfMarkup.subject);
-  const contents=o.kind==='table'?(o.cells??[]).map(r=>r.join('\t')).join('\n'):o.text??o.pdfMarkup?.contents??'',ref=out.context.register(out.context.obj({Type:'Annot',Subtype:subtype,Rect:rect,P:target.ref,F:4,CA:opacity,C:rgb(o.color),BS:{W:o.width??2,S:'S'},Contents:PDFHexString.fromText(contents),NM:PDFString.of(o.id),AP:{N:ap},...extra}));target.node.addAnnot(ref);
-  const native:Record<string,unknown>={subtype,color:rgb(o.color).map(v=>Math.round(v*255)),width:o.kind==='link'?0:o.width??2,modificationDate:null,rotation:0};
+  const contents=o.kind==='table'?(o.cells??[]).map(r=>r.join('\t')).join('\n'):o.text??o.pdfMarkup?.contents??'',ref=out.context.register(out.context.obj({Type:'Annot',Subtype:subtype,Rect:rect,P:target.ref,F:4,CA:opacity,C:rgb(o.color),BS:{W:width,S:'S'},Contents:PDFHexString.fromText(contents),NM:PDFString.of(o.id),AP:{N:ap},...extra}));target.node.addAnnot(ref);
+  const native:Record<string,unknown>={subtype,color:rgb(o.color).map(v=>Math.round(v*255)),width:o.kind==='link'?0:width,modificationDate:null,rotation:0};
   if(extra.InkList){native.inkLists=extra.InkList;native.opacity=opacity;}
   if(extra.QuadPoints){native.quadPoints=extra.QuadPoints;if(subtype==='Highlight')native.opacity=opacity;}
   if(extra.L)native.lineCoordinates=extra.L;

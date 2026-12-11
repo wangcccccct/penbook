@@ -1,0 +1,114 @@
+
+import assert from 'node:assert/strict';import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {spawn} from 'node:child_process';import {createServer} from 'node:http';import {build} from 'esbuild';import {pdfAssetsPlugin,pdfWorkerSourcePlugin} from '../build-support.mjs';import {PDFDocument,StandardFonts,rgb} from 'pdf-lib';import {createCanvas} from '@napi-rs/canvas';
+const browser=process.env.PENBOOK_TEST_BROWSER;if(!browser){console.log('Skip nib browser test: set PENBOOK_TEST_BROWSER');process.exit(0);}
+const pdf=await PDFDocument.create(),page=pdf.addPage([225,180]),f=await pdf.embedFont(StandardFonts.Helvetica);page.drawRectangle({x:0,y:0,width:225,height:180,color:rgb(.92,.85,.74)});page.drawText('Crop fixture',{x:38,y:124,font:f,size:13});
+const scans=createCanvas(180,126),sc=scans.getContext('2d');sc.fillStyle='#ac9262';sc.fillRect(0,0,180,126);sc.fillStyle='#807061';sc.fillRect(0,63,180,63);
+const source=String.raw`import {PDFs} from './src/pdf';import {PDFDocument,PDFName,PDFDict,decodePDFRawStream} from 'pdf-lib';import {Renderer} from './src/render';import {newBook,stroke,DEFAULT_INK,parseBook,encode} from './src/model';import {itemSvg} from './src/svg-export';import {importPdfPages} from './src/pdf-import';import {eraseStroke} from './src/erase';
+window.createEl=tag=>document.createElement(tag);window.createSvg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
+const check=(ok,msg)=>{if(!ok)throw new Error(msg);};
+const profile=(nib)=>({...DEFAULT_INK,nib});
+const dot=(r,c)=>Object.assign(stroke([[18,26,.3]],c,15,'highlighter'),{ink:profile(r)});
+const make=(points,pen,nib,color,width)=>Object.assign(stroke(points,color,width,pen),{ink:profile(nib)});
+const makePath=(points)=>{
+ const path=new Path2D();if(points.length)path.moveTo(...points[0]);for(const p of points.slice(1))path.lineTo(...p);path.closePath();return path;
+};
+const snapshot=(c,w,h)=>c.getContext('2d').getImageData(0,0,w,h).data;
+const compare=(a,b,filter,minDelta=12)=>{let n=0,sum=0,big=0;for(let i=0;i<a.length;i+=4){if(filter&&!filter(i/4))continue;n++;let mx=0;for(let j=0;j<3;j++){const d=Math.abs(a[i+j]-b[i+j]);sum+=d;mx=Math.max(d,mx);}if(mx>minDelta)big++;}
+ return{mean:sum/(3*n),severe:big/n,n};};
+const decode=async (url,w,h)=>{
+ const im=new Image();im.src=url;await im.decode();const c=document.createElement('canvas');c.width=w;c.height=h;c.getContext('2d').drawImage(im,0,0);return c;
+};
+const renderSvg=async(p,bg,book,r)=>{
+ const c=bg.getContext('2d'),nodes=p.items.map((o,i)=>itemSvg(o,book,r,c,'nib-'+i));
+ const raw='<svg xmlns="http://www.w3.org/2000/svg" width="'+p.width+'" height="'+p.height+'"><image width="'+p.width+'" height="'+p.height+'" href="'+bg.toDataURL()+'"/>'+nodes.join('')+'</svg>';
+ return decode('data:image/svg+xml,'+encodeURIComponent(raw),p.width,p.height);
+};
+const run=async()=>{
+ const r=new Renderer(),graphics=new PDFs(),w=180,h=126;
+ const legacy=stroke([[28,35,.25],[115,35,.75]],'#20c040',18,'highlighter'),same=make([[28,35,.25],[115,35,.75]],'highlighter','round','#20c040',18);
+ const malformed=make([[28,35,.25],[115,35,.75]],'highlighter','<script>','#20c040',18);
+ const sharedLegacy=JSON.stringify(r.strokeOutline(legacy));
+ check(sharedLegacy===JSON.stringify(r.strokeOutline(same))&&sharedLegacy===JSON.stringify(r.strokeOutline(malformed)),'existing, explicit round and malformed nib retain exact legacy geometry');
+ const data=new TextEncoder().encode(JSON.stringify(r.strokeOutline(legacy).map(p=>p.map(v=>Math.round(v*1e6)/1e6))));
+ const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('');
+ check(sha==='f1c30c80b28a8e316acbf4331ee7c4c830aeaf95e9a89981372cf18a1229cc80','original v0.3.10 round geometry hash');
+ const malformedNumbers=make([[28,35,.25],[115,35,.75]],'highlighter','flat','#20c040',18);
+ malformedNumbers.width=Infinity;
+ Object.assign(malformedNumbers, {points:flatPoints(), ink:{...profile('flat'),flatness:160,stability:Infinity,sensitivity:-900}});
+ function flatPoints(){return [[0,0,.15],[50,0,.8]];}
+ check(r.strokeOutline(malformedNumbers).every(pair=>pair.every(Number.isFinite)),'malformed nib-specific numbers cannot emit nonfinite paths');
+ check(!itemSvg(malformed,newBook(),r,document.createElement('canvas').getContext('2d'),'nib-safe').includes('<script>'),'arbitrary nib name never enters SVG or markup');
+ check(r.strokeOutline(dot('flat','#208040')).length===4,'square finite stamp from stationary flat nib');
+ const flat=make([[25,54,.2],[120,54,.65]],'highlighter','flat','#20c040',18),gel=make([[25,94,.1],[52,94,.1],[82,94,.98],[130,94,.98]],'ballpoint','gel','#bc1959',18);
+ check(JSON.stringify(r.strokeOutline(flat))!==JSON.stringify(r.strokeOutline(legacy)),'flat profile visibly changes cap geometry');
+ const dashed={...flat,id:crypto.randomUUID(),strokeStyle:'dashed'};
+ check(JSON.stringify(r.strokeOutline(dashed))===JSON.stringify(r.strokeOutline({...dashed,ink:profile('round')})),'non-solid fallback is explicit round legacy shape');
+ const standard=make([[25,94,.1],[52,94,.1],[82,94,.98],[130,94,.98]],'ballpoint',undefined,'#bc1959',18);
+ check(JSON.stringify(r.strokeOutline(gel))!==JSON.stringify(r.strokeOutline(standard)),'gel profile has actual pressure-dependent geometry');
+ const hi2=make([[75,20,.5],[75,78,.5]],'highlighter','flat','#c08020',18);
+ const loop=make([[112,34,.4],[150,34,.4],[150,70,.4],[112,70,.4],[112,34,.4],[150,34,.4],[150,70,.4],[112,70,.4],[112,34,.4]],'highlighter','flat','#2040e0',18);
+ const shape=makePath(r.strokeOutline(loop)),ctx=document.createElement('canvas').getContext('2d'),trap=[];
+ for(let y=4;y<60;y++)for(let x=4;x<58;x++)if([[-1,0],[0,0],[1,0],[0,-1],[0,1]].every(([dx,dy])=>ctx.isPointInPath(shape,x+dx+.5,y+dy+.5,'nonzero')&&!ctx.isPointInPath(shape,x+dx+.5,y+dy+.5,'evenodd')))trap.push([loop.x+x,loop.y+y]);
+ check(trap.length>12,'fixture exercises a real nonzero/evenodd difference');
+ const loopErased=structuredClone(loop),remove=trap[50];eraseStroke(loopErased,[...remove,.5],3,false,false,r.strokeOutline(loopErased));
+ const pathAfter=new Path2D();
+ for(const ring of loopErased.frozenInk??[])pathAfter.addPath(makePath(ring));
+ const keep=trap.at(-1);
+ check(!ctx.isPointInPath(pathAfter,remove[0]-loop.x+.5,remove[1]-loop.y+.5,'evenodd')&&ctx.isPointInPath(pathAfter,keep[0]-loop.x+.5,keep[1]-loop.y+.5,'evenodd'),'erase removes touched overlap but not untouched repeated winding');
+ const frozen=structuredClone(gel);frozen.id=crypto.randomUUID();frozen.x-=3;frozen.y+=12;const hit=eraseStroke(frozen,[80,106,.5],5,false,false,r.strokeOutline(frozen));
+ check(!hit&&frozen.frozenInk?.length>0,'gel erase freezes specialized geometry');
+ const frozenJson=JSON.stringify(frozen.frozenInk);frozen.ink.nib='round';check(JSON.stringify(r.strokeOutline(frozen))===JSON.stringify(frozen.frozenInk[0]),'erased nib retains frozen geometry rather than refitting');
+ const source='__PDF__',scan='__SCAN__',differences={};
+ try{
+   for(const test of ['light','dark','scan','crop']){
+     const book=newBook('test'),p=book.pages[0];p.width=w;p.height=h;p.paper='blank';p.color=test==='dark'?'#28364c':'#ffffff';
+     const old=stroke([[19,10,.25],[63,10,.75]],'#755f42',12,'highlighter');p.items=[flat,hi2,gel,loop,frozen,old];
+     if(test==='scan'){book.resources.img={data:scan,name:'scan.png',type:'image',mime:'image/png'};p.background={resource:'img'};}
+     if(test==='crop'){book.resources.input={data:source,name:'crop.pdf',type:'pdf',mime:'application/pdf'};p.background={resource:'input',page:0};p.backgroundCrop={x:.1,y:.1,w:.8,h:.7};}
+     const solid=await graphics.canvas(p,book,r,1),single=snapshot(solid,w,h),bg=await graphics.canvas(p,book,r,1,'background');
+     const svg=snapshot(await renderSvg(p,bg,book,r),w,h),png=snapshot(await decode(solid.toDataURL(),w,h),w,h);
+     const d1=compare(single,svg),d2=compare(single,png);
+     check(d1.mean<1.4&&d1.severe<.06&&d2.mean<.6&&d2.severe<.002,'Canvas/SVG/PNG '+test+' '+JSON.stringify({d1,d2}));
+     const bytes=await graphics.export(book,[p],r,'all');
+     book.resources.output={data:encode(bytes),name:'saved.pdf',type:'pdf',mime:'application/pdf'};
+     const exportRaster=await graphics.canvas({...p,items:[],background:{resource:'output'},backgroundCrop:undefined},book,r,1);
+     const exported=snapshot(exportRaster,w,h),d3=compare(single,exported);
+     check(d3.mean<1.5&&d3.severe<.025,'PDF geometry '+test+' '+JSON.stringify(d3));
+     const traps=new Set(trap.map(([x,y])=>Math.floor(y)*w+Math.floor(x)));
+     const winding=compare(single,exported,i=>traps.has(i));differences[test]={pdf:d3,overlap:winding};
+     check(winding.mean<2.5&&winding.severe===0,'self-overlap winding '+test+' '+JSON.stringify(winding));
+     const doc=await PDFDocument.load(bytes),ann=doc.getPage(0).node.Annots().asArray().map(ref=>doc.context.lookup(ref,PDFDict));
+     const capModes=ann.map(d=>{const ap=d.lookup(PDFName.of('AP'),PDFDict).lookup(PDFName.of('N'));return new TextDecoder().decode(decodePDFRawStream(ap).decode()).trimEnd().split('\n').at(-2);});
+     check(capModes.join(',')==='f,f,f,f,f*,f*','new solid AP f; preserved frozen and legacy AP f*: '+capModes.join(','));
+     const reread=await graphics.withDocument('output',book,doc=>importPdfPages(doc,'output','saved.pdf',book));
+     const nibs=reread[0].items.map(o=>o.ink?.nib),roundTrip=reread[0].items.map(o=>o.points);
+     check(nibs.slice(0,4).join(',')==='flat,flat,gel,flat'&&JSON.stringify(roundTrip[2])===JSON.stringify(gel.points)&&JSON.stringify(reread[0].items[4].frozenInk)===frozenJson,'editable PDF round trip '+test+' '+nibs.join(','));
+     if(test==='crop')check(reread[0].pdfText.includes('Crop fixture')&&book.resources.input.data===source,'native glyphs and original crop source bytes preserved');
+     if(test==='scan')check(book.resources.img.data===scan,'scan source bytes preserved');
+     const parsed=parseBook(JSON.stringify(book));
+     check(parsed.pages[0].items[0].ink.nib==='flat'&&parsed.pages[0].items[2].ink.nib==='gel','V1 wire preserved');
+     await graphics.clear();
+   }
+   const samples=Array.from({length:5000},(_,i)=>[i*.2,Math.sin(i*.018)*8+60,.2+(i%30)/50]);
+   const median=fn=>{const timings=[];for(let j=0;j<9;j++){const t=performance.now();fn();timings.push(performance.now()-t);}return timings.sort((a,b)=>a-b)[4];};
+   const time=(pen,nib)=>median(()=>{const o=make(samples,pen,nib,'#304058',12);r.strokeOutline(o);check(r.strokeOutline(o)===r.strokeOutline(o),'hot stroke outline reused');});
+   const times={round:time('highlighter',undefined),flat:time('highlighter','flat'),gel:time('ballpoint','gel')};
+   check(times.flat<Math.max(30,times.round*4)&&times.gel<Math.max(30,times.round*4),'specialized geometry budget '+JSON.stringify(times));
+   return {times,differences};
+ }finally{await graphics.clear();}
+};
+run().then(times=>fetch('/result',{method:'POST',body:JSON.stringify({ok:true,times})}),error=>fetch('/result',{method:'POST',body:error.stack||String(error)}));`.replace('__PDF__',Buffer.from(await pdf.save()).toString('base64')).replace('__SCAN__',scans.toBuffer('image/png').toString('base64'));
+const {outputFiles:[bundle]}=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',plugins:[pdfWorkerSourcePlugin,await pdfAssetsPlugin()]});
+const dir=await mkdtemp(join(tmpdir(),'penbook-nib-test-'));
+let result;const done=new Promise(ok=>result=ok);
+const server=createServer(async(req,res)=>{if(req.url==='/result'){const chunks=[];for await(const chunk of req)chunks.push(chunk);result(Buffer.concat(chunks).toString());res.end('ok');}
+else if(req.url==='/test.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.contents);}
+else if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><script defer src="/test.js"></script>');}
+else res.writeHead(404).end();});
+try{await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0.0.1',ok)});const url='http://127.0.0.1:'+server.address().port+'/';
+const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
+let log='';proc.stderr.setEncoding('utf8').on('data',d=>log+=d);
+const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});let stop;
+try{const output=await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),45000))]);let summary;try{summary=JSON.parse(output)}catch{throw new Error(output);}assert.ok(summary.ok);console.log('PASS nib rendering and editable PDF round trip, native glyphs/crop, legacy/frozen geometry, and cold 5k-sample medians (ms):',JSON.stringify(summary.times));}
+finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}}
+finally{server.close();await rm(dir,{recursive:true,force:true});}

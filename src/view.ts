@@ -1,3 +1,4 @@
+import {normalizedNib,type Nib} from './ink-nibs';
 import {draftFromInkPreset,editInkPresets,quickInkPresets,INK_PRESET_LIMIT,type InkDraft,type InkPreset,type InkPresetEdit} from './ink-presets';
 import {defaultLassoFilters,editableSelection,lassoKinds,lassoModeOf,lassoSelectAll,lassoSelection,rectangularPath,type LassoMode} from './lasso-options';
 import {initialRuler,mountRuler,latchRuler,projectRulerStroke,rulerGeometry,setRulerAngle,type Ruler,type RulerLatch} from './ruler';
@@ -61,7 +62,8 @@ export class PenbookView extends FileView {
   private rulerShown=false;private rulerSnap=true;private rulerPage?:{id:string;guide:Ruler};
   private rulerRefresh=new WeakMap<HTMLElement,()=>void>();
   private rulerAngleInput?:HTMLInputElement;
-  private activePenFavorite?:{id:string;draft:InkDraft;ordinary:Pick<InkDraft,'pen'|'width'|'color'>};
+  private activePenFavorite?:{id:string;draft:InkDraft;ordinary:Pick<InkDraft,'pen'|'width'|'color'>&{nib?:Nib}};
+  private penNib?:Nib;
   private get lassoMode(){return lassoModeOf(this.plugin.settings.lassoMode);}
   private polygon?:{id:string;vertices:Point[]};
   private snapGrid=false;private snapObjects=false;
@@ -242,7 +244,7 @@ export class PenbookView extends FileView {
     const control=(title:string,path:string,active:boolean,fn:(button:HTMLButtonElement)=>void)=>{const b=this.button(this.contextEl,'',title,()=>fn(b),active);pathIcon(b,path,24);return b;};
     if(this.tool==='pen'||this.tool==='tape'){
       if(this.tool==='pen')control('放大书写',ICONS.search,!!this.writingZoom,()=>this.toggleWritingZoom());
-      for(const[p,name]of[['fountain','笔'],['pencil','标准型铅笔'],['highlighter','荧光笔']]as[Pen,string][]){const active=this.tool==='pen'&&(p==='fountain'?['fountain','ballpoint','brush'].includes(this.pen):this.pen===p);control(name,PEN_ICONS[p],active,b=>{if(active)this.penPanel(b);else{this.restoreOrdinaryPen();this.pen=p;this.setTool('pen');}});}
+      for(const[p,name]of[['fountain','笔'],['pencil','标准型铅笔'],['highlighter','荧光笔']]as[Pen,string][]){const active=this.tool==='pen'&&(p==='fountain'?['fountain','ballpoint','brush'].includes(this.pen):this.pen===p);control(name,PEN_ICONS[p],active,b=>{if(active)this.penPanel(b);else{void this.run(async()=>{if(await this.choosePenNib(p))this.setTool('pen');});}});}
       control('胶带',UI_ICONS.tape,this.tool==='tape',b=>{if(this.tool==='tape')this.tapePanel(b);else this.setTool('tape');});control('绘制并对齐 · Auto Shape',SHAPE_ICONS.auto,false,()=>{this.automaticShape=true;this.setTool('shape');});separator();
     }else if(this.tool==='shape'){
       control('Auto Shape · 自动识别手绘图形',SHAPE_ICONS.auto,this.automaticShape,()=>{this.automaticShape=true;this.drawContext();});separator();
@@ -299,19 +301,43 @@ export class PenbookView extends FileView {
     this.contentEl.win.requestAnimationFrame(()=>{if(!this.contextEl.isConnected)return;this.contextEl.scrollLeft=scroll;this.updateToolbarEdges();});
   }
   private get editingFavorite(){return this.tool==='pen'&&this.activePenFavorite?.draft.pen===this.pen;}
+  private get currentNib(){
+    return this.tool==='pen'?normalizedNib(this.pen,this.editingFavorite?this.activePenFavorite?.draft.ink.nib:this.penNib):undefined;
+  }
+  private get solidNib(){return this.currentNib==='flat'||this.currentNib==='gel';}
   private get ink():InkProfile{
     if(this.editingFavorite&&this.activePenFavorite)return this.activePenFavorite.draft.ink;
+    const nib=this.currentNib;
+    if(nib==='flat'||nib==='gel'){
+      const profiles=this.plugin.settings.inkNibProfiles;
+      return profiles[nib]??(profiles[nib]={...DEFAULT_INK,nib});
+    }
     return this.plugin.settings.inkProfiles[this.pen]??(this.plugin.settings.inkProfiles[this.pen]={...DEFAULT_INK});
+  }
+  private snapshotTip(ink:InkProfile){
+    const copied=clone(ink),nib=this.currentNib;
+    delete copied.nib;
+    if(nib)copied.nib=nib;
+    if(this.solidNib)copied.style='solid';
+    return copied;
   }
   private saveInkDefaults(){if(!this.editingFavorite)void this.run(()=>this.plugin.saveSettings());}
   private restoreOrdinaryPen(){
     const previous=this.activePenFavorite?.ordinary;if(!previous)return;
     this.activePenFavorite=undefined;
-    this.pen=previous.pen;this.width=previous.width;this.color=previous.color;
+    this.pen=previous.pen;this.width=previous.width;this.color=previous.color;this.penNib=previous.nib;
+  }
+  private async choosePenNib(pen:Pen,nib?:Nib){
+    const book=this.book;await this.finishGesture(true);
+    if(!this.valid||this.closed||this.book!==book)return false;
+    this.restoreOrdinaryPen();
+    this.pen=pen;this.penNib=normalizedNib(pen,nib);
+    return true;
   }
   private captureInkDraft():InkDraft{
-    return {pen:this.pen,width:this.width,color:this.color,
-      ink:clone(this.activePenFavorite?.draft.ink??this.plugin.settings.inkProfiles[this.pen]??DEFAULT_INK)};
+    const nib=this.currentNib;
+    const profile=this.activePenFavorite?.draft.ink??(nib==='flat'||nib==='gel'?this.plugin.settings.inkNibProfiles[nib]:this.plugin.settings.inkProfiles[this.pen])??DEFAULT_INK;
+    return {pen:this.pen,width:this.width,color:this.color,ink:this.snapshotTip(profile)};
   }
   private ownsInkFavoriteActions(book:Notebook){
     return this.valid&&!this.closed&&this.book===book&&this.root.isConnected&&
@@ -322,18 +348,23 @@ export class PenbookView extends FileView {
     await this.finishGesture(true);
     if(!this.ownsInkFavoriteActions(book))return;
     const preset=this.plugin.settings.penFavorites.find(p=>p.id===id);if(!preset)return;
-    const ordinary=this.activePenFavorite?.ordinary??{pen:this.pen,color:this.color,width:this.width};
+    const ordinary=this.activePenFavorite?.ordinary??{pen:this.pen,color:this.color,width:this.width,nib:this.penNib};
     const draft=draftFromInkPreset(preset);
     this.activePenFavorite={id,draft,ordinary};this.pen=draft.pen;this.color=draft.color;this.width=draft.width;
     this.setTool('pen');
   }
-  private penLabel(pen:Pen){return {ballpoint:'圆珠笔',fountain:'钢笔',brush:'画笔',pencil:'铅笔',highlighter:'荧光笔'}[pen];}
+  private penLabel(pen:Pen,nib?:unknown){
+    const selected=normalizedNib(pen,nib);
+    if(selected==='gel')return '啫喱笔';
+    if(selected==='flat')return '平头荧光笔';
+    if(selected==='round')return '圆头荧光笔';
+    return {ballpoint:'圆珠笔',fountain:'钢笔',brush:'画笔',pencil:'铅笔',highlighter:'荧光笔'}[pen];}
   private drawQuickInkFavorites(parent:HTMLElement){
     const {visible,more}=quickInkPresets(this.plugin.settings.penFavorites);
     if(!visible.length&&!this.activePenFavorite)return; // first save lives in the pen panel
     const group=parent.createDiv({cls:'pb-ink-favorites-strip',attr:{role:'group','aria-label':'快捷笔收藏'}});
     for(const preset of visible){
-      const b=this.button(group,'',`使用收藏：${preset.name}，${this.penLabel(preset.pen)}，笔宽 ${preset.width}`,async()=>{
+      const b=this.button(group,'',`使用收藏：${preset.name}，${this.penLabel(preset.pen,preset.ink.nib)}，笔宽 ${preset.width}`,async()=>{
         await this.applyInkFavorite(preset.id);
         Array.from(this.contextEl.querySelectorAll<HTMLButtonElement>('button[data-pb-favorite-id]')).find(el=>el.dataset.pbFavoriteId===preset.id)?.focus({preventScroll:true});
       },this.activePenFavorite?.id===preset.id);
@@ -435,11 +466,11 @@ export class PenbookView extends FileView {
         if(!presets.length)body.createEl('p',{text:'还没有笔收藏。保存后可一键切换颜色、笔型与笔宽。'});
         for(const preset of presets){
           const item=body.createDiv({cls:'pb-ink-favorite-entry',attr:{role:'group','aria-label':preset.name}});
-          const label=action(item,`${preset.name} · ${this.penLabel(preset.pen)} · ${preset.width}`,async()=>{
+          const label=action(item,`${preset.name} · ${this.penLabel(preset.pen,preset.ink.nib)} · ${preset.width}`,async()=>{
             close();await this.applyInkFavorite(preset.id);
           },'pb-ink-favorite-title');
           label.dataset.pbFavoriteUse=preset.id;
-          label.setAttribute('aria-label',`应用收藏：${preset.name}，${this.penLabel(preset.pen)}，笔宽 ${preset.width}`);
+          label.setAttribute('aria-label',`应用收藏：${preset.name}，${this.penLabel(preset.pen,preset.ink.nib)}，笔宽 ${preset.width}`);
           const ops=item.createDiv({cls:'pb-ink-favorite-actions'});
           for(const [name,handle] of [['重命名',()=>nameEditor(preset)],['用当前画笔覆盖',()=>confirmation('overwrite',preset)],['删除',()=>confirmation('delete',preset)]] as const){
             action(ops,name,handle).setAttribute('aria-label',`${name}：${preset.name}`);
@@ -453,11 +484,33 @@ export class PenbookView extends FileView {
   }
   private chooseColor(color:string){if(this.tool==='tape')this.tapeColor=color;else this.color=color;this.plugin.settings.colorHistory=[color,...this.plugin.settings.colorHistory.filter(c=>c!==color)].slice(0,24);void this.plugin.saveSettings();if(this.tool==='text')this.applyTextStyle();}
   private colorPanel(anchor:HTMLElement){inkPalette(anchor,{value:this.tool==='tape'?this.tapeColor:this.color,presets:this.plugin.settings.presetColors,history:this.plugin.settings.colorHistory,choose:c=>{this.chooseColor(c);this.drawContext();},save:()=>void this.plugin.saveSettings(),eyedropper:()=>{this.sampleColor=true;new Notice('点击纸张上的颜色进行吸取');}});}
-  private inkStroke(points:Point[]){return{...stroke(points,this.color,this.width,this.pen),ink:clone(this.ink),strokeStyle:this.ink.style};}
+  private inkStroke(points:Point[]){
+    const ink=this.snapshotTip(this.ink);
+    return {...stroke(points,this.color,this.width,this.pen),ink,strokeStyle:ink.style};
+  }
   private penPanel(anchor:HTMLElement){popover(anchor,(panel,close)=>{panel.addClass('pb-tool-panel');const draw=()=>{
-    panel.empty();panelHeader(panel,this.pen==='pencil'?'标准型铅笔':this.pen==='highlighter'?'荧光笔':this.pen==='brush'?'画笔':this.pen==='ballpoint'?'圆珠笔':'钢笔',()=>{close();this.drawContext();});
-    const canvas=panel.createEl('canvas',{cls:'pb-pen-preview'});canvas.width=560;canvas.height=180;const sample=()=>{const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,560,180);const points:Point[]=Array.from({length:80},(_,i)=>[35+i*6,90+Math.sin(i/13)*36,.18+.75*Math.sin(i/79*Math.PI)]);const o=this.inkStroke(points);o.width=Math.max(5,this.width*2);o.color=getComputedStyle(panel).getPropertyValue('--text-normal').trim();this.renderer.draw(ctx,o);};sample();
-    if(!['pencil','highlighter'].includes(this.pen))cards(panel,(['fountain','ballpoint','brush']as Pen[]).map(p=>({value:p,label:p==='fountain'?'钢笔':p==='ballpoint'?'圆珠笔':'画笔',path:PEN_ICONS[p]})),this.pen,p=>{if(this.pen!==p){this.restoreOrdinaryPen();this.pen=p;}draw();});
+    panel.empty();panelHeader(panel,this.penLabel(this.pen,this.currentNib),()=>{close();this.drawContext();});
+    const canvas=panel.createEl('canvas',{cls:'pb-pen-preview',attr:{'aria-label':'当前笔尖预览'}});
+    canvas.width=560;canvas.height=180;
+    const sample=()=>{
+      const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,560,180);
+      const points:Point[]=Array.from({length:80},(_,i)=>[35+i*6,90+Math.sin(i/13)*36,.18+.75*Math.sin(i/79*Math.PI)]);
+      const o=this.inkStroke(points);o.width=Math.max(5,this.width*2);o.color=getComputedStyle(panel).getPropertyValue('--text-normal').trim();this.renderer.draw(ctx,o);
+    };sample();
+    const tip=async(pen:Pen,nib?:Nib)=>{
+      if(await this.choosePenNib(pen,nib)){draw();panel.querySelector<HTMLButtonElement>('.pb-choice-cards button[aria-pressed=true]')?.focus({preventScroll:true});}
+    };
+    if(this.pen==='highlighter'){
+      const group=panel.createDiv({attr:{role:'group','aria-label':'荧光笔笔尖'}});
+      cards(group,[{value:'round' as const,label:'圆头荧光笔'},{value:'flat' as const,label:'平头荧光笔'}],this.currentNib==='flat'?'flat':'round',nib=>void this.run(()=>tip('highlighter',nib)));
+    }else if(this.pen!=='pencil'){
+      const group=panel.createDiv({attr:{role:'group','aria-label':'书写笔类型'}});
+      cards(group,[{value:'fountain',label:'钢笔',path:PEN_ICONS.fountain},{value:'ballpoint',label:'圆珠笔',path:PEN_ICONS.ballpoint},
+        {value:'brush',label:'画笔',path:PEN_ICONS.brush},{value:'gel',label:'啫喱笔',path:PEN_ICONS.ballpoint}],
+        this.currentNib==='gel'?'gel':this.pen,
+        p=>void this.run(()=>p==='gel'?tip('ballpoint','gel'):tip(p)));
+    }
+    if(this.solidNib)panel.createEl('p',{cls:'pb-panel-note',text:'此笔尖只用实线；圆头荧光笔和普通画笔的虚线、点线设置保留。'});
     row(section(panel),'笔收藏',()=>this.inkFavoritesPanel(anchor));
     const group=section(panel);const update=(key:keyof InkProfile,n:number)=>{Object.assign(this.ink,{[key]:n});this.saveInkDefaults();sample();};
     if(!['pencil','highlighter'].includes(this.pen)){slider(group,'压力灵敏度',this.ink.sensitivity,0,100,1,n=>update('sensitivity',n));slider(group,'笔尖扁平度',this.ink.flatness,0,100,1,n=>update('flatness',n),n=>n===0?'圆头':`${Math.round(n)}%`);}
@@ -466,7 +519,29 @@ export class PenbookView extends FileView {
     if(['pencil','highlighter'].includes(this.pen)){toggle(settings,'减少滞后',this.ink.reduceLatency,v=>{this.ink.reduceLatency=v;this.saveInkDefaults();});toggle(settings,'直线绘制',this.ink.straight,v=>{this.ink.straight=v;this.saveInkDefaults();});row(settings,'绘制并对齐',options);}
     else{row(settings,'笔设置',options);row(settings,'写作辅助',()=>{panel.empty();panelHeader(panel,'写作辅助',close,draw);const g=section(panel);toggle(g,'Auto Shape（停笔识别）',this.ink.autoShape!==false,v=>{this.ink.autoShape=v;this.saveInkDefaults();});toggle(g,'与其他形状对齐',this.ink.alignShapes,v=>{this.ink.alignShapes=v;this.saveInkDefaults();});});row(settings,'数学助手',()=>{panel.empty();panelHeader(panel,'数学助手',close,draw);panel.createEl('p',{text:'本地四则运算。输入表达式即可计算，手写识别暂未加入。'});const input=panel.createEl('input',{attr:{placeholder:'例如 (12 + 8) / 4','aria-label':'数学表达式'}}),output=panel.createEl('output');input.oninput=()=>{try{output.setText(String(calculate(input.value)));}catch{output.setText('');}};});}
   };draw();});}
-  private widthPanel(anchor:HTMLElement){popover(anchor,(panel,close)=>{const draw=()=>{panel.empty();panelHeader(panel,'笔宽',()=>{close();this.drawContext();});const preview=panel.createDiv('pb-width-preview');const sample=preview.createDiv();sample.style.height=`${this.width}px`;sample.style.background=this.color;slider(section(panel),'笔宽',this.width,.5,30,.1,n=>{this.width=n;sample.style.height=`${n}px`;},n=>`${(n/3.78).toFixed(1)} mm`);row(section(panel),'笔画类型',()=>{panel.empty();panelHeader(panel,'笔画类型',close,draw);const g=section(panel);for(const[value,label]of[['solid','纯色'],['dashed','虚线'],['dotted','点线']]as const){const b=row(g,label,()=>{this.ink.style=value;this.saveInkDefaults();draw();},this.ink.style===value?'✓':'');const line=b.createDiv('pb-stroke-style');line.dataset.style=value;}},this.ink.style==='solid'?'纯色':this.ink.style==='dashed'?'虚线':'点线');};draw();});}
+  private widthPanel(anchor:HTMLElement){
+    popover(anchor,(panel,close)=>{
+      const draw=()=>{
+        panel.empty();panelHeader(panel,'笔宽',()=>{close();this.drawContext();});
+        const preview=panel.createDiv('pb-width-preview'),sample=preview.createDiv();
+        sample.style.height=`${this.width}px`;sample.style.background=this.color;
+        slider(section(panel),'笔宽',this.width,.5,30,.1,n=>{this.width=n;sample.style.height=`${n}px`;},n=>`${(n/3.78).toFixed(1)} mm`);
+        if(this.solidNib){
+          panel.createEl('p',{cls:'pb-panel-note',text:'平头荧光笔与啫喱笔只用实线。切回圆头或普通画笔可继续使用之前的虚线、点线。'});
+          return;
+        }
+        row(section(panel),'笔画类型',()=>{
+          panel.empty();panelHeader(panel,'笔画类型',close,draw);
+          const group=section(panel);
+          for(const [value,label] of [['solid','纯色'],['dashed','虚线'],['dotted','点线']] as const){
+            const button=row(group,label,()=>{this.ink.style=value;this.saveInkDefaults();draw();},this.ink.style===value?'✓':'');
+            button.createDiv('pb-stroke-style').dataset.style=value;
+          }
+        },this.ink.style==='solid'?'纯色':this.ink.style==='dashed'?'虚线':'点线');
+      };
+      draw();
+    });
+  }
   private eraserTypes(anchor:HTMLElement){popover(anchor,(panel,close)=>{const draw=()=>{panel.empty();panelHeader(panel,'橡皮擦类型',close);const current=this.plugin.settings.eraser==='stroke'?'stroke':this.plugin.settings.eraserPrecision==='fine'?'fine':'standard';cards(panel,[{value:'fine',label:'精细橡皮擦',path:ERASER_ICONS.pixel},{value:'standard',label:'标准橡皮擦',path:ERASER_ICONS.pixel},{value:'stroke',label:'笔画橡皮擦',path:ERASER_ICONS.stroke}],current,value=>{this.plugin.settings.eraser=value==='stroke'?'stroke':'pixel';this.plugin.settings.eraserPrecision=value==='fine'?'fine':'standard';void this.plugin.saveSettings();this.drawContext();draw();});panel.createEl('p',{cls:'pb-panel-note',text:current==='fine'?'精细橡皮擦：保持当前尺寸，精确擦除接触区域。':current==='standard'?'标准橡皮擦：按 3 像素短段擦除笔迹。':'笔画橡皮擦：触碰后移除整条笔迹。'});};draw();});}
   private eraserPanel(anchor:HTMLElement){popover(anchor,(panel,close)=>{const draw=()=>{panel.empty();panelHeader(panel,'橡皮擦设置',close);const g=section(panel);toggle(g,'仅擦除荧光笔痕迹',this.plugin.settings.eraserOnly==='highlighter',v=>{this.plugin.settings.eraserOnly=v?'highlighter':'all';void this.plugin.saveSettings();draw();});toggle(g,'只擦除胶带',this.plugin.settings.eraserOnly==='tape',v=>{this.plugin.settings.eraserOnly=v?'tape':'all';void this.plugin.saveSettings();draw();});row(g,'清除页面',()=>{close();void this.clearPage();},'',undefined,true);const settings=section(panel,'设置');toggle(settings,'自动取消选择',this.plugin.settings.eraserAutoPrevious,v=>{this.plugin.settings.eraserAutoPrevious=v;void this.plugin.saveSettings();});toggle(settings,'启用 S Pen',this.plugin.settings.penEnabled,v=>{this.plugin.settings.penEnabled=v;void this.plugin.saveSettings();});};draw();});}
   private tapePanel(anchor:HTMLElement){popover(anchor,(panel,close)=>{panelHeader(panel,'胶带',close);const preview=panel.createDiv('pb-tape-preview');preview.createSpan({text:'hide content'});const sample=preview.createDiv();sample.style.background=this.tapeColor;const g=section(panel,'设置');toggle(g,'直条胶布',this.tapeStraight,v=>this.tapeStraight=v);row(g,'移除所有胶带',()=>void this.run(async()=>{close();if(!await confirmAction(this.app,'移除所有胶带','移除此页的所有未锁定胶带？可通过撤销恢复。','移除'))return;const before=this.snapshot();this.page.items=this.page.items.filter(o=>o.kind!=='tape'||o.locked);this.changed(before);this.repaint();}),'',undefined,true);});}

@@ -69,3 +69,15 @@ assert.equal(quickInkPresets(full).more,INK_PRESET_LIMIT-QUICK_INK_PRESET_LIMIT)
 assert.deepEqual(editInkPresets(full,{type:'create',id:'overflow',name:'不可添加',draft}),{ok:false,error:'limit'});
 assert.equal(editInkPresets(full,{type:'replace',id:'id-1',name:'仍可改名',draft}).ok,true);
 console.log('PASS: isolated pen presets; Unicode duplicate names, corrupt/default settings, exact profile/hairline, explicit save/overwrite/delete/reset, cap, serialization and no old-note/global-default mutations.');
+
+const nibSets=readInkPresets([
+  {id:'legacy-nib',name:'旧荧光',pen:'highlighter',color:'#eecc20',width:4,ink:{style:'dashed'}},
+  {id:'new-round',name:'圆头',pen:'highlighter',color:'#eecc20',width:5,ink:{nib:'round',style:'dotted'}},
+  {id:'new-flat',name:'平头',pen:'highlighter',color:'#eecc20',width:6,ink:{nib:'flat',style:'dashed'}},
+  {id:'new-gel',name:'啫喱',pen:'ballpoint',color:'#332211',width:3,ink:{nib:'gel',style:'dashed'}},
+  {id:'bad-pair',name:'无效的平头铅笔',pen:'pencil',color:'#445566',width:3,ink:{nib:'flat',style:'dashed'}},
+]);
+assert.deepEqual(nibSets.map(p=>[p.ink.nib,p.ink.style]),[[undefined,'dashed'],['round','dotted'],['flat','solid'],['gel','solid'],[undefined,'dashed']]);
+const savedNib=editInkPresets([],{type:'create',id:'nib',name:'平头收藏',draft:draftFromInkPreset(nibSets[2])});
+assert.ok(savedNib.ok);assert.equal(savedNib.presets[0].ink.nib,'flat');assert.equal(savedNib.preset.ink.nib,'flat');
+console.log('PASS: favorite nib compatibility, solid-only flat/Gel and exact legacy dashed/dotted settings.');

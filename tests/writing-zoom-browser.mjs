@@ -35,7 +35,7 @@ const stub={name:'obsidian-test',setup:b=>{
   `}));
 }};
 const source=`
- import {PenbookView} from './src/view'; import {newPage,stroke} from './src/model';
+ import {PenbookView} from './src/view'; import {DEFAULT_INK,newPage,stroke} from './src/model';
  import {latchRuler,projectRulerStroke,rulerGeometry,RULER_DEPTH} from './src/ruler';
  import {zoomArea,zoomProjection} from './src/writing-zoom'; import {projectPoint} from './src/pen-input';
  import PenbookPlugin from './src/main';
@@ -279,6 +279,75 @@ const source=`
    panel().querySelector('input').value='第一支收藏';panel().querySelector('[aria-label="保存笔收藏"]').click();await tick();
    check(favStorage.value.penFavorites[0].name==='第一支收藏','first favorite created from actual Pen panel');
    panel().querySelector('[aria-label="关闭"]').click();
+
+   const noteBeforeTips=JSON.stringify(fp.items);
+   f.plugin.settings.inkProfiles.highlighter={...DEFAULT_INK,autoShape:false,style:'dashed',stability:37};
+   f.plugin.settings.inkProfiles.ballpoint={...DEFAULT_INK,autoShape:false,style:'dotted',sensitivity:29};
+   const legacyTips=JSON.stringify(f.plugin.settings.inkProfiles);
+   const penTool=()=>document.querySelector('.pb-tool-panel');
+   const buttonByLabel=(parent,name)=>{const b=Array.from(parent.querySelectorAll('button')).find(e=>e.getAttribute('aria-label')===name);check(b,'accessible button '+name);return b;};
+   const nibClicks=async(name)=>{buttonByLabel(penTool(),name).click();await tick();};
+   const saveCurrent=async(name)=>{
+     buttonByText(panel(),'保存当前画笔').click();
+     panel().querySelector('input').value=name;
+     panel().querySelector('[aria-label="保存笔收藏"]').click();await tick();
+     panel().querySelector('[aria-label="关闭"]').click();
+   };
+   const inkStrokeFor=(pid,x,y)=>{
+     const s=f.surfaces[0],r=s.ui.getBoundingClientRect();
+     pointer(s.ui,'pointerdown',pid,r.left+x,r.top+y,.26);
+     pointer(s.ui,'pointermove',pid,r.left+x+64,r.top+y+2,.72);
+     pointer(s.ui,'pointerup',pid,r.left+x+90,r.top+y+4,0);
+   };
+   // Enter highlighter from ordinary fountain via the real tool button.
+   buttonByLabel(f.contextEl,'荧光笔').click();await tick();
+   check(f.pen==='highlighter'&&f.currentNib===undefined&&f.ink.style==='dashed','older default highlighter stays implicit');
+   buttonByLabel(f.contextEl,'荧光笔').click();await tick();
+   check(buttonByLabel(penTool(),'圆头荧光笔').getAttribute('aria-pressed')==='true','legacy starts on round geometry');
+   await nibClicks('平头荧光笔');
+   check(f.currentNib==='flat'&&f.ink.style==='solid'&&penTool().textContent.includes('只用实线'),'flat is explicit and solid-only');
+   const flatPreview=penTool().querySelector('.pb-pen-preview');
+   check(flatPreview.getContext('2d').getImageData(0,0,560,180).data.some((v,i)=>i%4===3&&v>0),'real flat palette canvas rendered');
+   // Real profile slider: flat stability must persist separately.
+   const stability=penTool().querySelector('input[aria-label="画笔稳定性"]');
+   check(stability,'flat stability slider');stability.value='57';stability.dispatchEvent(new Event('input',{bubbles:true}));await tick();
+   check(favStorage.value.inkNibProfiles.flat.stability===57&&JSON.stringify(favStorage.value.inkProfiles)===legacyTips,'flat storage independent and no profile overwrite');
+   await nibClicks('圆头荧光笔');
+   check(f.currentNib==='round'&&f.ink.style==='dashed'&&f.ink.stability===37,'round dashed preferences restored');
+   await nibClicks('平头荧光笔');check(f.ink.stability===57,'flat profile remembered independently');
+   buttonByText(penTool(),'笔收藏').click();await saveCurrent('平头收藏');
+   const flat=favStorage.value.penFavorites.find(o=>o.name==='平头收藏');
+   check(flat.pen==='highlighter'&&flat.ink.nib==='flat'&&flat.ink.style==='solid','flat favorite explicitly persisted');
+   buttonByLabel(f.contextEl,'笔宽与笔画类型').click();await tick();
+   const widthPanel=document.querySelector('.pb-popover');
+   check(widthPanel.textContent.includes('只用实线')&&!Array.from(widthPanel.querySelectorAll('button')).some(b=>b.textContent.includes('笔画类型')),'width panel explicitly offers no dashed control for flat');
+   widthPanel.querySelector('[aria-label="关闭"]').click();
+   inkStrokeFor(41,85,170);await tick();
+   const flatStroke=fp.items.at(-1);
+   check(flatStroke.ink.nib==='flat'&&flatStroke.strokeStyle==='solid','flat profile is serialized only on new stroke');
+   const roundClone={...flatStroke,ink:{...flatStroke.ink,nib:'round'}};
+   const minX=o=>Math.min(...f.renderer.strokeOutline(o).map(p=>p[0]));
+   check(minX(flatStroke)-minX(roundClone)>.65,'actual live brush geometry has flatter start than the same round stroke');
+   buttonByLabel(f.contextEl,'笔').click();await tick();
+   buttonByLabel(f.contextEl,'笔').click();await tick();
+   await nibClicks('圆珠笔');
+   check(f.pen==='ballpoint'&&f.currentNib===undefined&&f.ink.style==='dotted','round ballpoint unchanged');
+   await nibClicks('啫喱笔');
+   const gelPreview=penTool().querySelector('.pb-pen-preview');
+   check(f.pen==='ballpoint'&&f.currentNib==='gel'&&f.ink.style==='solid'&&gelPreview.getContext('2d').getImageData(0,0,560,180).data.some((v,i)=>i%4===3&&v>0),'gel profile and real palette rendered separately');
+   buttonByText(penTool(),'笔收藏').click();await saveCurrent('啫喱收藏');
+   const gel=favStorage.value.penFavorites.find(o=>o.name==='啫喱收藏');
+   check(gel.pen==='ballpoint'&&gel.ink.nib==='gel'&&gel.ink.style==='solid','gel favorite explicitly persisted without new Pen enum');
+   inkStrokeFor(42,115,220);await tick();
+   check(fp.items.at(-1).ink.nib==='gel','gel profile only on its new stroke');
+   const newPlugin=new PenbookPlugin(app,favStorage);await newPlugin.onload();f.plugin=newPlugin;f.drawContext();
+   f.contextEl.querySelector('button[data-pb-favorite-id="'+flat.id+'"]').click();await tick();
+   check(f.currentNib==='flat'&&f.ink.stability===57,'reloaded flat favorite stays flat with saved profile');
+   f.contextEl.querySelector('button[data-pb-favorite-id="'+gel.id+'"]').click();await tick();
+   check(f.currentNib==='gel'&&f.ink.style==='solid','reloaded gel favorite stays independent');
+   f.contextEl.querySelector('button[data-pb-favorite-id="'+favStorage.value.penFavorites[0].id+'"]').click();await tick();
+   check(f.currentNib===undefined,'old style-free favorite does not gain a nib marker');
+   check(JSON.stringify(fp.items.slice(0,2))===noteBeforeTips&&JSON.stringify(favStorage.value.inkProfiles)===legacyTips,'no earlier item rewrite; separate pen defaults retained');
    f.releaseSurfaces();await f.pdfs.clear();
    }
  };
@@ -303,5 +372,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, body and angle controls, plus actual named-pen favorite toolbar, IME, settings and one-stroke isolation.');
+  console.log('PASS Mac headless Chromium: real view, single vector/PDF display source, original-page coordinates, pressure, one undo action, cancel, pan/zoom/resize, configured margins and line height, optional guides, persisted plugin settings, last-row guard, main/lens ruler edge, body and angle controls, plus actual named-pen favorite toolbar, IME, palette nib previews, scoped profiles/settings and one-stroke isolation.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}
