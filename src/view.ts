@@ -1,3 +1,5 @@
+import {PhotoPerspectiveDialog} from './photo-perspective-dialog';
+import {checkedCrop,MAX_PHOTO_BYTES,photoDimensions,replacementPhotoFrame} from './photo-perspective';
 import {rememberStickyStyle,stickyShape,stickySize,STICKY_SHAPES,type StickyShape,type StickyStyle} from './sticky-appearance';
 import { mountDatedPlannerLinks } from './dated-planner-navigation';
 import {connectorHit,connectorItemPath,connectorPath,connectorPort,foldedHandle,pointAtConnector,refreshConnector,refreshPageConnectors,remapConnector,snapConnector,validConnector,watchConnectorGeometry,type ConnectorEnd} from './connectors';
@@ -1869,7 +1871,13 @@ export class PenbookView extends FileView {
     if(editable.length)this.button(host,'置底','移到底层',()=>mutate(()=>{const moving=new Set(editable);this.page.items=[...editable,...this.page.items.filter(o=>!moving.has(o))];}));
     this.button(host,objects.every(o=>o.locked)?'解锁':'锁定','锁定或解锁选区',()=>mutate(()=>{const locked=!objects.every(o=>o.locked);objects.forEach(o=>o.locked=locked);}));
     if(editable.length>1)this.button(host,'组合','组合选区',()=>mutate(()=>{const group=uid();editable.forEach(o=>o.group=group);}));if(editable.some(o=>o.group))this.button(host,'解组','取消组合',()=>mutate(()=>editable.forEach(o=>delete o.group)));
-    if(objects.length===1&&editable.length===1){this.button(host,'编辑','编辑内容与样式',()=>this.editItem(objects[0]));if(objects[0].kind==='image'&&!objects[0].pdfNative)this.button(host,'裁剪','裁剪图片',()=>this.cropImage(objects[0]));}
+    if(objects.length===1&&editable.length===1){
+      const object=objects[0];this.button(host,'编辑','编辑内容与样式',()=>this.editItem(object));
+      if(object.kind==='image'&&!object.pdfNative){
+        this.button(host,'裁剪','裁剪图片',()=>this.cropImage(object));
+        if(this.canCorrectPhoto(object))this.button(host,'','校正照片透视',()=>this.correctPhoto(object)).setText('校正透视');
+      }
+    }
     this.button(host,'移至页面','移动或复制选区到其他页',()=>this.transferObjects());
     const imageExport=this.button(host,'导出','导出选区 PNG',()=>this.selectionPng());imageExport.setText('导出 PNG');
     if(objects.some(o=>o.kind==='stroke')){
@@ -2076,6 +2084,39 @@ export class PenbookView extends FileView {
     // At most one repair after host leaf activation, never steal focus from
     // another field, tab, or window and never interfere with active IME.
     win.requestAnimationFrame(()=>{if(!finished&&!composing&&textarea.isConnected&&doc.hasFocus()&&doc.activeElement===this.root)textarea.focus({preventScroll:true});});
+  }
+  private canCorrectPhoto(o:Item){
+    const photo=o.resource&&this.book.resources[o.resource];
+    return Boolean(o.kind==='image'&&!this.page.locked&&!o.locked&&!o.pdfNative&&!o.pdfMarkup&&photo&&photo.type==='image'&&['image/jpeg','image/png'].includes(photo.mime));
+  }
+  private correctPhoto(o:Item){
+    if(!this.canCorrectPhoto(o)||!o.resource)return;
+    const page=this.page,book=this.book,key=o.resource,resource=book.resources[key],revision=this.selectionImageRevision;
+    const crop=checkedCrop(o.crop),state=JSON.stringify(o);
+    const current=()=>!this.closed&&!this.gesture&&this.book===book&&this.page===page&&this.selection.size===1&&this.selection.has(o.id)&&page.items.includes(o)&&this.selectionImageRevision===revision&&book.resources[key]===resource&&this.canCorrectPhoto(o)&&JSON.stringify(o)===state;
+    new PhotoPerspectiveDialog(this.app,crop,current,async signal=>{
+      signal.throwIfAborted();
+      const range=this.store?.source(key);
+      let bytes:Uint8Array;
+      if(range){
+        if(range.size>MAX_PHOTO_BYTES)throw Error('原图片超过 12 MiB，请先缩小照片。');
+        bytes=await range.read(0,range.size);
+      }else{
+        if((resource.size??0)>MAX_PHOTO_BYTES)throw Error('原图片超过 12 MiB，请先缩小照片。');
+        const raw=resource.data;if(raw.length>Math.ceil(MAX_PHOTO_BYTES/3)*4)throw Error('原图片超过 12 MiB，请先缩小照片。');
+        bytes=decode(raw);
+      }
+      signal.throwIfAborted();
+      photoDimensions(bytes,resource.mime);
+      return new Blob([new Uint8Array(bytes)],{type:resource.mime});
+    },({bytes,width,height})=>{
+      if(!current())return false;
+      const frame=replacementPhotoFrame(o,width,height),before=this.snapshot(),id=uid();
+      book.resources[id]={type:'image',name:resource.name.replace(/\.[^.]+$/,'')+'-校正.png',mime:'image/png',size:bytes.byteLength,data:encode(new Uint8Array(bytes))};
+      Object.assign(o,frame,{resource:id});delete o.crop;
+      this.changed(before);this.repaint();this.drawSidebar();
+      return true;
+    }).open();
   }
   private async cropImage(o:Item){const v=await form(this.app,'裁剪图片（百分比）',[{key:'x',name:'左边起点 %',value:String((o.crop?.x??0)*100),type:'number'},{key:'y',name:'上边起点 %',value:String((o.crop?.y??0)*100),type:'number'},{key:'w',name:'保留宽度 %',value:String((o.crop?.w??1)*100),type:'number'},{key:'h',name:'保留高度 %',value:String((o.crop?.h??1)*100),type:'number'}]);if(!v)return;const x=Number(v.x)/100,y=Number(v.y)/100,w=Number(v.w)/100,h=Number(v.h)/100;if(![x,y,w,h].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||x+w>1||y+h>1){new Notice('裁剪区域必须在图片范围内');return;}const before=this.snapshot();o.crop={x,y,w,h};this.changed(before);this.repaint();}
   private async openLink(target:string){

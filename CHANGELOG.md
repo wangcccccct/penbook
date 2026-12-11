@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.29
+
+- Correct the perspective of a local PNG or JPEG using four movable corners and an explicit preview. The original file and other image instances remain unchanged.
+
 ## 0.3.28
 
 - Create a local writable dated planner with linked month and week pages.
