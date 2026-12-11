@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.64
+
+- Keep the writing toolbar full width on phones and in narrow mobile panes. Move navigation and file actions to a second row, leaving the desktop toolbar unchanged.
+
 ## 0.3.63
 
 - Fix Android PDF worker startup by packaging separate, verified display and indexing workers. Preapply the low-memory transforms to the pinned PDF.js source at build time instead of applying them a second time in the installed plugin.

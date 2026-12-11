@@ -1,5 +1,4 @@
-## Android worker packaging
+# Penbook 0.3.64
 
-- Fix the PDF.js sparse worker signature changed error in the installed plugin. Earlier builds already contained the desktop sparse transform, and Android tried to apply a second transform expecting the unmodified worker.
-- Build and verify all PDF worker variants from the pinned PDF.js source. On-device code selects a packaged worker without patching its text. Android keeps its 32 MiB original-byte cache and the V2 notebook format is unchanged.
-- Tested the actual packaged Android display and indexing workers on Mac, including the raw-byte cache and equivalent PDF rendering. No Android device or simulator was used.
+- 手机上的书写工具独占第一行，超出时可横向滑动。
+- 原左右两组按钮移到第二行，仍分居两侧。桌面保持原布局。

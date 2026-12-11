@@ -39,6 +39,17 @@
 .pb-context-row.pb-context-row-hidden{display:none}
 .pb-toolbar-center{display:flex;justify-content:center;overflow:hidden}
 .pb-toolbar-center .pb-toolbar{flex:0 1 auto;min-width:0;box-sizing:border-box}
+/* Phone layout: keep the writing strip full width; navigation and file actions share row two. */
+.pb-toolbar-row.pb-toolbar-stacked{
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+  box-sizing:border-box;
+  padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);
+}
+.pb-toolbar-stacked .pb-toolbar-center{grid-column:1 / -1}
+.pb-toolbar-stacked .pb-toolbar-center .pb-toolbar{width:100%;padding:5px 8px}
+.pb-toolbar-row.pb-toolbar-stacked .pb-toolbar-fixed{min-width:0;overflow-x:auto;overflow-y:hidden;padding:4px 8px;gap:3px}
+.pb-toolbar-stacked .pb-toolbar-right>:first-child{margin-inline-start:auto}
+.pb-toolbar-row.pb-toolbar-stacked .pb-button{width:auto;min-width:44px;height:44px}
 .pb-selection-bar{justify-content:center}
 .pb-font-select{max-width:180px;min-width:100px;height:36px;font-size:13px}
 .pb-more-panel .setting-item-control select{background-color:transparent;border:0;box-shadow:none;border-radius:0;color:var(--text-normal)}

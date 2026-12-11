@@ -266,7 +266,7 @@ export class PenbookView extends FileView {
     this.registerDomEvent(this.contentEl,'dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();this.root?.addClass('pb-drop');}});
     this.registerDomEvent(this.contentEl,'dragleave',()=>this.root?.removeClass('pb-drop'));
     this.registerDomEvent(this.contentEl,'drop',e=>{this.root?.removeClass('pb-drop');if(e.dataTransfer?.files.length){e.preventDefault();const files=Array.from(e.dataTransfer.files);void this.run(async()=>{for(const f of files)await this.importFile(f);});}});
-    this.resizeObserver=new ResizeObserver(()=>{if(this.zoom<=0)this.fit();this.updateToolbarEdges();this.queueSelectionTools();this.queuePageTracking();this.queueInkHover();});this.resizeObserver.observe(this.contentEl);
+    this.resizeObserver=new ResizeObserver(()=>{if(this.zoom<=0)this.fit();this.layoutToolbar();this.updateToolbarEdges();this.queueSelectionTools();this.queuePageTracking();this.queueInkHover();});this.resizeObserver.observe(this.contentEl);
     this.register(()=>this.resizeObserver?.disconnect());
   }
   async onClose(){await this.saveBeforeClosing();this.finishViewportZoom();this.flushReadingPosition();this.resetReadingPosition();this.notebookLoad++;this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();rememberAnchor(null);if(this.laserFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.laserFrame);this.laserFrame=undefined;this.laserTrail=undefined;this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.undoStack=[];this.redoStack=[];this.snapshots.clear();this.thumbPainters.clear();this.pageCards.clear();this.sidebarPixels.clear();this.sidebarItems.clear();this.pendingThumbs.clear();this.uiTheme=undefined;this.backgroundEraser.stop();this.closed=true;this.renderEpoch++;this.thumbEpoch++;this.pageObservers.forEach(o=>o.disconnect());this.thumbObservers.forEach(o=>o.disconnect());await this.pdfs.clear();await this.releaseNotebookStorage();this.renderer.clear();}
@@ -372,7 +372,8 @@ export class PenbookView extends FileView {
     this.toolbarWrap=this.root.createDiv('pb-toolbar-row');this.toolbarWrap.setAttribute('role','toolbar');this.toolbarWrap.setAttribute('aria-label',t("笔记本工具栏"));
     this.toolbarLeft=this.toolbarWrap.createDiv('pb-toolbar pb-toolbar-fixed');
     this.toolbarScrollWrap=this.toolbarWrap.createDiv('pb-toolbar-wrap pb-toolbar-center');this.toolbar=this.toolbarScrollWrap.createDiv('pb-toolbar');this.toolbar.setAttribute('role','toolbar');this.toolbar.setAttribute('aria-label',t("书写工具，左右滑动查看更多"));
-    this.toolbarRight=this.toolbarWrap.createDiv('pb-toolbar pb-toolbar-fixed');
+    this.toolbarRight=this.toolbarWrap.createDiv('pb-toolbar pb-toolbar-fixed pb-toolbar-right');
+    this.layoutToolbar();
     this.toolbar.addEventListener('scroll',()=>this.updateToolbarEdges(),{passive:true});
     this.toolbar.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&this.toolbar.scrollWidth>this.toolbar.clientWidth){e.preventDefault();this.toolbar.scrollLeft+=e.deltaY;}},{passive:false});
     this.contextRow=this.root.createDiv('pb-context-row');this.historyEl=this.contextRow.createDiv('pb-history pb-tool-context');
@@ -442,6 +443,19 @@ export class PenbookView extends FileView {
     this.plugin.settings.writingToolbar=settings;this.drawToolbar();
     this.toolbarRight.querySelector<HTMLElement>('[data-pb-notebook-options]')?.focus({preventScroll:true});
     void this.run(()=>this.plugin.saveSettings());
+  }
+  private layoutToolbar(){
+    const row=this.toolbarWrap;
+    if(!Platform.isMobileApp||!row?.isConnected)return;
+    const stacked=Platform.isPhone||row.clientWidth<=720;
+    if(row.hasClass('pb-toolbar-stacked')===stacked)return;
+    const active=row.ownerDocument.activeElement;
+    const focused=this.toolbarLeft.contains(active)?active as HTMLElement:null;
+    row.toggleClass('pb-toolbar-stacked',stacked);
+    // Move only the left group so the writing strip keeps its scroll position.
+    // DOM and touch/keyboard reading order now match the visual rows.
+    row.insertBefore(this.toolbarLeft,stacked?this.toolbarRight:this.toolbarScrollWrap);
+    focused?.focus({preventScroll:true});
   }
   private updateToolbarEdges(){for(const[strip,wrap]of[[this.toolbar,this.toolbarScrollWrap],[this.contextEl,this.contextWrap]]){if(!strip?.isConnected||!wrap)continue;const max=strip.scrollWidth-strip.clientWidth;wrap.toggleClass('pb-overflow-left',strip.scrollLeft>1);wrap.toggleClass('pb-overflow-right',max-strip.scrollLeft>1);}}
   private updateHistory(){const buttons=this.historyEl?.querySelectorAll('button');if(buttons?.length===2){buttons[0].disabled=!this.undoStack.length;buttons[1].disabled=!this.redoStack.length;}}
