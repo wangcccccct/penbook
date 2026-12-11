@@ -23,7 +23,9 @@ export function backend(app:App){
   if(!desktop(app)||!api)throw Error('此端未提供安全的本地随机读取与原子写入，无法使用 V2 笔记本；原件未修改。');
   return api;
 }
-export function documentBackend(app:App){return desktop(app)?backend(app):mobileStore(app.vault.adapter,window,{iOS:Platform.isIosApp,android:Platform.isAndroidApp})}
+const onMobile=(app:App)=>mobileStore(app.vault.adapter,window,{iOS:Platform.isIosApp,android:Platform.isAndroidApp});
+export function documentBackend(app:App){return desktop(app)?backend(app):onMobile(app)}
+export function openMobileDocument(app:App,path:string){return onMobile(app).openDoc(path,true)}
 export async function kind(app:App,f:TFile){
  const reader=documentBackend(app);if(desktop(app))return reader.formatOf(full(app,f.path));
  if(f.stat.size<=8*1024*1024){const b=new Uint8Array(await app.vault.readBinary(f));return b[0]===80&&b[1]===75?'v2':'v1'}
@@ -34,9 +36,14 @@ function libraryMetadata(book:Notebook):Notebook {
   return {...book,pages:book.pages.map(p=>({...Object.fromEntries(Object.entries(Object.getOwnPropertyDescriptors(p)).filter(([key])=>key!=='items').map(([key,entry])=>[key,entry.value])),items:[],indexedText:searchText(p)} as unknown as Page)),resources:{}};
 }
 export async function metadata(app:App,f:TFile){
+  if(!desktop(app))return (await onMobile(app).readMetadata(f.path))??libraryMetadata(await legacy(app,f));
   if(await kind(app,f)!=='v2')return libraryMetadata(await legacy(app,f));
   const s=await documentBackend(app).openDoc(full(app,f.path));
   try{return libraryMetadata(s.book);}finally{await s.close();}
 }
 
-export async function readNotebook<T>(app:App,file:TFile,fn:(b:Notebook)=>Promise<T>){if(await kind(app,file)!=='v2')return fn(await legacy(app,file));const store=await documentBackend(app).openDoc(full(app,file.path));try{return await fn(store.book)}finally{await store.close()}}
+export async function readNotebook<T>(app:App,file:TFile,fn:(b:Notebook)=>Promise<T>){
+  const store=desktop(app)?(await kind(app,file)==='v2'?await backend(app).openDoc(full(app,file.path)):null):await openMobileDocument(app,file.path);
+  if(!store)return fn(await legacy(app,file));
+  try{return await fn(store.book)}finally{await store.close()}
+}

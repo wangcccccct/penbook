@@ -14,7 +14,7 @@ export const sha=async b=>new Uint8Array(await crypto.subtle.digest('SHA-256',b)
 export const hex=async b=>[...await sha(typeof b==='string'?te.encode(b):b)].map(n=>n.toString(16).padStart(2,'0')).join('');
 const fileNames=/^(?:notebook\.json|pages\/[0-9a-f]{64}\.json|resources\/[0-9a-f]{64}\.(?:pdf|bin))$/;
 function records(cd){const entries=new Map();for(let at=0;at<cd.length;){ok(at+46<=cd.length&&u32(cd,at)===0x02014b50,'Invalid ZIP directory');const nl=u16(cd,at+28),end=at+46+nl+u16(cd,at+30)+u16(cd,at+32);ok(end<=cd.length,'Truncated ZIP directory');const name=td.decode(cd.subarray(at+46,at+46+nl));ok(fileNames.test(name)&&!entries.has(name)&&entries.size<20001,'Invalid/duplicate V2 entry');entries.set(name,cd.subarray(at,end));at=end}return entries}
-async function footer(at,cd,count,generation,previous){const b=new Uint8Array(178),v=view(b),s=(p,n)=>v.setUint16(p,n,true),l=(p,n)=>v.setUint32(p,n,true),q=(p,n)=>v.setBigUint64(p,BigInt(n),true);l(0,0x06064b50);q(4,44);s(12,45);s(14,45);q(24,count);q(32,count);q(40,cd.length);q(48,at);l(56,0x07064b50);q(64,at+cd.length);l(72,1);l(76,0x06054b50);s(84,65535);s(86,65535);l(88,0xffffffff);l(92,0xffffffff);s(96,80);q(98,generation);q(106,previous);q(114,at);q(122,cd.length);b.set(await sha(concat(b.subarray(0,130),cd)),130);b.set(magic,162);return b}
+async function footer(at,cd,count,generation,previous,verifiedHash){const b=new Uint8Array(178),v=view(b),s=(p,n)=>v.setUint16(p,n,true),l=(p,n)=>v.setUint32(p,n,true),q=(p,n)=>v.setBigUint64(p,BigInt(n),true);l(0,0x06064b50);q(4,44);s(12,45);s(14,45);q(24,count);q(32,count);q(40,cd.length);q(48,at);l(56,0x07064b50);q(64,at+cd.length);l(72,1);l(76,0x06054b50);s(84,65535);s(86,65535);l(88,0xffffffff);l(92,0xffffffff);s(96,80);q(98,generation);q(106,previous);q(114,at);q(122,cd.length);b.set(verifiedHash??await sha(concat(b.subarray(0,130),cd)),130);b.set(magic,162);return b}
 export const bytesSource=b=>({size:b.length,read:async(a,n)=>b.subarray(a,a+n)});
 export class RangeReader extends Reader {
  constructor(source){super();this.size=source.size;this.source=source}
@@ -30,7 +30,7 @@ export async function latest(file){
    if(gen<1||prev>at||n>CD_MAX||at+n!==end-178)continue;
    const cd=await file.read(at,n),h=b.subarray(130,162);
    if(!eq(await sha(concat(b.subarray(0,130),cd)),h))continue;
-   const entries=records(cd);if(!eq(await footer(at,cd,entries.size,gen,prev),b))continue;
+   const entries=records(cd);if(!eq(await footer(at,cd,entries.size,gen,prev,h),b))continue;
    return {gen,prev,end,at,entries,hash:[...h].map(n=>n.toString(16).padStart(2,'0')).join('')};
   }
   if(!low)break;high=low+15;

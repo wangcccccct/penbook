@@ -350,6 +350,7 @@ export default {
   "横向偏移（页面单位）": "Horizontal offset (page units)",
   "画笔": "Brush",
   "画笔稳定性": "Stroke stabilization",
+  "无法创建页面画布，请关闭不需要的笔记本后重试。": "Could not allocate the page canvas. Close notebooks you are not using and try again.",
   "画布快捷键": "Canvas shortcuts",
   "黄色": "Yellow",
   "恢复默认": "Restore defaults",

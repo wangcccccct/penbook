@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.59
+
+- On mobile, detect V2 and open it through a single bounded file session; use the notebook index for library summaries and give the visible PDF page priority over thumbnails. Handle unavailable 2D canvases without a generic null dereference.
+
 ## 0.3.58
 
 - Remove the mobile V2 notebook size cutoff. Read large PDF resources in ranges and stage and verify changed ZIP64 entries before append; keep the previous generation after interrupted saves. Package contents remain desktop-compatible.

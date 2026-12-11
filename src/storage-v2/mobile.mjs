@@ -22,30 +22,50 @@ function registerPage(p,s){
  pages.set(p,s);Object.defineProperty(p,'items',{enumerable:true,configurable:true,get(){if(!s.items){const val=readable(s.bytes);ok(val.id===p.id&&Array.isArray(val.items),'Invalid V2 page');s.items=val.items}return s.items},set(v){s.items=v}});
  return p
 }
+async function readIndex(h){
+ const note=await h.verify('notebook.json',true),meta=readable(note);
+ ok(meta?.format==='penbook'&&meta.version===2&&Array.isArray(meta.pages)&&meta.pages.length>0&&meta.pages.length<=10000&&meta.resources&&meta.notebook,'Invalid V2 notebook');
+ return {note,meta}
+}
+const toBook=meta=>({...meta.notebook,version:1,format:'penbook',pages:[],resources:Object.create(null)});
+async function batches(items,fn){
+ const result=[];for(let i=0;i<items.length;i+=32)result.push(...await Promise.all(items.slice(i,i+32).map(fn)));return result
+}
 async function unpack(file){
  const h=await openArchive(file);
- try{const note=await h.verify('notebook.json',true),meta=readable(note);
- ok(meta?.format==='penbook'&&meta.version===2&&Array.isArray(meta.pages)&&meta.pages.length>0&&meta.pages.length<=10000&&meta.resources&&meta.notebook,'Invalid V2 notebook');
- const book={...meta.notebook,version:1,format:'penbook',pages:[],resources:Object.create(null)}, keys=new Map(), names=new Set(['notebook.json']);
- keys.set('notebook.json',await hex(note));let cached=note.length;
- for(const p of meta.pages){validId(p.id);const key=await pkey(p.id);ok(!names.has(key)&&p.width>=10&&p.height>=10,'Invalid V2 page');names.add(key);
-  const e=h.entries.get(key);ok(e,'Missing V2 page');cached+=e.uncompressedSize;ok(cached<=EDITOR_CACHE,'此笔记本的笔迹和图片数据超出移动编辑器的内存预算。');const bytes=await h.verify(key,true);keys.set(key,await hex(bytes));
-  book.pages.push(registerPage({...p},{key,bytes,search:meta.inkText?.[p.id]??''}))
+ try{const {note,meta}=await readIndex(h),book=toBook(meta),keys=new Map([['notebook.json',note]]),names=new Set(['notebook.json']),reads=[];
+ let cached=note.length;
+ const pageKeys=await batches(meta.pages,async p=>{validId(p.id);return pkey(p.id)});
+ for(const [i,p] of meta.pages.entries()){
+  const key=pageKeys[i];ok(!names.has(key)&&p.width>=10&&p.height>=10,'Invalid V2 page');names.add(key);
+  const e=h.entries.get(key);ok(e,'Missing V2 page');cached+=e.uncompressedSize;
+  const state={key,search:meta.inkText?.[p.id]??''};book.pages.push(registerPage({...p},state));
+  reads.push({at:e.offset,key,assign:bytes=>{state.bytes=bytes;keys.set(key,bytes)}});
  }
- for(const [id,r] of Object.entries(meta.resources)){validId(id);const name=await rkey(id,r.metadata.type);ok(name===r.entry&&!names.has(name),'Invalid resource key');names.add(name);const src=h.source(name);ok(src.size===r.byteLength,'Invalid resource length');
-  let image;if(r.metadata.type!=='pdf'){cached+=src.size;ok(cached<=EDITOR_CACHE,'此笔记本的笔迹和图片数据超出移动编辑器的内存预算。');image=await h.verify(name,true)}
+ const resources=Object.entries(meta.resources);
+ const resourceKeys=await batches(resources,async([id,r])=>{validId(id);return rkey(id,r.metadata.type)});
+ for(const [i,[id,r]] of resources.entries()){
+  const name=resourceKeys[i];ok(name===r.entry&&!names.has(name),'Invalid resource key');names.add(name);
+  const src=h.source(name);ok(src.size===r.byteLength,'Invalid resource length');
+  let image;if(r.metadata.type!=='pdf'){cached+=src.size;reads.push({at:h.entries.get(name).offset,key:name,assign:bytes=>{image=bytes}})}
   const item={...r.metadata};Object.defineProperty(item,'data',{enumerable:true,get:()=>image?base64(image):''});sources.set(item,{src,key:name});
   keys.set(name,src);book.resources[id]=item;
  }
- ok(names.size===h.entries.size,'Unindexed entries; notebook not changed');return {book,keys,rev:h.rev}
+ ok(cached<=EDITOR_CACHE,'此笔记本的笔迹和图片数据超出移动编辑器的内存预算。');
+ ok(names.size===h.entries.size,'Unindexed entries; notebook not changed');
+ // Append-only ZIP means page order no longer matches disk order. Read in
+ // positional order to avoid evicting and re-reading the same adapter chunks.
+ reads.sort((a,b)=>a.at-b.at);for(const {key,assign} of reads)assign(await h.verify(key,true));
+ return {book,keys,rev:h.rev}
  }finally{await h.close()}
 }
+const equalBytes=(a,b)=>a===b||b instanceof Uint8Array&&a.length===b.length&&a.every((x,i)=>x===b[i]);
 function capture(book){const entries=[],mdPages=[],resources=[],inkText=Object.create(null);
  for(const p of book.pages){validId(p.id);const old=pages.get(p),bytes=old&&!old.items?old.bytes:te.encode(JSON.stringify({id:p.id,items:p.items}));ok(bytes.length<=JSON_MAX,'Mobile single-page JSON size limit');entries.push([p.id,bytes]);mdPages.push(omit(p,'items'));inkText[p.id]=old&&!old.items?old.search:searchable(p.items)}
  for(const [id,r] of Object.entries(book.resources)){validId(id);const src=sources.get(r)?.src??from64(r.data);resources.push([id,structuredClone(omit(r,'data')),src,r])}
  return {entries,resources,meta:structuredClone({format:'penbook',version:2,notebook:omit(book,'pages','resources','format','version'),pages:mdPages,inkText,resources:Object.create(null)})}
 }
-async function plan(snapshot,baseline){const changed=new Map(),keys=new Map(),binding=[];let weight=0;const add=async(n,b)=>{ok(!keys.has(n),'Duplicate entry');weight+=b.length;ok(weight<=EDITOR_CACHE,'移动编辑器的笔迹和图片数据超出内存预算');const id=await hex(b);keys.set(n,id);if(baseline?.get(n)!==id)changed.set(n,bytesSource(b))};
+async function plan(snapshot,baseline){const changed=new Map(),keys=new Map(),binding=[];let weight=0;const add=async(n,b)=>{ok(!keys.has(n),'Duplicate entry');weight+=b.length;ok(weight<=EDITOR_CACHE,'移动编辑器的笔迹和图片数据超出内存预算');keys.set(n,b);if(!equalBytes(b,baseline?.get(n)))changed.set(n,bytesSource(b))};
  for(const [id,b] of snapshot.entries)await add(await pkey(id),b);
  for(const [id,metadata,src,resource] of snapshot.resources){const entry=await rkey(id,metadata.type);snapshot.meta.resources[id]={metadata,entry,byteLength:src.size};if(metadata.type!=='pdf'){weight+=src.size;ok(weight<=EDITOR_CACHE,'移动编辑器的笔迹和图片数据超出内存预算')}keys.set(entry,src);if(baseline?.get(entry)!==src){changed.set(entry,src);binding.push({id,entry,resource,metadata})}}
  const index=te.encode(JSON.stringify(snapshot.meta));ok(index.length<=JSON_MAX,'Mobile index exceeds 8 MiB');await add('notebook.json',index);return {keys,changed,binding}
@@ -108,9 +128,10 @@ export function mobileStore(adapter,realm=typeof window==='undefined'?testRealm:
    }finally{await delta?.close();await remove(stage);if(final&&final!==path)await remove(final)}
   })
  }
- return {
- async formatOf(path){const s=await read(path);try{const b=await s.read(0,Math.min(4,s.size));return b[0]===80&&b[1]===75?'v2':'v1'}finally{await s.close()}},
- async openDoc(path){let file=await read(path);try{
+ const format=async f=>{const b=await f.read(0,Math.min(4,f.size));return b[0]===80&&b[1]===75?'v2':'v1'};
+ async function openDoc(path,checkFormat=false){
+ let file=await read(path);try{
+ if(checkFormat&&await format(file)!=='v2'){await file.close();return null}
  const liveReader={get size(){return file.size},read:(a,n)=>file.read(a,n)};
  const x=await unpack(liveReader);let before={...file,rev:x.rev,keys:x.keys},closed=false;const book=x.book;return {
   book,pin(){},restore(p){if(p._pbSnapshotRef){const s=p._pbSnapshotRef;delete p._pbSnapshotRef;delete p._pbSnapshotSearch;registerPage(p,{...s,items:undefined})}return p},
@@ -123,7 +144,18 @@ export function mobileStore(adapter,realm=typeof window==='undefined'?testRealm:
     }finally{await h.close()}}
    }
   },async close(){closed=true;await file.close()}
- }}catch(e){await file.close();throw e}},
+ }}catch(e){await file.close();throw e}
+ }
+ return {
+ async formatOf(path){const s=await read(path);try{return await format(s)}finally{await s.close()}},
+ openDoc,
+ async readMetadata(path){
+  const file=await read(path);try{if(await format(file)!=='v2')return null;
+   const h=await openArchive(file);try{const {meta}=await readIndex(h),book=toBook(meta);
+    book.pages=meta.pages.map(p=>({...p,items:[],indexedText:meta.inkText?.[p.id]??''}));return book
+   }finally{await h.close()}
+  }finally{await file.close()}
+ },
  async createDoc(path,book){await (await persist(path,null,capture(book))).close()},
  fileSource:read,blobSource
  };

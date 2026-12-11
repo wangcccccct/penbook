@@ -204,19 +204,21 @@ export class PDFs {
     const base=[page.width,page.height,page.paper,page.color,page.spacing,page.background,page.backgroundRotation,page.backgroundCrop,page.pdfAnnotationIds,canvas.width,canvas.height];
     const planner=datedPlannerBackgroundKey(page);
     const key=JSON.stringify(planner?[...base,scale,planner]:base);
-    const cached=this.backgrounds.get(key);if(cached){if(signal?.aborted)throw new DOMException('Cancelled','AbortError');const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(cached,0,0);return;}
+    signal?.throwIfAborted();
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error(t('无法创建页面画布，请关闭不需要的笔记本后重试。'));
+    const cached=this.backgrounds.get(key);if(cached){ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(cached,0,0);return;}
     await this.queue.run(async()=>{
       if(generation!==this.generation)throw new DOMException('Cancelled','AbortError');
-      const reused=this.backgrounds.get(key);if(reused){canvas.getContext('2d')!.drawImage(reused,0,0);return;}
+      const reused=this.backgrounds.get(key);if(reused){ctx.drawImage(reused,0,0);return;}
       await this.renderBackground(canvas,page,book,renderer,scale,signal);
       if(generation!==this.generation||signal?.aborted)return;
       const bytes=canvas.width*canvas.height*4;
-      if(bytes<=this.backgrounds.budget){const copy=createEl('canvas');copy.width=canvas.width;copy.height=canvas.height;copy.getContext('2d')!.drawImage(canvas,0,0);this.backgrounds.set(key,copy,bytes);}
+      if(bytes<=this.backgrounds.budget){const copy=createEl('canvas');copy.width=canvas.width;copy.height=canvas.height;const cacheCtx=copy.getContext('2d');if(cacheCtx){cacheCtx.drawImage(canvas,0,0);this.backgrounds.set(key,copy,bytes);}else copy.width=copy.height=1;}
     },signal);
   }
   async renderBackground(canvas: HTMLCanvasElement, page: Page, book: Notebook, renderer: Renderer, scale: number,signal?:AbortSignal,cropOffset?:{left:number;top:number}) {
     const offset=cropOffset??{left:0,top:0};
-    const ctx=canvas.getContext('2d')!; ctx.clearRect(0,0,canvas.width,canvas.height);
+    const ctx=canvas.getContext('2d');if(!ctx)throw Error(t('无法创建页面画布，请关闭不需要的笔记本后重试。'));ctx.clearRect(0,0,canvas.width,canvas.height);
     const bg=page.background;
     if(bg && book.resources[bg.resource]?.type==='pdf') {
       await this.withDocument(bg.resource,book,async pdf=>{const p=await pdf.getPage((bg.page??0)+1);

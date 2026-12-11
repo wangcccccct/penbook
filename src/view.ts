@@ -41,7 +41,7 @@ import {hasRoundPenContact} from './ballpoint-tap';
 import { InkMetrics } from './ink-metrics';
 import {unloaded} from './storage-v2/hooks';
 import {findHitObject,indexPage,matchPage,normalizeQuery,type PageHit,type PageSearchIndex} from './search';
-import {documentBackend,full,kind,readNotebook,type Store,type ByteSource} from './storage-v2/bridge';
+import {desktop,openMobileDocument,documentBackend,full,kind,readNotebook,type Store,type ByteSource} from './storage-v2/bridge';
 import { FileView, WorkspaceLeaf, Platform, Notice, Menu, TFile, normalizePath, Setting, Scope } from 'obsidian';
 import PenbookPlugin, { PAPERS } from './main';
 import { Notebook, Page, Item, Point, Pen, Shape, Paper, InkProfile, Resource, DEFAULT_INK, uid, clone, newBook, newPage, parseBook, item, stroke, contains, localPoint, encode, decode } from './model';
@@ -216,11 +216,14 @@ export class PenbookView extends FileView {
     const epoch=++this.notebookLoad,path=file.path,here=()=>this.notebookLoad===epoch&&!this.closed&&file.path===path;
     this.clear();this.raw='';this.contentEl.setText(t("正在读取笔记本…"));
     try{
-      const format=await this.plugin.prepareNotebookOpen(this,file,here);
-      if(!here())return;
-      if(format==='v2'){
-        const store=await documentBackend(this.app).openDoc(full(this.app,path));
-        if(!here()){await store.close();return;}
+      let store:Store|null;
+      if(desktop(this.app)){
+        const format=await this.plugin.prepareNotebookOpen(this,file,here);
+        if(!here())return;
+        store=format==='v2'?await documentBackend(this.app).openDoc(full(this.app,path)):null;
+      }else store=await openMobileDocument(this.app,path);
+      if(!here()){await store?.close();return;}
+      if(store){
         this.store=store;this.book=store.book;
         for(const p of this.book.pages){p.tags??=[];p.pdfText??='';p.ocr??='';p.spacing??=28;}
       }else{
@@ -395,7 +398,8 @@ export class PenbookView extends FileView {
       }
     },{passive:true,capture:true});
     this.root.addEventListener('keydown',e=>{if(['PageUp','PageDown','Home','End','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))this.readingInput();},{capture:true});
-    this.drawSidebar();this.drawPages();this.drawFooter();this.updateSelectionBar();
+    if(Platform.isMobileApp&&this.store){this.drawPages();this.drawSidebar();}else{this.drawSidebar();this.drawPages();}
+    this.drawFooter();this.updateSelectionBar();
     this.queueReadingRestore();
     this.stage.addEventListener('wheel',e=>this.viewportWheel(e),{passive:false});if(scroll)this.contentEl.win.requestAnimationFrame(()=>{if(this.stage?.isConnected){this.stage.scrollLeft=scroll.left;this.stage.scrollTop=scroll.top;}});
   }
@@ -982,19 +986,46 @@ export class PenbookView extends FileView {
       return;
     }
     const thumbnails=new Map<Element,()=>void>(),thumbnailObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){thumbnailObserver.unobserve(entry.target);thumbnails.get(entry.target)?.();thumbnails.delete(entry.target);}},{root:this.sidebar});this.thumbObservers.push(thumbnailObserver);
-    const large=this.book.pages.length>256;
+    const mobileV2=Platform.isMobileApp&&!!this.store,large=mobileV2||this.book.pages.length>256;
     this.book.pages.forEach((p,i)=>{
       const card=cards.createDiv('pb-page-card');card.toggleClass('is-active',i===this.index);card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label',p.title||t("第 {0} 页",i+1));
       this.pageCards.set(p.id,card);
       if(!this.store&&!unloaded(p))this.sidebarItems.set(p.id,{items:p.items,length:p.items.length});
       const thumbScale=Math.min(96/p.width,512/p.height),thumb=card.createEl('canvas'),thumbWidth=Math.max(1,Math.round(p.width*thumbScale)),thumbHeight=Math.max(1,Math.round(p.height*thumbScale));
       if(large){thumb.width=thumb.height=1;thumb.addClass('pb-thumb-lazy');thumb.setCssProps({'--pb-thumb-ratio':thumbWidth+'/'+thumbHeight});}
-      else{thumb.width=thumbWidth;thumb.height=thumbHeight;const ctx=thumb.getContext('2d')!;ctx.save();ctx.scale(thumbScale,thumbScale);this.renderer.paper(ctx,p);ctx.restore();}
+      else{thumb.width=thumbWidth;thumb.height=thumbHeight;const ctx=thumb.getContext('2d');if(ctx){ctx.save();ctx.scale(thumbScale,thumbScale);this.renderer.paper(ctx,p);ctx.restore();}}
       card.createSpan({text:`${i+1}. ${p.title||t("未命名页面")}`});if(p.bookmark)icon(card.createSpan({cls:'pb-page-star'}),'bookmark',18);if(p.locked){card.setAttribute('aria-label',t("{0} · 已锁定",p.title||t("第 {0} 页",i+1)));const badge=card.createSpan({cls:'pb-page-lock',attr:{title:t("页面已锁定"),'aria-label':t("页面已锁定")}});icon(badge,'lock',16);}
       card.onclick=()=>this.goTo(i);card.oncontextmenu=e=>{e.preventDefault();this.goTo(i);this.pageMenu(e);};card.onkeydown=e=>{if(e.key==='Enter')this.goTo(i);};
       card.draggable=true;card.ondragstart=e=>e.dataTransfer?.setData('application/penbook-page',p.id);card.ondragover=e=>{if(e.dataTransfer?.types.includes('application/penbook-page'))e.preventDefault();};card.ondrop=e=>{e.preventDefault();const id=e.dataTransfer?.getData('application/penbook-page'),from=this.book.pages.findIndex(p=>p.id===id);if(from>=0&&from!==i){const before=this.snapshot();const [moved]=this.book.pages.splice(from,1);this.book.pages.splice(i,0,moved);this.index=i;this.changed(before);this.render();}};
       const cardPageId=p.id;
-      const paint=()=>void this.run(async()=>{if(signal.aborted||this.root.hasClass('pb-sidebar-hidden')||this.root.hasClass('pb-immersive'))return;const p=this.book.pages[i];if(p?.id!==cardPageId)return;const surface=this.surfaces.find(s=>s.page===p&&s.bg.width>1&&s.visible&&s.backgroundReady);const canvas=createEl('canvas');canvas.width=thumbWidth;canvas.height=thumbHeight;try{if(surface){canvas.getContext('2d')!.drawImage(surface.bg,0,0,canvas.width,canvas.height);}else await this.pdfs.background(canvas,p,this.book,this.renderer,thumbScale,signal);if(signal.aborted||epoch!==this.thumbEpoch||!card.isConnected)return;const ctx=canvas.getContext('2d')!;ctx.save();ctx.scale(thumbScale,thumbScale);await this.renderer.objects(ctx,p,this.book);ctx.restore();if(this.book.pages[i]!==p||signal.aborted||epoch!==this.thumbEpoch||!card.isConnected)return;if(large){thumb.width=thumbWidth;thumb.height=thumbHeight;this.sidebarPixels.delete(p.id);this.sidebarPixels.set(p.id,thumb);if(this.sidebarPixels.size>64){const old=this.sidebarPixels.keys().next().value;if(old){const image=this.sidebarPixels.get(old)!;this.sidebarPixels.delete(old);image.width=image.height=1;thumbnails.set(image.parentElement!,this.thumbPainters.get(old)!);thumbnailObserver.observe(image.parentElement!);}}}const c=thumb.getContext('2d')!;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,thumb.width,thumb.height);c.drawImage(canvas,0,0,thumb.width,thumb.height);}finally{canvas.width=canvas.height=1;}});
+      const paint=()=>void this.run(async()=>{
+        if(signal.aborted||this.root.hasClass('pb-sidebar-hidden')||this.root.hasClass('pb-immersive'))return;
+        const p=this.book.pages[i];if(p?.id!==cardPageId)return;
+        const surface=this.surfaces.find(s=>s.page===p&&s.bg.width>1&&s.visible&&s.backgroundReady);
+        // Let the main view paint its PDF first. The active thumbnail can then
+        // reuse that raster instead of taking its own turn in the PDF queue.
+        if(mobileV2&&p===this.page&&!surface&&this.surfaces.some(s=>s.page===p&&!s.backgroundReady))return;
+        const canvas=createEl('canvas');canvas.width=thumbWidth;canvas.height=thumbHeight;
+        try{
+          const ctx=canvas.getContext('2d');if(!ctx)return;
+          if(surface)ctx.drawImage(surface.bg,0,0,canvas.width,canvas.height);
+          else await this.pdfs.background(canvas,p,this.book,this.renderer,thumbScale,signal);
+          if(signal.aborted||epoch!==this.thumbEpoch||!card.isConnected)return;
+          ctx.save();ctx.scale(thumbScale,thumbScale);await this.renderer.objects(ctx,p,this.book);ctx.restore();
+          if(this.book.pages[i]!==p||signal.aborted||epoch!==this.thumbEpoch||!card.isConnected)return;
+          if(large){
+            thumb.width=thumbWidth;thumb.height=thumbHeight;this.sidebarPixels.delete(p.id);this.sidebarPixels.set(p.id,thumb);
+            if(this.sidebarPixels.size>64){
+              const old=this.sidebarPixels.keys().next().value,image=old?this.sidebarPixels.get(old):undefined;
+              if(old&&image){this.sidebarPixels.delete(old);image.width=image.height=1;
+                const parent=image.parentElement,painter=this.thumbPainters.get(old);
+                if(parent&&painter){thumbnails.set(parent,painter);thumbnailObserver.observe(parent);}
+              }
+            }
+          }
+          const c=thumb.getContext('2d');if(!c)return;c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,thumb.width,thumb.height);c.drawImage(canvas,0,0,thumb.width,thumb.height);
+        }finally{canvas.width=canvas.height=1;}
+      });
       this.thumbPainters.set(p.id,paint);if(i===this.index)paint();else{thumbnails.set(card,paint);thumbnailObserver.observe(card);}
     });
     this.button(this.sidebar,t("＋ 添加页面"),'添加页面',()=>this.addPage()).addClass('pb-sidebar-add');
@@ -1156,13 +1187,17 @@ export class PenbookView extends FileView {
           try{
             await this.pdfs.background(next,p,this.book,this.renderer,scale,controller.signal);
             if(!live())return;
-            bg.width=w;bg.height=h;bg.getContext('2d')!.drawImage(next,0,0);
+            bg.width=w;bg.height=h;const ctx=bg.getContext('2d');if(!ctx)throw Error(t('无法创建页面画布，请关闭不需要的笔记本后重试。'));ctx.drawImage(next,0,0);
           }finally{next.width=next.height=1;}
         }
         if(!live())return;
+        const firstBackground=!s.backgroundReady;
         s.backgroundReady=true;
         await this.paint(s);
         if(!live())return;
+        if(firstBackground&&Platform.isMobileApp&&this.store&&p===this.page)this.contentEl.win.requestAnimationFrame(()=>{
+          if(live())this.thumbPainters.get(p.id)?.();
+        });
         if(this.reading&&p.background&&this.book.resources[p.background.resource]?.type==='pdf')await this.pdfTextLayer(s,z,controller.signal);
         if(!live())return;
         if(!p.background){mountDatedPlannerLinks(text,p,z,target=>{if(this.book.pages.some(page=>page.id===target)){this.activate(s);void this.run(()=>{this.goToId(target);});}});s.textZoom=z;text.removeClass('pb-text-zoom-stale');}
@@ -1399,7 +1434,7 @@ export class PenbookView extends FileView {
       s.usesInkBackdrop=!!bg;
       s.vectorInk.clear();s.vectorInk.el.classList.add('pb-vector-hidden');
       if(s.ink.width!==s.w)s.ink.width=s.w;if(s.ink.height!==s.h)s.ink.height=s.h;
-      const ctx=s.ink.getContext('2d')!;ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,s.w,s.h);if(bg)ctx.drawImage(bg,0,0,s.w,s.h);ctx.scale(s.w/s.page.width,s.h/s.page.height);
+      const ctx=s.ink.getContext('2d');if(!ctx)throw Error(t('无法创建页面画布，请关闭不需要的笔记本后重试。'));ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,s.w,s.h);if(bg)ctx.drawImage(bg,0,0,s.w,s.h);ctx.scale(s.w/s.page.width,s.h/s.page.height);
       items.forEach((o,i)=>this.renderer.draw(ctx,o,images[i]));
     }
     this.paintUI(s,this.gesture?.surface===s?this.gesture.penPreview:undefined);if(this.writingZoom?.pageId===s.page.id)this.writingZoom.requestRefresh();
@@ -1797,7 +1832,7 @@ export class PenbookView extends FileView {
       live.setTransform(1,0,0,1,0,0);live.clearRect(0,0,s.w,s.h);live.scale(s.w/s.page.width,s.h/s.page.height);
       this.renderer.draw(live,preview);preview=undefined;
     }else if(s.highlightPreview){s.highlightPreview.remove();s.highlightPreview.width=s.highlightPreview.height=1;s.highlightPreview=undefined;}
-    const ctx=s.ui.getContext('2d')!;
+    const ctx=s.ui.getContext('2d');if(!ctx)return;
     if(!this.reading&&(this.gesture?.tool==='eraser'||!this.gesture&&['pen','eraser'].includes(this.tool))&&!overlay&&!preview&&!polygon&&!this.laserTrail){
       // Idle brush/eraser tips are painted outside the scrolling sheet.
       if(this.gesture?.tool!=='eraser')cursor=undefined;
