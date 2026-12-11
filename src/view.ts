@@ -1,3 +1,4 @@
+import {androidPdfMemory,exceedsPdfBudget} from './android-pdf-budget.mjs';
 import {ownerElement} from './owner-element';
 import {clientClip,clipRect,viewportRect,visibleSheet} from './ruler-viewport';
 import {anchorAt,isExplicitReadingOpen,readingEpoch,readingPosition,readingPositionsEnabled,rememberReadingPosition,resolveReadingPage,scrollOffset,type ReadingAnchor,type ReadingPen} from './reading-position';
@@ -92,7 +93,7 @@ const ZOOM_ACTIONS=new Set<ShortcutAction>(['zoom-in','zoom-out','zoom-reset','f
 type Tool='pen'|'eraser'|'lasso'|'shape'|'text'|'sticky'|'link'|'table'|'hand'|'laser'|'tape';
 const DEFAULT_TAPE_WIDTH=40,DEFAULT_TAPE_HEIGHT=12;
 interface PageShell {page:Page;sheet:HTMLElement;index:number;attach:()=>Surface;surface?:Surface}
-interface Surface {backgroundResource?:Notebook['resources'][string];backgroundData?:unknown;refresh?:()=>void;textZoom?:number;page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;vectorInk:VectorInk;highlightPreview?:HTMLCanvasElement;blendBackdrop?:Promise<HTMLCanvasElement>;blendPixels?:HTMLCanvasElement;usesInkBackdrop?:boolean;w:number;h:number;ui:HTMLCanvasElement;text:HTMLElement;epoch:number;visible?:boolean;backgroundReady?:boolean;controller?:AbortController;paintVersion?:number;images?:Map<string,HTMLImageElement>;}
+interface Surface {imageNotice?:HTMLDivElement;memoryNotice?:HTMLDivElement;backgroundResource?:Notebook['resources'][string];backgroundData?:unknown;refresh?:()=>void;textZoom?:number;page:Page;sheet:HTMLElement;bg:HTMLCanvasElement;pdfSvg:SVGSVGElement;ink:HTMLCanvasElement;vectorInk:VectorInk;highlightPreview?:HTMLCanvasElement;blendBackdrop?:Promise<HTMLCanvasElement>;blendPixels?:HTMLCanvasElement;usesInkBackdrop?:boolean;w:number;h:number;ui:HTMLCanvasElement;text:HTMLElement;epoch:number;visible?:boolean;backgroundReady?:boolean;controller?:AbortController;paintVersion?:number;images?:Map<string,HTMLImageElement>;}
 interface SelectionFrame {cx:number;cy:number;w:number;h:number;angle:number;}
 type ScratchRoute={id:string;classify?:ExternalScratchClassifier};
 type ScratchAction={marks:Item[];text?:{item:Item;before:string|undefined;after:string}};
@@ -103,7 +104,7 @@ export class PenbookView extends FileView {
   private writingZoom?:WritingZoom;
   book:Notebook=newBook();index=0;valid=false;raw='';
   root!:HTMLElement;toolbar!:HTMLElement;toolbarWrap!:HTMLElement;contextWrap!:HTMLElement;contextEl!:HTMLElement;sidebar!:HTMLElement;stage!:HTMLElement;pagesEl!:HTMLElement;footer!:HTMLElement;selectionBar!:HTMLElement;
-  renderer=new Renderer();pdfs:PDFs;surfaces:Surface[]=[];
+  renderer=new Renderer(Platform.isAndroidApp);pdfs:PDFs;surfaces:Surface[]=[];
   tool:Tool='pen';pen:Pen='fountain';shape:Shape='rectangle';private ordinaryColor:string;width:number;
   private get usingHighlighterPalette(){return this.tool==='pen'&&this.pen==='highlighter';}
   get color():string{
@@ -1016,9 +1017,10 @@ export class PenbookView extends FileView {
         try{
           const ctx=canvas.getContext('2d');if(!ctx)return;
           if(surface)ctx.drawImage(surface.bg,0,0,canvas.width,canvas.height);
-          else await this.pdfs.background(canvas,p,this.book,this.renderer,thumbScale,signal);
+          else try{await this.pdfs.background(canvas,p,this.book,this.renderer,thumbScale,signal);}
+          catch(error){if(!Platform.isAndroidApp||!exceedsPdfBudget(error))throw error;ctx.save();ctx.scale(thumbScale,thumbScale);this.renderer.paper(ctx,p);ctx.restore();}
           if(signal.aborted||epoch!==this.thumbEpoch||!card.isConnected)return;
-          ctx.save();ctx.scale(thumbScale,thumbScale);await this.renderer.objects(ctx,p,this.book);ctx.restore();
+          ctx.save();ctx.scale(thumbScale,thumbScale);await this.renderer.objects(ctx,p,this.book,Platform.isAndroidApp);ctx.restore();
           if(this.book.pages[i]!==p||signal.aborted||epoch!==this.thumbEpoch||!card.isConnected)return;
           if(large){
             thumb.width=thumbWidth;thumb.height=thumbHeight;this.sidebarPixels.delete(p.id);this.sidebarPixels.set(p.id,thumb);
@@ -1169,7 +1171,7 @@ export class PenbookView extends FileView {
       const paint=()=>void this.run(async()=>{
         const p=s.page;
         if(epoch!==this.renderEpoch||!sheet.isConnected||s.visible&&this.zoom===requestedZoom)return;
-        const z=this.zoom,scale=Math.min(2,Math.max(.25,this.contentEl.win.devicePixelRatio*z),Math.sqrt(4_000_000/(p.width*p.height)));
+        const z=this.zoom,maxPixels=Platform.isAndroidApp?androidPdfMemory.rasterPixels:4_000_000,scale=Math.min(2,Math.max(.25,this.contentEl.win.devicePixelRatio*z),Math.sqrt(maxPixels/(p.width*p.height)));
         const w=Math.max(1,Math.round(p.width*scale)),h=Math.max(1,Math.round(p.height*scale));
         requestedZoom=z;s.controller?.abort();s.visible=true;
         const controller=new AbortController();s.controller=controller;
@@ -1195,6 +1197,12 @@ export class PenbookView extends FileView {
             await this.pdfs.background(next,p,this.book,this.renderer,scale,controller.signal);
             if(!live())return;
             bg.width=w;bg.height=h;const ctx=bg.getContext('2d');if(!ctx)throw Error(t('无法创建页面画布，请关闭不需要的笔记本后重试。'));ctx.drawImage(next,0,0);
+            s.memoryNotice?.remove();s.memoryNotice=undefined;
+          }catch(error){
+            if(!Platform.isAndroidApp||!exceedsPdfBudget(error))throw error;
+            if(!live())return;
+            bg.width=bg.height=1;
+            s.memoryNotice??=sheet.createDiv({cls:'pb-pdf-memory-notice',text:t('该页 PDF 超出手机预览的内存预算。仍可编辑笔迹，原 PDF 未修改。')});
           }finally{next.width=next.height=1;}
         }
         if(!live())return;
@@ -1205,10 +1213,10 @@ export class PenbookView extends FileView {
         if(firstBackground&&Platform.isMobileApp&&this.store&&p===this.page)this.contentEl.win.requestAnimationFrame(()=>{
           if(live())this.thumbPainters.get(p.id)?.();
         });
-        if(this.reading&&p.background&&this.book.resources[p.background.resource]?.type==='pdf')await this.pdfTextLayer(s,z,controller.signal);
+        if(this.reading&&p.background&&!s.memoryNotice&&this.book.resources[p.background.resource]?.type==='pdf')await this.pdfTextLayer(s,z,controller.signal);
         if(!live())return;
         if(!p.background){mountDatedPlannerLinks(text,p,z,target=>{if(this.book.pages.some(page=>page.id===target)){this.activate(s);void this.run(()=>{this.goToId(target);});}});s.textZoom=z;text.removeClass('pb-text-zoom-stale');}
-        if(visibleVector||cached!==undefined)return;
+        if(visibleVector||cached!==undefined||s.memoryNotice)return;
         const result=await this.pdfs.vectorBackground(p,this.book,controller.signal);
         if(result&&live()){mount(result);if(this.writingZoom?.pageId===p.id)this.writingZoom.requestRefresh();}
       });
@@ -1249,8 +1257,14 @@ export class PenbookView extends FileView {
       if((horizontal?v.left:v.top)>high)break;
       nearby.add(shell);
     }
-    for(const shell of nearby)shell.attach();
+    if(Platform.isAndroidApp&&nearby.size>3){
+      const here=this.shellMap.get(this.page),at=here?.index??0;
+      const candidates=[...nearby].sort((a,b)=>Math.abs(a.index-at)-Math.abs(b.index-at));
+      nearby.clear();if(here)nearby.add(here);for(const candidate of candidates){if(nearby.size===3)break;nearby.add(candidate);}
+    }
+    // Drop the previous rasters before allocating new ones during fast scroll.
     for(const current of [...this.surfaces]){const shell=this.shellMap.get(current.page);if(shell&&!nearby.has(shell))this.cullPageShell(shell,true);}
+    for(const shell of nearby)shell.attach();
   }
   private explicitReadingLayout=false;
   private readingViewport(){
@@ -1381,7 +1395,7 @@ export class PenbookView extends FileView {
     if(index>=0)this.activate(this.pageShells[index].attach());
     this.updateNearbyShells();
   }
-  private releaseSurface(s:Surface){s.controller?.abort();s.controller=undefined;s.visible=false;s.backgroundReady=false;s.textZoom=undefined;s.text.removeClass('pb-text-zoom-stale');s.images?.clear();s.paintVersion=(s.paintVersion??0)+1;for(const c of[s.bg,s.ink,s.ui])c.width=c.height=1;s.pdfSvg.replaceChildren();s.pdfSvg.classList.add('pb-vector-hidden');s.vectorInk.clear();s.highlightPreview?.remove();s.highlightPreview=undefined;this.releaseBlendBackdrop(s);s.text.empty();this.eraserCursorRects.delete(s);}
+  private releaseSurface(s:Surface){s.controller?.abort();s.controller=undefined;s.visible=false;s.backgroundReady=false;s.textZoom=undefined;s.text.removeClass('pb-text-zoom-stale');s.images?.clear();s.paintVersion=(s.paintVersion??0)+1;for(const c of[s.bg,s.ink,s.ui])c.width=c.height=1;s.pdfSvg.replaceChildren();s.pdfSvg.classList.add('pb-vector-hidden');s.vectorInk.clear();if(s.highlightPreview){s.highlightPreview.width=s.highlightPreview.height=1;s.highlightPreview.remove();s.highlightPreview=undefined;}s.memoryNotice?.remove();s.memoryNotice=undefined;s.imageNotice?.remove();s.imageNotice=undefined;this.releaseBlendBackdrop(s);s.text.empty();this.eraserCursorRects.delete(s);}
   private releaseSurfaces(){this.cancelTableDraft();this.clearRulerLength();this.clearInkHover();this.finishViewportZoom(false);if(this.selectionToolsFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.selectionToolsFrame);this.selectionToolsFrame=undefined;for(const s of this.surfaces)this.releaseSurface(s);if(this.pageScrollFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.pageScrollFrame);this.pageScrollFrame=undefined;if(this.repaintFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.repaintFrame);this.repaintFrame=undefined;if(this.previewFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.previewFrame);this.previewFrame=undefined;this.previewWork=undefined;if(this.thumbFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.thumbFrame);this.thumbFrame=undefined;}
   private async pdfTextLayer(s:Surface,zoom=this.zoom,signal=s.controller?.signal){
     const bg=s.page.background!;await this.pdfs.withDocument(bg.resource,this.book,async pdf=>{const page=await pdf.getPage((bg.page??0)+1),vp=page.getViewport({scale:1,rotation:(page.rotate+(s.page.backgroundRotation??0))%360}),content=await page.getTextContent();if(s.epoch!==this.renderEpoch||!s.visible||signal?.aborted)return;
@@ -1404,7 +1418,7 @@ export class PenbookView extends FileView {
   private canvasBlendBackdrop(s:Surface){
     // The PDF may only have a visible vector background. Stock Canvas blend
     // operators need those destination pixels in the same 2D context.
-    if(s.bg.width===s.w&&s.bg.height===s.h)return Promise.resolve(s.bg);
+    if(s.memoryNotice||s.bg.width===s.w&&s.bg.height===s.h)return Promise.resolve(s.bg);
     if(!s.blendBackdrop){
       const c=ownerElement(s.sheet.doc,'canvas');c.width=s.w;c.height=s.h;
       const job=this.pdfs.background(c,s.page,this.book,this.renderer,s.w/s.page.width,s.controller?.signal)
@@ -1420,11 +1434,25 @@ export class PenbookView extends FileView {
       const display=this.inlineRenderedItem(o);
       return draft?.targets.has(o)?{...display,width:draft.width}:display;
     }),epoch=s.epoch;
-    const images=await Promise.all(items.map(async o=>o.resource?(s.images?.get(o.resource)??this.renderer.image(o.resource,this.book).catch(()=>undefined)):undefined));
+    let limited=false;const images:(HTMLImageElement|undefined)[]=[];
+    if(Platform.isAndroidApp){
+      let pixels=0;const reuse=new Map<string,HTMLImageElement|undefined>(),limit=6_000_000;
+      for(const o of items){
+        if(epoch!==this.renderEpoch||version!==s.paintVersion||!s.visible||!s.sheet.isConnected)return;
+        const id=o.resource;if(!id){images.push(undefined);continue;}
+        if(reuse.has(id)){images.push(reuse.get(id));continue;}
+        let next:HTMLImageElement|undefined;
+        try{const prior=s.images?.get(id),weight=prior?prior.naturalWidth*prior.naturalHeight:await this.renderer.imageWeight(id,this.book);
+          if(pixels+weight<=limit){next=prior??await this.renderer.image(id,this.book,weight);pixels+=weight;}else limited=true;
+        }catch(error){if(exceedsPdfBudget(error))limited=true;}
+        reuse.set(id,next);images.push(next);
+      }
+    }else images.push(...await Promise.all(items.map(async o=>o.resource?(s.images?.get(o.resource)??this.renderer.image(o.resource,this.book).catch(()=>undefined)):undefined)));
     if(epoch!==this.renderEpoch||version!==s.paintVersion||!s.visible||!s.sheet.isConnected)return;
+    if(limited)s.imageNotice??=s.sheet.createDiv({cls:'pb-image-memory-notice',text:t('此页部分图片超出手机预览的内存预算，原图仍保留。')});else{s.imageNotice?.remove();s.imageNotice=undefined;}
     s.images=new Map(items.flatMap((o,i)=>o.resource&&images[i]?[[o.resource,images[i]] as [string,HTMLImageElement]]:[]));
     let vector=false;
-    try{vector=s.vectorInk.paint(items,images,this.book,this.renderer)}catch{/* Fallback to the existing canvas for this page. */}
+    try{if(!Platform.isAndroidApp||!images.some(Boolean))vector=s.vectorInk.paint(items,images,this.book,this.renderer)}catch{/* Fallback to the existing canvas for this page. */}
     if(vector){this.releaseBlendBackdrop(s);s.ink.width=s.ink.height=1;s.vectorInk.el.classList.remove('pb-vector-hidden');}
     else{
       const multiply=items.some(usesMultiply);
@@ -3412,7 +3440,7 @@ export class PenbookView extends FileView {
       this.changed(before);this.render();
     }catch(error){delete book.resources[key];throw error;}
   }
-  private async importImageBackground(){const f=await localFile('image/png,image/jpeg,image/webp');if(!f)return;const bytes=new Uint8Array(await f.arrayBuffer()),key=uid(),before=this.snapshot();this.book.resources[key]={type:'image',name:f.name,mime:f.type,data:encode(bytes)};await this.renderer.image(key,this.book);this.page.background={resource:key};this.changed(before);this.drawPages();this.drawSidebar();}
+  private async importImageBackground(){const f=await localFile('image/png,image/jpeg,image/webp');if(!f)return;if(Platform.isAndroidApp&&f.size>MAX_PHOTO_BYTES)throw Error(t('原图片超过 12 MiB，请先缩小照片。'));const bytes=new Uint8Array(await f.arrayBuffer()),key=uid(),before=this.snapshot();this.book.resources[key]={type:'image',name:f.name,mime:f.type,data:encode(bytes)};await this.renderer.image(key,this.book);this.page.background={resource:key};this.changed(before);this.drawPages();this.drawSidebar();}
   private async mergeNotebook(){const target=this.book,file=await pickFile(this.app,f=>f.extension==='penbook'&&f.path!==this.file?.path,t("选择要合并的笔记本"));if(!file)return;await readNotebook(this.app,file,async book=>{if(this.book!==target)return;const before=this.snapshot(),pages=copyPages(book.pages,book,target,id=>this.pageUrl(file.path,id));target.pages.splice(this.index+1,0,...pages);this.index++;this.changed(before);await this.flush();this.render()});}
   private async saveTemplate(paperOnly:boolean){
     const source=this.book,page=this.page,destination=normalizePath(`${this.plugin.settings.folder}/模板`);

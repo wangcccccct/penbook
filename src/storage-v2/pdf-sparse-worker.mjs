@@ -1,7 +1,7 @@
 // The pinned pdf.js network/range reader reserves a contiguous typed array
 // for the whole source before reading even one byte. Large documents need an
 // actual sparse backing store in Electron, where a >2 GiB ArrayBuffer fails.
-function sparseBytes(length,chunkSize,loaded,cacheBytes){
+function sparseBytes(length,chunkSize,loaded,cacheBytes,maxRange){
   // Eviction's shared loaded Set makes PDF.js request missing chunks again.
   // Return independent ranges: image worker transfers must not detach a cache block.
   const slots=Math.max(1,Math.floor(cacheBytes/chunkSize));
@@ -38,7 +38,7 @@ function sparseBytes(length,chunkSize,loaded,cacheBytes){
     subarray(begin,end){
       if(end<=begin)return new Uint8Array(0);
       if(!Number.isSafeInteger(begin)||!Number.isSafeInteger(end)||begin<0||end>length)throw new RangeError('Invalid PDF byte range');
-      if(end-begin>64*1024*1024)throw new RangeError('A single large PDF range exceeds 64 MiB');
+      if(end-begin>maxRange)throw new RangeError('PDF requests too much data in one operation (limit '+maxRange/1024/1024+' MiB)');
       const bytes=new Uint8Array(end-begin);
       for(let offset=begin;offset<end;){
         const chunk=Math.floor(offset/chunkSize),page=this.pages.get(chunk);
@@ -52,8 +52,8 @@ function sparseBytes(length,chunkSize,loaded,cacheBytes){
   }();
 }
 
-export function sparseWorker(source,threshold=2*1024*1024*1024,cacheBytes=128*1024*1024){
-  if(!Number.isSafeInteger(threshold)||threshold<0||!Number.isSafeInteger(cacheBytes)||cacheBytes<65536)throw new RangeError('Invalid sparse PDF limits');
+export function sparseWorker(source,threshold=2*1024*1024*1024,cacheBytes=128*1024*1024,maxRange=64*1024*1024){
+  if(!Number.isSafeInteger(threshold)||threshold<0||!Number.isSafeInteger(cacheBytes)||cacheBytes<65536||!Number.isSafeInteger(maxRange)||maxRange<65536)throw new RangeError('Invalid sparse PDF limits');
   const replace=(text,needle,alternative,n=1)=>{
     if(text.split(needle).length!==n+1)throw new Error('PDF.js sparse worker signature changed: '+needle);
     return text.replaceAll(needle,alternative);
@@ -62,7 +62,7 @@ export function sparseWorker(source,threshold=2*1024*1024*1024,cacheBytes=128*10
   if(start<0||end<=start)throw new Error('PDF.js sparse worker class moved');
   let chunked=source.slice(start,end);
   chunked=replace(chunked,'super(new Uint8Array(length), 0, length, null);',`super(new Uint8Array(length>=${threshold}?0:length), 0, length, null);
-    if(length>=${threshold})this.bytes=(${sparseBytes.toString()})(length,chunkSize,this._loadedChunks,${cacheBytes});`);
+    if(length>=${threshold})this.bytes=(${sparseBytes.toString()})(length,chunkSize,this._loadedChunks,${cacheBytes},${maxRange});`);
   chunked=replace(chunked,'return this.bytes[this.pos++];','const byte=this.bytes instanceof Uint8Array?this.bytes[pos]:this.bytes.at(pos);this.pos=pos+1;return byte;');
   chunked=replace(chunked,'    this.pos = endPos;\n    return this.bytes.subarray(pos, endPos);','    const value=this.bytes.subarray(pos,endPos);this.pos=endPos;return value;');
   chunked=replace(chunked,'if (begin >= end || end <= this.progressiveDataLength) {','if (begin >= end || (this.bytes instanceof Uint8Array && end <= this.progressiveDataLength)) {');
@@ -77,11 +77,11 @@ export function sparseWorker(source,threshold=2*1024*1024*1024,cacheBytes=128*10
   getBaseStreams() {`);
   source=source.slice(0,start)+chunked+source.slice(end);
   source=replace(source,'    const endChunk = this.getEndChunk(end);\n    const chunks = [];',`    const endChunk = this.getEndChunk(end);
-    if (!(this.stream.bytes instanceof Uint8Array) && (endChunk-beginChunk)*this.chunkSize>64*1024*1024)return Promise.reject(new Error("PDF requests too much data in one operation"));
+    if (!(this.stream.bytes instanceof Uint8Array) && (endChunk-beginChunk)*this.chunkSize>${maxRange})return Promise.reject(new Error("PDF requests too much data in one operation"));
     const chunks = [];`);
   source=replace(source,'  requestRanges(ranges = []) {\n    const chunksToRequest = [];',`  requestRanges(ranges = []) {
     if (!(this.stream.bytes instanceof Uint8Array)) {
-      const wanted=new Set(), max=Math.floor(64*1024*1024/this.chunkSize);
+      const wanted=new Set(), max=Math.floor(${maxRange}/this.chunkSize);
       for(const range of ranges){
         const first=this.getBeginChunk(range.begin),end=this.getEndChunk(Math.min(range.end,this.length));
         if(end-first>max)return Promise.reject(new Error("PDF requests too much data in one operation"));
@@ -93,7 +93,9 @@ export function sparseWorker(source,threshold=2*1024*1024*1024,cacheBytes=128*10
       return this._requestChunks([...wanted].sort((a,b)=>a-b));
     }
     const chunksToRequest = [];`);
-  source=replace(source,'    if (chunksNeeded.size === 0) {\n      return Promise.resolve();','    if (!(this.stream.bytes instanceof Uint8Array) && chunksNeeded.size*this.chunkSize>64*1024*1024)return Promise.reject(new Error("PDF requests too much data in one operation"));\n    if (chunksNeeded.size === 0) {\n      return Promise.resolve();');
+  source=replace(source,'    if (chunksNeeded.size === 0) {\n      return Promise.resolve();',`    if (!(this.stream.bytes instanceof Uint8Array) && chunksNeeded.size*this.chunkSize>${maxRange})return Promise.reject(new Error("PDF requests too much data in one operation"));
+    if (chunksNeeded.size === 0) {
+      return Promise.resolve();`);
   source=replace(source,'if (prevChunk >= 0 && prevChunk + 1 !== chunk) {','if (prevChunk >= 0 && (prevChunk + 1 !== chunk || (!(this.stream.bytes instanceof Uint8Array) && (chunk-beginChunk)*this.chunkSize>=2*1024*1024))) {');
   source=replace(source,'requestAllChunks(noFetch = false) {\n    if (!noFetch) {','requestAllChunks(noFetch = false) {\n    if (!noFetch && !(this.stream.bytes instanceof Uint8Array))return Promise.reject(new Error("This operation would buffer the entire large PDF"));\n    if (!noFetch) {');
   source=replace(source,'      this._promisesByRequest.delete(requestId);\n      capability.resolve();','      this._promisesByRequest.delete(requestId);\n      this.#chunksNeededByRequest.delete(requestId);\n      capability.resolve();');

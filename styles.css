@@ -169,6 +169,8 @@
 /* The actual rendered paths and glyphs scale with the page; gestures and raster fallbacks use separate canvases. */
 .pb-sheet>.pb-vector-bg,.pb-sheet>.pb-vector-ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:hidden}
 
+.pb-sheet>.pb-pdf-memory-notice,.pb-sheet>.pb-image-memory-notice{position:absolute;inset:1em 1em auto;z-index:4;padding:.65em .8em;background:var(--background-primary);color:var(--text-muted);border:1px solid var(--background-modifier-border);border-radius:6px;pointer-events:none}
+.pb-sheet>.pb-image-memory-notice{inset:auto 1em 1em}
 .pb-sheet>.pb-vector-hidden{display:none}
 .pb-tool-context .pb-custom-font[hidden]{display:none}
 .pb-popover .pb-settings-row.pb-danger{color:var(--text-error)}

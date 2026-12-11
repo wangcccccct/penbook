@@ -350,6 +350,8 @@ export default {
   "横向偏移（页面单位）": "Horizontal offset (page units)",
   "画笔": "Brush",
   "画笔稳定性": "Stroke stabilization",
+  "此页部分图片超出手机预览的内存预算，原图仍保留。": "Some images on this page exceed the phone preview memory budget. The originals are kept.",
+  "该页 PDF 超出手机预览的内存预算。仍可编辑笔迹，原 PDF 未修改。": "This PDF page exceeds the phone preview memory budget. You can still edit your ink. The original PDF is unchanged.",
   "无法创建页面画布，请关闭不需要的笔记本后重试。": "Could not allocate the page canvas. Close notebooks you are not using and try again.",
   "画布快捷键": "Canvas shortcuts",
   "黄色": "Yellow",

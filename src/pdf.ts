@@ -2,6 +2,7 @@ import {t} from './i18n';
 import {datedPlannerBackgroundKey} from './dated-planner';
 import {patchWorker} from './storage-v2/pdf-index-worker.mjs';
 import {rangedPDF} from './pdf-range.mjs';
+import {androidPdfMemory,androidPdfOptions,constrainedWorker} from './android-pdf-budget.mjs';
 import {embeddedPdfOptions} from './pdf-assets';
 import {pdfVectorScene,pdfImageRGBA,type PdfVectorPlacement,type PdfVectorScene} from './pdf-vector.mjs';
 import {ranged} from './storage-v2/hooks';
@@ -17,6 +18,8 @@ import { NativeAnnotations } from './pdf-native-export';
 const opArgument=(args:unknown):unknown=>Array.isArray(args)?args[0] as unknown:undefined;
 async function pngBytes(canvas:HTMLCanvasElement){try{const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error(t("无法编码页面图片"))),'image/png'));return new Uint8Array(await blob.arrayBuffer());}finally{canvas.width=canvas.height=1;}}
 
+let androidSource:string|undefined;
+const sourceForAndroid=()=>androidSource??=constrainedWorker(pdfWorkerSource);
 interface DisplayPdf {promise:Promise<pdfjs.PDFDocumentProxy>;destroy:()=>Promise<void>}
 export class PDFs {
   private docs = new Map<string,DisplayPdf>();
@@ -27,7 +30,7 @@ export class PDFs {
   private vectorQueue=new RenderQueue(1);
   private vectorCache=new BudgetCache<string,PdfVectorPlacement|null>(12*1024*1024);
   private backgrounds:BudgetCache<string,HTMLCanvasElement>;
-  constructor(constrained=false){
+  constructor(private constrained=false){
     this.queue=new RenderQueue(constrained?1:2);
     this.backgrounds=new BudgetCache<string,HTMLCanvasElement>((constrained?12:32)*1024*1024,canvas=>{canvas.width=canvas.height=1;});
   }
@@ -44,7 +47,7 @@ export class PDFs {
     await Promise.allSettled([...old.map(doc=>doc.destroy()),...this.disposing]);worker?.destroy();port?.terminate();
   }
   private ensureWorker(){if(!this.worker){
-        const workerUrl=URL.createObjectURL(new Blob([pdfWorkerSource],{type:'text/javascript'}));
+        const workerUrl=URL.createObjectURL(new Blob([this.constrained?sourceForAndroid():pdfWorkerSource],{type:'text/javascript'}));
         try{this.port=new Worker(workerUrl,{type:'module',name:'penbook-pdf'});this.worker=pdfjs.PDFWorker.create({port:this.port});}catch(error){URL.revokeObjectURL(workerUrl);this.port?.terminate();throw error;}
         void Promise.resolve(this.worker.promise as Promise<unknown>).then(()=>{URL.revokeObjectURL(workerUrl)},()=>{URL.revokeObjectURL(workerUrl)});
       }
@@ -54,17 +57,19 @@ export class PDFs {
   // Render, edits, export and ordinary reads retain the stock worker.
   async importDocument<T>(key:string,book:Notebook,work:(pdf:pdfjs.PDFDocumentProxy)=>Promise<T>){
     const source=ranged(book.resources[key]);if(!source||source.size<64*1024*1024)return this.withDocument(key,book,work);
-    const url=URL.createObjectURL(new Blob([patchWorker(pdfWorkerSource)],{type:'text/javascript'}));
+    const url=URL.createObjectURL(new Blob([patchWorker(this.constrained?sourceForAndroid():pdfWorkerSource)],{type:'text/javascript'}));
     let port:Worker|undefined,worker:pdfjs.PDFWorker|undefined,task:ReturnType<typeof pdfjs.getDocument>|undefined;
-    try{port=new Worker(url,{type:'module',name:'penbook-pdf-index'});worker=pdfjs.PDFWorker.create({port});await worker.promise;const loading=rangedPDF(pdfjs,source,{worker,...embeddedPdfOptions});task=loading.task;return await work(await loading.promise)}
+    try{port=new Worker(url,{type:'module',name:'penbook-pdf-index'});worker=pdfjs.PDFWorker.create({port});await worker.promise;const loading=rangedPDF(pdfjs,source,{worker,...embeddedPdfOptions,...(this.constrained?androidPdfOptions:{})},this.constrained?androidPdfMemory:undefined);task=loading.task;return await work(await loading.promise)}
     finally{try{await task?.destroy()}finally{worker?.destroy();port?.terminate();URL.revokeObjectURL(url)}}
   }
   document(key: string, book: Notebook) {
     let session=this.docs.get(key);
     if(!session){
       const r=book.resources[key];if(!r||r.type!=='pdf')throw new Error(t("PDF 资源缺失"));
-      const source=ranged(r),opts={worker:this.ensureWorker(),...embeddedPdfOptions};
-      const range=source?rangedPDF(pdfjs,source,opts):undefined;
+      const source=ranged(r),opts={worker:this.ensureWorker(),...embeddedPdfOptions,...(this.constrained?androidPdfOptions:{})};
+      if(!source&&this.constrained&&r.data.length>Math.ceil(16*1024*1024/3)*4)
+        throw Error('Android PDF memory budget: the legacy embedded PDF needs migration to V2');
+      const range=source?rangedPDF(pdfjs,source,opts,this.constrained?androidPdfMemory:undefined):undefined;
       const task=range?.task??pdfjs.getDocument({...opts,data:decode(r.data)});
       let cancel!:()=>void,disposed:Promise<void>|undefined;
       const cancellation=new Promise<never>((_,reject)=>{cancel=()=>reject(new DOMException('PDF display closed','AbortError'));});
@@ -94,7 +99,7 @@ export class PDFs {
   private async releaseIdleDocuments(){this.idleTimer=undefined;this.trimDocuments(true);const worker=this.worker,port=this.port;await Promise.allSettled([...this.disposing]);if(!this.docs.size&&this.worker===worker){worker?.destroy();port?.terminate();this.worker=undefined;this.port=undefined;}}
   private trimDocuments(all=false){
     let bytes=[...this.sizes.values()].reduce((sum,size)=>sum+size,0);
-    for(const[key,doc]of this.docs){if(this.leases.get(key))continue;if(!all&&(this.docs.size<=1||this.docs.size<=3&&bytes<=96*1024*1024))break;this.docs.delete(key);bytes-=this.sizes.get(key)??0;this.sizes.delete(key);this.leases.delete(key);this.disposeDocument(doc);}
+    for(const[key,doc]of this.docs){if(this.leases.get(key))continue;if(!all&&(this.docs.size<=1||!this.constrained&&this.docs.size<=3&&bytes<=96*1024*1024))break;this.docs.delete(key);bytes-=this.sizes.get(key)??0;this.sizes.delete(key);this.leases.delete(key);this.disposeDocument(doc);}
   }
   private awaitPdfObject<T>(cache:pdfjs.PDFPageProxy['commonObjs'],key:string,signal:AbortSignal):Promise<T|undefined>{
     if(signal.aborted)return Promise.resolve(undefined);
@@ -137,7 +142,7 @@ export class PDFs {
   cachedVectorBackground(page:Page){return page.background?this.vectorCache.get(this.vectorKey(page)):undefined;}
   async vectorBackground(page:Page,book:Notebook,signal:AbortSignal):Promise<PdfVectorPlacement|null>{
     const bg=page.background,r=bg&&book.resources[bg.resource];
-    if(!bg||!r||r.type!=='pdf')return null;
+    if(this.constrained||!bg||!r||r.type!=='pdf')return null;
     const source=ranged(r);
     if(!source&&r.data.length*.75>24*1024*1024)return null;
     const key=this.vectorKey(page);
@@ -209,11 +214,11 @@ export class PDFs {
     const planner=datedPlannerBackgroundKey(page);
     const key=JSON.stringify(planner?[...base,scale,planner]:base);
     signal?.throwIfAborted();
-    const ctx=canvas.getContext('2d');if(!ctx)throw Error(t('无法创建页面画布，请关闭不需要的笔记本后重试。'));
-    const cached=this.backgrounds.get(key);if(cached){ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(cached,0,0);return;}
+    const getContext=()=>{const ctx=canvas.getContext('2d');if(!ctx)throw Error(t('无法创建页面画布，请关闭不需要的笔记本后重试。'));return ctx;};
+    const cached=this.backgrounds.get(key);if(cached){const ctx=getContext();ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(cached,0,0);return;}
     await this.queue.run(async()=>{
       if(generation!==this.generation)throw new DOMException('Cancelled','AbortError');
-      const reused=this.backgrounds.get(key);if(reused){ctx.drawImage(reused,0,0);return;}
+      const reused=this.backgrounds.get(key);if(reused){getContext().drawImage(reused,0,0);return;}
       await this.renderBackground(canvas,page,book,renderer,scale,signal);
       if(generation!==this.generation||signal?.aborted)return;
       const bytes=canvas.width*canvas.height*4;
@@ -242,7 +247,7 @@ export class PDFs {
     }
   }
   async canvas(page:Page,book:Notebook,renderer:Renderer,scale=1.5, mode:'all'|'ink'|'background'='all',signal?:AbortSignal) {
-    scale=Math.min(scale,Math.sqrt(16_000_000/(page.width*page.height)),16384/page.width,16384/page.height);
+    scale=Math.min(scale,Math.sqrt((this.constrained?4_000_000:16_000_000)/(page.width*page.height)),16384/page.width,16384/page.height);
     const canvas=createEl('canvas');canvas.width=Math.round(page.width*scale);canvas.height=Math.round(page.height*scale);
     try{
     if(mode!=='ink') await this.background(canvas,page,book,renderer,scale,signal);

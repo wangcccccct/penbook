@@ -12,7 +12,10 @@ import { getStroke } from 'perfect-freehand';
 import { Item, Page, Notebook, resourceUrl, nativeTextStyle } from './model';
 import {unionPolygons} from './ink-geometry';
 import { erasureClipPath } from './erase';
-import { BudgetCache } from './resources';
+import { BudgetCache,RenderQueue } from './resources';
+import {ranged} from './storage-v2/hooks';
+import {rasterDimensions,MAX_IMAGE_HEADER} from './raster-header.mjs';
+import {exceedsPdfBudget} from './android-pdf-budget.mjs';
 import { tableSize, wrapText } from './table';
 
 export const specializedSolidNib=(item:Item)=>{
@@ -82,22 +85,36 @@ export class Renderer {
     const outline=getStroke(points,{size:o.width??3,thinning:o.pen==='ballpoint'||o.pen==='highlighter'?0:(profile?.sensitivity??50)/100,smoothing:.45+(profile?.stability??0)/200,streamline:profile?.reduceLatency===false?.4:(profile?.stability??0)/125,simulatePressure:false,last:true,start:{taper:0,cap:true},end:{taper:0,cap:true}}).map(p=>[p[0],p[1]*squeeze]);this.cacheOutline(o,outline);return outline;
   }
   images = new Map<string, Promise<HTMLImageElement>>();
-  loadedImages = new BudgetCache<string, HTMLImageElement>(64*1024*1024);
+  loadedImages:BudgetCache<string,HTMLImageElement>;
+  private imagePool=new RenderQueue(1);
+  constructor(private constrained=false){this.loadedImages=new BudgetCache((constrained?24:64)*1024*1024);}
+  async imageWeight(key:string,book:Notebook){
+    const r=book.resources[key];if(!r)throw new Error('图片资源缺失');
+    const src=ranged(r);
+    const bytes=src?await src.read(0,Math.min(MAX_IMAGE_HEADER,src.size)):
+      Uint8Array.from(atob(r.data.slice(0,Math.ceil(MAX_IMAGE_HEADER/3)*4)),c=>c.charCodeAt(0));
+    const dims=rasterDimensions(bytes);
+    const pixels=dims?dims[0]*dims[1]:0;
+    if(!pixels||pixels>12_000_000)throw Error('Android PDF memory budget: unsupported or oversized bitmap');
+    return pixels;
+  }
   private generation=0;
   private paperTiles=new BudgetCache<string,HTMLCanvasElement>(1024*1024,canvas=>{canvas.width=canvas.height=1;});
   private textLayouts=new BudgetCache<Item,{key:string;lines:string[]}>(4*1024*1024);
   private textLines(ctx:CanvasRenderingContext2D,o:Item){const text=o.text??'',key=`${ctx.font}:${o.bw}:${text}`,cached=this.textLayouts.get(o);if(cached?.key===key)return cached.lines;const lines=wrapText(text,o.bw-16,value=>ctx.measureText(value).width);this.textLayouts.set(o,{key,lines},512+key.length*2+lines.reduce((sum,line)=>sum+line.length*2,0));return lines;}
   clear() { this.generation++;this.images.clear();this.loadedImages.clear();this.outlines.clear();this.pencil.clear();this.shapePencil.clear();this.clips.clear();this.paperTiles.clear();this.textLayouts.clear(); }
   cachedImage(key:string){return this.loadedImages.get(key);}
-  image(key: string, book: Notebook): Promise<HTMLImageElement> {
+  image(key: string, book: Notebook, knownWeight?:number): Promise<HTMLImageElement> {
     const loaded=this.loadedImages.get(key);if(loaded)return Promise.resolve(loaded);
     let p = this.images.get(key);
     if (!p) {
       const generation=this.generation;
-      p = new Promise<HTMLImageElement>((resolve, reject) => {
+      const load=()=>new Promise<HTMLImageElement>((resolve, reject) => {
         const img = new Image(); img.onload = () => {if(generation===this.generation)this.loadedImages.set(key,img,img.naturalWidth*img.naturalHeight*4);resolve(img);}; img.onerror = () => reject(new Error('无法加载图片'));
         const r = book.resources[key]; if (!r) { reject(new Error('图片资源缺失')); return; } img.src = resourceUrl(r);
-      }).finally(()=>{if(this.images.get(key)===p)this.images.delete(key);}); this.images.set(key, p);
+      });
+      p=(this.constrained?this.imagePool.run(async()=>{if(knownWeight===undefined)await this.imageWeight(key,book);return load()}):load())
+        .finally(()=>{if(this.images.get(key)===p)this.images.delete(key);});this.images.set(key,p);
     }
     return p;
   }
@@ -133,8 +150,8 @@ export class Renderer {
     }
     ctx.stroke();
   }
-  async objects(ctx: CanvasRenderingContext2D, p: Page, book: Notebook) {
-    for (const o of p.items) { const img = o.resource ? await this.image(o.resource,book) : undefined; this.draw(ctx,o,img); }
+  async objects(ctx: CanvasRenderingContext2D, p: Page, book: Notebook, degrade=false) {
+    for (const o of p.items) { let img:HTMLImageElement|undefined;try{img=o.resource?await this.image(o.resource,book):undefined;}catch(error){if(!degrade||!exceedsPdfBudget(error))throw error;}this.draw(ctx,o,img); }
   }
   draw(ctx: CanvasRenderingContext2D, o: Item, img?: HTMLImageElement) {
     ctx.save(); ctx.translate(o.x+o.w/2,o.y+o.h/2); ctx.rotate(o.rotation*Math.PI/180); ctx.translate(-o.w/2,-o.h/2);

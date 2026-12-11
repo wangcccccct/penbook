@@ -14,7 +14,16 @@ const ab=b=>b.byteOffset===0&&b.byteLength===b.buffer.byteLength?b.buffer:b.slic
 const omit=(o,...keys)=>Object.fromEntries(Object.keys(o).filter(k=>!keys.includes(k)).map(k=>[k,o[k]]));
 export const blobSource=b=>({size:b.size,read:async(a,n)=>new Uint8Array(await b.slice(a,a+n).arrayBuffer())});
 function base64(b){let s='';for(let i=0;i<b.length;i+=0x6000)s+=btoa(String.fromCharCode(...b.subarray(i,i+0x6000)));return s}
-function from64(s){ok(typeof s==='string','Invalid base64 resource');return bytesSource(Uint8Array.from(atob(s),c=>c.charCodeAt(0)))}
+function from64(s){
+ ok(typeof s==='string'&&s.length%4===0,'Invalid base64 resource');
+ const size=s.length/4*3-(s.endsWith('==')?2:s.endsWith('=')?1:0);
+ return {size,async read(a,n){
+  ok(Number.isSafeInteger(a)&&Number.isSafeInteger(n)&&a>=0&&n>=0&&a+n<=size&&n<=8*M,'Invalid inline resource range');
+  const block=Math.floor(a/3),last=Math.ceil((a+n)/3),offset=a-block*3;
+  const bytes=Uint8Array.from(atob(s.slice(block*4,last*4)),c=>c.charCodeAt(0));
+  return bytes.subarray(offset,offset+n);
+ }}
+}
 const readable=x=>JSON.parse(td.decode(x));
 const validId=id=>ok(typeof id==='string'&&id.length>0&&id.length<=512&&!['__proto__','constructor','prototype'].includes(id),'Invalid notebook identifier');
 const pkey=async id=>'pages/'+await hex(id)+'.json',rkey=async(id,type)=>'resources/'+await hex(id)+(type==='pdf'?'.pdf':'.bin');
@@ -61,8 +70,8 @@ async function unpack(file){
  }finally{await h.close()}
 }
 const equalBytes=(a,b)=>a===b||b instanceof Uint8Array&&a.length===b.length&&a.every((x,i)=>x===b[i]);
-function capture(book){const entries=[],mdPages=[],resources=[],inkText=Object.create(null);
- for(const p of book.pages){validId(p.id);const old=pages.get(p),bytes=old&&!old.items?old.bytes:te.encode(JSON.stringify({id:p.id,items:p.items}));ok(bytes.length<=JSON_MAX,'Mobile single-page JSON size limit');entries.push([p.id,bytes,old?.key]);mdPages.push(omit(p,'items'));inkText[p.id]=old&&!old.items?old.search:searchable(p.items)}
+function capture(book){const entries=[],mdPages=[],resources=[],inkText=Object.create(null);let captured=0;
+ for(const p of book.pages){validId(p.id);const old=pages.get(p),bytes=old&&!old.items?old.bytes:te.encode(JSON.stringify({id:p.id,items:p.items}));captured+=bytes.length;ok(bytes.length<=JSON_MAX&&captured<=EDITOR_CACHE,'移动编辑器的笔迹和图片数据超出内存预算');entries.push([p.id,bytes,old?.key]);mdPages.push(omit(p,'items'));inkText[p.id]=old&&!old.items?old.search:searchable(p.items)}
  for(const [id,r] of Object.entries(book.resources)){validId(id);const src=sources.get(r)?.src??from64(r.data);resources.push([id,structuredClone(omit(r,'data')),src,r])}
  return {entries,resources,meta:structuredClone({format:'penbook',version:2,notebook:omit(book,'pages','resources','format','version'),pages:mdPages,inkText,resources:Object.create(null)})}
 }

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.61
+
+- Remove PDF.js's full-length range allocation from Android PDF display and indexing. Bound worker byte caches, requests, image decoding, and visible canvas memory without a notebook-size cap. Oversized content can fall back to partial pages while ink and original PDF bytes remain available.
+
 ## 0.3.60
 
 - On Android, validate native range support before using it. For hosts without reliable seeking, keep one read snapshot and verify saved changes by streaming instead of repeatedly staging the full original archive. Retain the last complete ZIP64 generation until the new body is verified. Keep fewer PDF surfaces active and preserve unsaved state on write errors.
