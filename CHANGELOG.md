@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.22
+
+- Keep a local gallery of reusable PNG, JPEG, and first-page PDF paper templates.
+- Preview, insert, rename, or trash only the selected gallery copy without changing the source or previously inserted pages.
+
 ## 0.3.21
 
 - Reorder or hide optional writing tools, reset to the default layout, and keep essential tools available.

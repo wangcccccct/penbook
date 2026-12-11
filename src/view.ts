@@ -1,3 +1,4 @@
+import { CustomPaperGallery } from './custom-paper-gallery';
 import { PageAudioPanel } from './page-audio-panel';
 import { pageRecordings } from './page-audio-session';
 import { SelectionPngDialog } from './selection-png-dialog';
@@ -1612,6 +1613,7 @@ export class PenbookView extends FileView {
     row(g,this.page.bookmark?'取消收藏':'添加到收藏夹',()=>{const before=this.snapshot();this.page.bookmark=!this.page.bookmark;this.changed(before);this.drawSidebar();close();},'','bookmark');
     row(g,'拷贝页面',act(()=>this.copyPage()),'','copy');row(g,'旋转页面',act(()=>this.rotatePage()),'','rotate');row(g,'将页面添加到大纲',act(async()=>{const v=await form(this.app,'大纲标题',[{key:'title',name:'标题',value:this.page.outline??this.page.title}]);if(v){const before=this.snapshot();this.page.outline=v.title;this.changed(before);this.drawSidebar();}}),'','file');
     row(g,'页面录音…',act(()=>this.openPageAudio()),'','file');
+    row(g,'本地纸张图库…',act(()=>this.openCustomPapers()),'','palette');
     row(g,'更改模板',()=>templatePicker(anchor,this.page,draft=>{const before=this.snapshot();this.page.paper=draft.paper;this.page.color=draft.color;this.page.width=draft.width;this.page.height=draft.height;this.changed(before);this.render();}),'','palette');row(g,'前往页面',act(()=>this.contents()),`1–${this.book.pages.length}`,'next');
     const remove=section(panel,'清空页面或删除页面');row(remove,'删除特定项目',act(()=>this.removeItems(anchor)),'','delete');row(remove,'清除页面',act(()=>this.clearPage()),'',undefined,true);row(remove,'删除当前页',act(()=>this.deletePage()),'','delete',true);
     const settings=section(panel,'设置');
@@ -1675,6 +1677,7 @@ export class PenbookView extends FileView {
     add('导入 PDF 为 Penbook',()=>this.plugin.fromPdf());
     add('库中的 PDF 或图片',async()=>{const f=await pickFile(this.app,f=>['pdf','png','jpg','jpeg','webp','gif'].includes(f.extension),'选择 PDF 或图片');if(f)await this.importVaultFile(f);});
     add('设备上的 PDF 或图片',async()=>{const f=await localFile('.pdf,image/png,image/jpeg,image/webp,image/gif');if(f)await this.importFile(f);});
+    add('本地纸张图库…',()=>this.openCustomPapers());
     add('从另一个 Penbook 合并页面',()=>this.mergeNotebook());add('从模板文件添加页面',()=>this.loadTemplate());add('图片作为纸张背景',()=>this.importImageBackground());
     this.showMenu(menu);
   }
@@ -1745,6 +1748,16 @@ export class PenbookView extends FileView {
       }
     });
     this.root.insertBefore(panel.el,this.root.querySelector('.pb-workspace'));this.pageAudio=panel;
+  }
+  private openCustomPapers(){
+    const notebook=this.book,page=this.page;
+    const valid=()=>this.valid&&!this.closed&&this.book===notebook&&this.page===page;
+    new CustomPaperGallery(this.app,async source=>{
+      if(!valid())return;
+      await this.finishGesture(true);if(!valid())return;
+      const before=this.snapshot(),[paper]=copyPages(source.pages,source,notebook);
+      notebook.pages.splice(this.index+1,0,paper);this.index++;this.selection.clear();this.changed(before);await this.flush();this.render();
+    },valid).open();
   }
   private async loadTemplate(){const target=this.book,file=await pickFile(this.app,f=>f.extension==='penbook','选择模板笔记本（将插入第一页）');if(!file)return;await readNotebook(this.app,file,async book=>{if(this.book!==target)return;const before=this.snapshot(),[p]=copyPages([book.pages[0]],book,target,id=>this.pageUrl(file.path,id));delete p.audio;target.pages.splice(this.index+1,0,p);this.index++;this.changed(before);await this.flush();this.render()});}
   private async insertMarkdown(){const f=await pickFile(this.app,f=>f.extension==='md','选择文本笔记');if(!f)return;const text=await this.app.vault.read(f),before=this.snapshot();this.page.items.push({...item('text',50,50,this.page.width-100,Math.min(this.page.height-100,500),this.color),text,fontSize:18});this.changed(before);this.repaint();this.drawSidebar();}

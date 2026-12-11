@@ -1,7 +1,8 @@
-# Penbook 0.3.21
+# Penbook 0.3.22
 
-- Reorder or hide optional writing tools from the notebook's More menu. Changes apply when you confirm; the default toolbar and keyboard order are preserved if you do not customize it.
-- Lock the main page zoom while panning or changing pages. The writing magnifier can still zoom independently.
-- [操作说明](https://github.com/wangcccccct/penbook/blob/0.3.21/docs/WRITING-TOOLBAR.zh-CN.md).
+- Open the local paper gallery from the notebook's More or Import menu. Import your own PNG, JPEG, or the first page of a PDF, then preview and insert it as paper.
+- Rename or trash a gallery copy without changing its source or previously inserted pages.
+- PDF templates keep supported vector content and omit the rest of the document and page annotations. Files must be no larger than 8 MiB.
+- [操作说明](https://github.com/wangcccccct/penbook/blob/0.3.22/docs/CUSTOM-PAPER.zh-CN.md).
 
 Requires Obsidian 1.13.0 or later. Reload the plugin to activate the update.
