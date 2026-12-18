@@ -67,7 +67,7 @@ const source=`
    window.__penbookTestLocale='zh-CN';window.__penbookTestEn=false;
    const pseudo=async(target,mode)=>{const r=await fetch('/pseudo?target='+target+'&mode='+mode);check(r.ok,'Chromium native input '+await r.text());};
    const byLabel=(root,title)=>root.querySelector('[aria-label="'+title+'"]');
-   const panel=()=>document.querySelector('.pb-popover');
+   const panel=()=>document.querySelector('.pb-popover:not([inert])');
    const wf={path:'width-fixture.penbook',basename:'width-fixture',extension:'penbook',stat:{size:100}};
    const wHost=el('div');wHost.style.cssText='width:695px;height:710px';document.body.replaceChildren(wHost);
    const wApp={scope:{},workspace:{on:()=>{},getActiveViewOfType:()=>w},vault:{on:()=>{},

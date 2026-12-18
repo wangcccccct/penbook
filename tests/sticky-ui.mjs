@@ -96,7 +96,7 @@ const source=`
   v.setTool('lasso');v.selection=new Set([created.id]);v.updateSelectionBar();await tick();
   check(byLabel(v.selectionBar,'更改所选便签外形'),'missing sticky shape action: '+v.selectionBar.outerHTML.slice(0,1500));
   byLabel(v.selectionBar,'更改所选便签外形').click();
-  button(document.querySelector('.pb-popover'),'右下折角').click();await tick();
+  button(document.querySelector('.pb-popover:not([inert])'),'右下折角').click();await tick();
   await wait(()=>!!vector.querySelector('[fill-opacity]'),'fold style does not invalidate live SVG');
   check(created.stickyShape==='fold'&&v.undoStack.length===2,'explicit restyle not single undo');
   const folded=async(angle,zoom)=>{
@@ -130,7 +130,7 @@ const source=`
   area.value='编辑 🐦';area.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
   area.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'编辑'}));await tick();
   input('编辑 🐦');await tick();check(created.text==='编辑 🐦'&&created.stickyShape==='fold'&&!document.querySelector('.pb-fold-editor'),'native IME/commit keeps fold and removes wrapper');
-  v.setTool('lasso');v.selection=new Set([created.id]);v.updateSelectionBar();await tick();byLabel(v.selectionBar,'更多对象操作').click();const resolveButton=byLabel(document.querySelector('.pb-popover'),'标记或取消已解决');check(resolveButton,'missing expanded Resolve');resolveButton.click();await tick();
+  v.setTool('lasso');v.selection=new Set([created.id]);v.updateSelectionBar();await tick();byLabel(v.selectionBar,'更多对象操作').click();const resolveButton=byLabel(document.querySelector('.pb-popover:not([inert])'),'标记或取消已解决');check(resolveButton,'missing expanded Resolve');resolveButton.click();await tick();
   check(created.resolved===true&&created.stickyShape==='fold','resolved action changed appearance metadata');
   const beforeZoom=created.stickyShape;v.setZoom(1.2);await tick();
   check(created.stickyShape===beforeZoom&&legacy.stickyShape===undefined,'zoom mutated sticky or legacy defaults');

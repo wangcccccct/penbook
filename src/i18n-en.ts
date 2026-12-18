@@ -286,6 +286,7 @@ export default {
   "第一页的独立纸张资源超过 8 MiB。": "The extracted first-page paper exceeds 8 MiB.",
   "点": "Dot",
   "点击识别，仅把在这里新写的笔迹送到{0}。旧文字、页面和图片不会发送。": "Select Recognize to send only new strokes drawn here to {0}. Existing text, pages, and images are not sent.",
+  "正在取色 · 松开选取，Esc 取消": "Sampling · Release to pick, Esc to cancel.",
   "点击纸张上的颜色进行吸取": "Click a color on the page to sample it.",
   "点线": "Dotted",
   "点阵": "Dotted",

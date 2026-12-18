@@ -83,7 +83,7 @@ const source=`
    const legacy={...item('shape',25,20,64,33,'#336699'),shape:'rectangle',fill:true},otherBox={...item('shape',196,47,46,39,'#6430ae'),shape:'ellipse',rotation:12};
    p.items.push(legacy,otherBox);
    v.drawPages();await tick();
-   const panel=()=>document.querySelector('.pb-popover');
+   const panel=()=>document.querySelector('.pb-popover:not([inert])');
    const button=(root,text)=>{const b=Array.from(root.querySelectorAll('button')).find(x=>x.textContent.trim()===text);check(b,'button '+text);return b;};
    const byLabel=(root,title)=>root.querySelector('[aria-label="'+title+'"]');
    const mode=(panel,title,value)=>{const input=byLabel(panel,title);check(input,'mode '+title);input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));};

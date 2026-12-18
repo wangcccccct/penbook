@@ -1,3 +1,4 @@
+import {removeSurface} from './popup-motion';
 import {t} from './i18n';
 import {audioMediaOptions,type AudioError,type AudioWindow,PageRecorder,readForLocalPlayback} from './page-audio';
 import {PageAudioSession,pageRecordings,PAGE_AUDIO_MAX_RECORDINGS,type PageAudioTarget} from './page-audio-session';
@@ -21,6 +22,7 @@ export class PageAudioPanel {
  private timer?:number;
  private playingRequest=0;
  private savedPending=false;
+ private disposed=false;
  private readonly onVisibility=()=>{if(this.owner.hidden||this.el.ownerDocument!==this.owner)this.adapter.close();};
  private readonly onPageHide=()=>this.adapter.close();
  readonly page:PageAudioTarget;
@@ -54,7 +56,7 @@ export class PageAudioPanel {
   b.addEventListener('click',()=>{try{void Promise.resolve(fn()).catch(e=>{this.adapter.notice(e instanceof Error?e.message:t("录音操作失败。"));});}catch(e){this.adapter.notice(e instanceof Error?e.message:t("录音操作失败。"));}});
   return b;
  }
- private valid(){return this.el.isConnected&&this.el.ownerDocument===this.owner&&!this.owner.hidden&&this.adapter.current()===this.page;}
+ private valid(){return !this.disposed&&this.el.isConnected&&this.el.ownerDocument===this.owner&&!this.owner.hidden&&this.adapter.current()===this.page;}
  private releasePlayer(){
   this.playingRequest++;this.session?.stopPlayback();
   if(this.player){this.player.pause();this.player.removeAttribute('src');this.player.load();this.player.remove();this.player=undefined;}
@@ -76,14 +78,15 @@ export class PageAudioPanel {
   this.btn(controls,t("关闭播放器"),()=>this.releasePlayer());
  }
  dispose(){
+  if(this.disposed)return;this.disposed=true;
   this.owner.removeEventListener('visibilitychange',this.onVisibility);
   this.win.removeEventListener('pagehide',this.onPageHide);
   this.releasePlayer();if(this.timer!==undefined)this.win.clearInterval(this.timer);this.timer=undefined;
-  this.el.remove();this.session?.detach();
+  removeSurface(this.el);this.session?.detach();
  }
  private render(){
   if(this.timer!==undefined)this.win.clearInterval(this.timer);this.timer=undefined;
-  if(!this.el.isConnected)return;
+  if(this.disposed||!this.el.isConnected)return;
   if(this.el.ownerDocument!==this.owner){this.adapter.close();return;}
   this.releasePlayer();this.body.empty();
   this.body.createEl('p',{cls:'pb-audio-info',text:t("录音单独保存到此资料库根目录的 Penbook Audio。不会随 .penbook 或 PDF 导出；资料库的同步设置可能同步此文件。")});

@@ -236,7 +236,7 @@ const source=`
    const mark=s.page.items.at(-1),prepared=paintObject(mark,size);
    check(s.page.items.length===beforeRect+1&&compare(ink,prepared)>.997&&compare(prepared,await svgObject(mark,size))>.97,'one sweep geometry for rectangular live preview, saved stroke and SVG after release');
    const widthButton=()=>view.contextEl.querySelector('[aria-label="笔宽与笔画类型"]');
-   const pane=()=>document.querySelector('.pb-popover');
+   const pane=()=>document.querySelector('.pb-popover:not([inert])');
    check(widthButton(),'actual width control in pen toolbar');
    view.penPanel(widthButton());
    const preview=()=>pane().querySelector('canvas.pb-pen-preview').toDataURL();
@@ -286,11 +286,11 @@ const source=`
    const iconOf=b=>b?.querySelector('svg path')?.getAttribute('d');
    check(iconOf(top())===PEN_ICONS.fountain&&iconOf(bottom())===PEN_ICONS.fountain,'fountain icon remains in both writing slots');
    top().click();await tick();
-   const entry=label=>document.querySelector('.pb-popover .pb-choice-cards button[aria-label="'+label+'"]');
+   const entry=label=>document.querySelector('.pb-popover:not([inert]) .pb-choice-cards button[aria-label="'+label+'"]');
    check(iconOf(entry('圆珠笔'))===PEN_ICONS.ballpoint&&PEN_ICONS.ballpoint!==PEN_ICONS.fountain,'menu ballpoint icon is distinct');
    entry('圆珠笔').click();await wait(()=>view.pen==='ballpoint','real menu selects ballpoint');
    check(iconOf(top())===PEN_ICONS.ballpoint&&iconOf(bottom())===PEN_ICONS.ballpoint&&top().getAttribute('aria-label')==='圆珠笔','ballpoint icons and top accessible name update without replacing the popover anchor');
-   document.querySelector('.pb-popover [aria-label="关闭"]').click();await tick();
+   document.querySelector('.pb-popover:not([inert]) [aria-label="关闭"]').click();await tick();
    view.width=12;view.ink.straight=false;view.ink.style='solid';
    const [px,py]=activeAt(340,205);await native('mouseMoved',{x:px,y:py});
    const tip=tooltip(),hover=frameMask(tip),tipScale=tip.getBoundingClientRect().width/tip.width;

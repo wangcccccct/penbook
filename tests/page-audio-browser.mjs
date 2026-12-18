@@ -15,7 +15,7 @@ Object.defineProperty(HTMLElement.prototype,'win',{get(){return this.ownerDocume
 Object.assign(HTMLElement.prototype,{createEl(t,o){const el=attr(this.ownerDocument.createElement(t),o);this.append(el);return el;},createDiv(o){return this.createEl('div',o)},createSpan(o){return this.createEl('span',o)},setText(text){this.textContent=text},empty(){this.replaceChildren();}});
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(f){for(let i=0;i<120;i++){const x=f();if(x)return x;await wait(25)}throw Error('Timed out: '+document.body.textContent);}
-const find=text=>[...document.querySelectorAll('button')].find(b=>b.textContent===text);
+const find=text=>[...document.querySelectorAll('.pb-local-audio:not([inert]) button')].find(b=>b.textContent===text);
 async function run(){
  check(MediaRecorder.isTypeSupported('audio/webm;codecs=opus'),'expected real WebM available');
  const attachments=new Map(),page={id:'page'};let active=page,micRequest=0,request,track,panel;
@@ -70,7 +70,7 @@ async function run(){
   popButton('预览录音').click();check(doc.querySelector('audio')&&popupUrls===1&&popupRecorder===1&&popupMic===1&&micRequest===mainRequests,'capture, Blob URL, element and timer use popup owner, not main window');
   panel.dispose();check(popupRevoke===1&&attachments.size===1,'popup releases URL without unsolicited save');popout.remove();
   request=async()=>stream();mount();
-  find('开始录音').click();await until(()=>find('停止录音'));active={id:'another-page'};window.dispatchEvent(new Event('pagehide'));await until(()=>track.readyState==='ended');check(attachments.size===1&&!document.querySelector('.pb-local-audio'),'detach leaked capture');
+  find('开始录音').click();await until(()=>find('停止录音'));active={id:'another-page'};window.dispatchEvent(new Event('pagehide'));await until(()=>track.readyState==='ended');check(attachments.size===1&&!document.querySelector('.pb-local-audio:not([inert])'),'detach leaked capture');
  }finally{panel?.dispose();await ctx.close();}
 }
 run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));

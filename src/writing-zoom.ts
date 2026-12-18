@@ -1,3 +1,4 @@
+import {exitSurface} from './popup-motion';
 import {t} from './i18n';
 import {clientClip,clipRect,paperWindow,viewportRect} from './ruler-viewport';
 import {RULER_DEPTH,rulerGeometry,moveRulerBody,showRulerStrokeLength,type Ruler} from './ruler';
@@ -161,7 +162,7 @@ export class WritingZoom{
   }
   destroy(){
     this.destroyed=true;this.resize.disconnect();if(this.frame!==undefined)this.host.win.cancelAnimationFrame(this.frame);this.frame=undefined;
-    this.marker?.remove();this.panel.remove();this.bg.width=this.bg.height=this.rasterInk.width=this.rasterInk.height=this.previewCanvas.width=this.previewCanvas.height=1;
+    this.marker?.remove();exitSurface(this.panel,()=>{this.panel.remove();this.bg.width=this.bg.height=this.rasterInk.width=this.rasterInk.height=this.previewCanvas.width=this.previewCanvas.height=1;});
   }
   private syncButtons(){this.magnification.setText(this.scale.toFixed(1)+'×');this.followBtn.setAttribute('aria-pressed',String(this.lines.follow));}
   private updateLines(patch:Partial<WritingLineSettings>){

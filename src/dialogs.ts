@@ -1,3 +1,4 @@
+import {markDialog,removeSurface} from './popup-motion';
 import {t} from './i18n';
 import { App, Modal, Setting, FuzzySuggestModal, TFile } from 'obsidian';
 import { Item } from './model';
@@ -10,12 +11,12 @@ export function dismissPopoverFor(anchor:HTMLElement){if(closePopover&&sameAncho
 export function popover(anchor:HTMLElement,build:(content:HTMLElement,close:()=>void)=>void,onClose?:()=>void){
   closePopover?.();const {doc,win}=anchor;const panel=doc.body.createDiv('pb-popover');panel.setAttribute('role','dialog');const arrow=doc.body.createDiv('pb-popover-arrow');const events=new AbortController();
   let observer:ResizeObserver|undefined,closed=false;
-  const close=()=>{if(closed)return;closed=true;observer?.disconnect();events.abort();panel.remove();arrow.remove();if(closePopover===close){closePopover=undefined;popoverAnchor=undefined;}if(anchor.isConnected)anchor.focus({preventScroll:true});onClose?.();};closePopover=close;popoverAnchor=anchor;
+  const close=()=>{if(closed)return;closed=true;observer?.disconnect();events.abort();removeSurface(panel);removeSurface(arrow);if(closePopover===close){closePopover=undefined;popoverAnchor=undefined;}if(anchor.isConnected)anchor.focus({preventScroll:true});onClose?.();};closePopover=close;popoverAnchor=anchor;
   const original=anchor.getBoundingClientRect();
   const position=()=>{const r=anchor.isConnected?anchor.getBoundingClientRect():original,below=win.innerHeight-r.bottom-20,above=panel.scrollHeight>below&&r.top-20>below;panel.style.maxHeight=`${Math.max(120,Math.min(win.innerHeight-16,above?r.top-20:below))}px`;const width=panel.offsetWidth,height=panel.offsetHeight,left=Math.max(8,Math.min(r.left+r.width/2-width/2,win.innerWidth-width-8)),top=Math.max(8,Math.min(win.innerHeight-height-8,above?r.top-height-12:r.bottom+12));panel.style.left=`${left}px`;panel.style.top=`${top}px`;arrow.style.left=`${left+Math.max(18,Math.min(width-18,r.left+r.width/2-left))-6}px`;arrow.style.top=`${above?top+height-6:top-6}px`;arrow.toggleClass('pb-arrow-above',above);};
   build(panel,close);position();observer=new ResizeObserver(position);observer.observe(panel);
-  doc.addEventListener('pointerdown',e=>{const target=e.target as HTMLElement,button=target.closest<HTMLElement>('button');if(!panel.contains(target)&&!anchor.contains(target)&&!(button&&sameAnchor(button)))close();},{capture:true,signal:events.signal});
-  doc.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();}},{capture:true,signal:events.signal});
+  doc.addEventListener('pointerdown',e=>{const target=e.target as HTMLElement,button=target.closest<HTMLElement>('button');if(panel.classList.contains('pb-sampling')&&target.closest('.pb-sampling .pb-interaction'))return;if(!panel.contains(target)&&!anchor.contains(target)&&!(button&&sameAnchor(button)))close();},{capture:true,signal:events.signal});
+  doc.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.classList.contains('pb-sampling')){e.preventDefault();e.stopPropagation();close();}},{capture:true,signal:events.signal});
   win.addEventListener('resize',close,{signal:events.signal});panel.querySelector<HTMLElement>('input,button')?.focus({preventScroll:true});
 }
 let lastToolAnchor:HTMLElement|null=null;
@@ -54,7 +55,7 @@ export function sizeDialog(app:App,title:string,value:number,min:number,max:numb
     const anchor=toolAnchor();if(anchor){let current=value,done=false;popover(anchor,(panel,close)=>{panel.addClass('pb-size-popover');panel.createEl('h3',{text:title});sizeControl(panel,title,current,min,max,step,kind,n=>current=n);new Setting(panel).addButton(b=>b.setButtonText(t("取消")).onClick(()=>{resolve(null);close();})).addButton(b=>b.setButtonText(t("确定")).setCta().onClick(()=>{done=true;resolve(current);close();}));const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();if(!done)resolve(null);}});observer.observe(panel.doc.body,{childList:true});});return;}
     class SizeDialog extends Modal {
       result:number|null=null;current=value;
-      onOpen(){this.modalEl?.classList.add('pb-dialog-surface');this.titleEl.setText(title);this.contentEl.addClass('pb-size-dialog');sizeControl(this.contentEl,title,this.current,min,max,step,kind,n=>this.current=n);
+      onOpen(){markDialog(this);this.titleEl.setText(title);this.contentEl.addClass('pb-size-dialog');sizeControl(this.contentEl,title,this.current,min,max,step,kind,n=>this.current=n);
         new Setting(this.contentEl).addButton(b=>b.setButtonText(t("取消")).onClick(()=>this.close())).addButton(b=>b.setButtonText(t("确定")).setCta().onClick(()=>{this.result=this.current;this.close();}));}
       onClose(){resolve(this.result);this.contentEl.empty();}
     }
@@ -65,7 +66,7 @@ export function confirmAction(app:App,title:string,message:string,confirm=t("确
   return new Promise(resolve=>{
     class Confirmation extends Modal {
       confirmed=false;
-      onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+      onOpen(){markDialog(this);
         this.titleEl.setText(title);
         this.contentEl.createEl('p',{text:message});
         new Setting(this.contentEl)
@@ -113,7 +114,7 @@ export function form(app:App,title:string,fields:Field[],confirm=t("确定"),sig
         const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();if(!done)settle(null);}});observer.observe(panel.doc.body,{childList:true});});return;}
     class Dialog extends Modal {
       done=false; values=Object.fromEntries(fields.map(f=>[f.key,f.value]));
-      onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+      onOpen(){markDialog(this);
         this.titleEl.setText(title);
         const controls=gridSize?tableGrid(this.contentEl,(r,c)=>{this.done=true;settle({rows:String(r),columns:String(c)});this.close();}):this.contentEl;
         for(const f of fields){const s=new Setting(controls).setName(f.name);
@@ -134,7 +135,7 @@ export function pickFile(app:App,filter:(file:TFile)=>boolean,title:string):Prom
       done=false;getItems(){return this.app.vault.getFiles().filter(filter);}getItemText(f:TFile){return f.path;}
       onChooseItem(f:TFile){this.done=true;resolve(f);}onClose(){super.onClose();if(!this.done)resolve(null);}
     }
-    const p=new Picker(app);p.modalEl.classList.add('pb-dialog-surface');p.setPlaceholder(title);p.open();
+    const p=new Picker(app);markDialog(p);p.setPlaceholder(title);p.open();
   });
 }
 export async function localFile(accept:string):Promise<File|null>{
@@ -149,7 +150,7 @@ export function editTable(app:App,table:Item,cell?:[number,number]):Promise<Pick
     class TableDialog extends Modal {
       result:Pick<Item,'rows'|'columns'|'cells'>|null=null;
       rows=tableSize(table).rows;columns=tableSize(table).columns;cells=tableCells(table);
-      onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+      onOpen(){markDialog(this);
         this.titleEl.setText(t("编辑表格"));this.modalEl.addClass('pb-table-dialog');
         const controls=this.contentEl.createDiv(),grid=this.contentEl.createDiv('pb-table-grid');
         const draw=()=>{

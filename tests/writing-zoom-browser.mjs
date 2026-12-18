@@ -90,7 +90,7 @@ const source=`
    const second=newPage();view.book.pages.push(second);
    view.drawPages();await wait(()=>!!view.surfaces[0]?.pdfSvg.querySelector('path[data-pb-glyph]'),'actual PDF vector background');
    view.drawContext();const entry=view.contextEl.querySelector('[aria-label="放大书写"]');check(!!entry,'entry exists in the pen toolbar');entry.click();await tick();
-   const pane=view.root.querySelector('.pb-zoom-pane'),panel=view.root.querySelector('.pb-zoom-panel');
+   const pane=view.root.querySelector('.pb-zoom-pane'),panel=view.root.querySelector('.pb-zoom-panel:not([inert])');
    const vector=pane.querySelector('.pb-zoom-vector'),uses=Array.from(vector.querySelectorAll('use'));
    check(uses.length===2,'both referenced surfaces');for(const u of uses){const source=document.querySelector(u.getAttribute('href'));check(source?.isConnected&&!source.classList.contains('pb-vector-hidden'),'references the existing attached vector layers');}
    check(uses[0].getBBox().width>=499&&uses[1].getBBox().width>70&&uses[0].getScreenCTM().a>view.surfaces[0].pdfSvg.getScreenCTM().a*2,'actual magnified PDF and ink geometry');
@@ -160,11 +160,11 @@ const source=`
    check(storage.writes>0&&storage.value.writingLines.left===20&&storage.value.writingLines.right===25&&storage.value.writingLines.height===42&&storage.value.writingLines.guide,'form persists only to plugin settings');
    const fresh=new PenbookPlugin(app,storage);await fresh.onload();view.plugin=fresh;
    panel.querySelector('[aria-label="关闭放大书写"]').click();view.contextEl.querySelector('[aria-label="放大书写"]').click();await tick();
-   const reopened=view.root.querySelector('.pb-zoom-panel');
+   const reopened=view.root.querySelector('.pb-zoom-panel:not([inert])');
    check(reopened.querySelector('.pb-zoom-line-options input[type=number]').value==='20'&&reopened.querySelector('input[type=checkbox]').checked,'separate plugin load restores margin controls and guide');
    check(!('writingLines' in p)&&!('writingLines' in view.book),'preferences are never embedded in the notebook');
    // Real ruler controls and code paths, using the main canvas as well as the lens.
-   view.root.querySelector('.pb-zoom-panel [aria-label="关闭放大书写"]').click();
+   view.root.querySelector('.pb-zoom-panel:not([inert]) [aria-label="关闭放大书写"]').click();
    view.contextEl.querySelector('[aria-label="显示或隐藏标尺"]').click();
    const sheet=view.surfaces[0].sheet,rulerGuide=view.rulerPage.guide,original=rulerGeometry(rulerGuide),dragger=sheet.querySelector('.pb-ruler-body');
    const sb=sheet.getBoundingClientRect(),r0=dragger.getBoundingClientRect();
@@ -293,7 +293,7 @@ const source=`
    }
    check(!('ruler' in p)&&!('ruler' in view.book)&&!view.surfaces[0].vectorInk.el.querySelector('[class*=ruler]'),'ruler stays out of notebook and ink layers');
    // Page change closes the lens, so late events cannot reach the next page.
-   view.layout='continuous';view.drawPages();view.goTo(1,'instant');check(!view.root.querySelector('.pb-zoom-panel')&&second.items.length===0,'page change cannot commit into the wrong page');
+   view.layout='continuous';view.drawPages();view.goTo(1,'instant');check(!view.root.querySelector('.pb-zoom-panel:not([inert])')&&second.items.length===0,'page change cannot commit into the wrong page');
    view.releaseSurfaces();await view.pdfs.clear();
 
    // New actual-scroll fixture: stale selection, clipped sheet, and an independent lens.
@@ -379,7 +379,7 @@ const source=`
    const oldJson=JSON.stringify(fp.items),bookJson=JSON.stringify(f.book);
    f.drawPages();f.drawContext();await tick();
    const buttonByText=(parent,text)=>{const b=Array.from(parent.querySelectorAll('button')).find(e=>e.textContent.trim()===text);check(b,'button '+text);return b;};
-   const panel=()=>document.querySelector('.pb-ink-favorites-panel');
+   const panel=()=>document.querySelector('.pb-ink-favorites-panel:not([inert])');
    const openFavorites=()=>{f.contextEl.querySelector('[aria-label="管理笔收藏"]').click();check(panel(),'favorite dropdown');};
    const quick=[...f.contextEl.querySelectorAll('button[data-pb-favorite-id]')],manage=f.contextEl.querySelector('[aria-label="管理笔收藏"]');
    check(quick.length===3&&quick.every(b=>!b.textContent&&b.querySelector('path')&&b.querySelector('.pb-ink-favorite-swatch')&&b.getAttribute('aria-label').includes('笔宽')),'three icon-only controls retain names, widths and swatches');
@@ -439,7 +439,7 @@ const source=`
    const reloaded=new PenbookPlugin(app,favStorage);await reloaded.onload();
    check(reloaded.settings.penFavorites.length===0,'reset survived a fresh plugin instance');
    f.contextEl.querySelector('[aria-label="笔"]').click();
-   const firstPanel=document.querySelector('.pb-tool-panel');
+   const firstPanel=document.querySelector('.pb-tool-panel:not([inert])');
    check(firstPanel,'actual Pen panel opens with an empty list');
    buttonByText(firstPanel,'笔收藏').click();buttonByText(panel(),'保存当前画笔').click();
    panel().querySelector('input').value='第一支收藏';panel().querySelector('[aria-label="保存笔收藏"]').click();await tick();
@@ -450,7 +450,7 @@ const source=`
    f.plugin.settings.inkProfiles.highlighter={...DEFAULT_INK,autoShape:false,style:'dashed',stability:37};
    f.plugin.settings.inkProfiles.ballpoint={...DEFAULT_INK,autoShape:false,style:'dotted',sensitivity:29};
    const legacyTips=JSON.stringify(f.plugin.settings.inkProfiles);
-   const penTool=()=>document.querySelector('.pb-tool-panel');
+   const penTool=()=>document.querySelector('.pb-tool-panel:not([inert])');
    const buttonByLabel=(parent,name)=>{const b=Array.from(parent.querySelectorAll('button')).find(e=>e.getAttribute('aria-label')===name);check(b,'accessible button '+name);return b;};
    const nibClicks=async(name)=>{buttonByLabel(penTool(),name).click();await tick();};
    const saveCurrent=async(name)=>{
@@ -485,7 +485,7 @@ const source=`
    const flat=favStorage.value.penFavorites.find(o=>o.name==='平头收藏');
    check(flat.pen==='highlighter'&&flat.ink.nib==='flat'&&flat.ink.style==='solid','flat favorite explicitly persisted');
    buttonByLabel(f.contextEl,'笔宽与笔画类型').click();await tick();
-   const widthPanel=document.querySelector('.pb-popover');
+   const widthPanel=document.querySelector('.pb-popover:not([inert])');
    check(widthPanel.textContent.includes('只用实线')&&!Array.from(widthPanel.querySelectorAll('button')).some(b=>b.textContent.includes('笔画类型')),'width panel explicitly offers no dashed control for flat');
    widthPanel.querySelector('[aria-label="关闭"]').click();
    inkStrokeFor(41,85,170);await tick();
@@ -622,7 +622,7 @@ const source=`
    }
    f.zoom=1;f.drawPages();await tick();
    f.contextEl.querySelector('[aria-label="图形设置"]').click();await tick();
-   const togglePanel=document.querySelector('.pb-popover');
+   const togglePanel=document.querySelector('.pb-popover:not([inert])');
    const holdToggle=togglePanel.querySelector('[aria-label="书写时停笔识别图形"]');
    check(holdToggle.checked,'real settings exposes enabled hold switch');
    holdToggle.click();await tick();togglePanel.querySelector('[aria-label="关闭"]').click();
@@ -634,7 +634,7 @@ const source=`
    send('pointerup',86,147,398);await tick();
    check(fp.items.at(-1).kind==='stroke','opted-out pen writes ordinary ink');
    f.setTool('shape');f.contextEl.querySelector('[aria-label="图形设置"]').click();await tick();
-   const reenable=document.querySelector('.pb-popover');reenable.querySelector('[aria-label="书写时停笔识别图形"]').click();await tick();reenable.querySelector('[aria-label="关闭"]').click();
+   const reenable=document.querySelector('.pb-popover:not([inert])');reenable.querySelector('[aria-label="书写时停笔识别图形"]').click();await tick();reenable.querySelector('[aria-label="关闭"]').click();
    f.setTool('pen');await tick();
    f.contextEl.querySelector('[aria-label="放大书写"]').click();await tick();
    const holdLens=f.root.querySelector('.pb-zoom-pane'),holdVector=holdLens.querySelector('.pb-zoom-vector');

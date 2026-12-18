@@ -1,3 +1,4 @@
+import {markDialog} from './popup-motion';
 import {t} from './i18n';
 import {Modal,Platform,SecretComponent} from 'obsidian';
 import type {App} from 'obsidian';
@@ -20,7 +21,7 @@ const dropdown=(root:HTMLElement,title:string,entries:readonly (readonly [string
 const actions=(root:HTMLElement)=>root.createDiv('pb-iink-actions');
 
 export class IinkSettingsDialog extends Modal{
- onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+ onOpen(){markDialog(this);
    this.titleEl.setText(t("设备外部笔迹识别"));
    const initial=loadIinkPrefs(this.app),root=this.contentEl;
    root.createEl('p',{text:t("只在此设备这个保管库生效。设置和密钥不会通过 Penbook 写入笔记或插件数据文件。填写、开启或保存设置不会连接服务。")});
@@ -73,7 +74,7 @@ export class IinkSettingsDialog extends Modal{
 export class IinkSelectionDialog extends Modal{
  private controller?:AbortController;
  constructor(app:App,private readonly task:IinkTask,private readonly prefs:IinkPrefs,private readonly count:number,private readonly current:GetSelection,private readonly replace:(text:string)=>boolean){super(app);}
- onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+ onOpen(){markDialog(this);
    this.titleEl.setText(this.task==='Math'?t("外部数学识别"):t("外部手写转文本"));
    const root=this.contentEl,host=iinkEndpoint(this.prefs.url,this.prefs.mode).origin;
    root.createEl('p',{text:t("将 {0} 条所选笔迹的坐标发送到 {1}。不发送笔记名称、页面背景、其他笔迹、既有文字或附件。服务方的数据保留由服务方决定。",this.count,host)});

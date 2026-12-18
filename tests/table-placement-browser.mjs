@@ -74,7 +74,7 @@ const source=`
    const view=new PenbookView({app,contentEl:content},plugin);current=view;view.valid=true;
    await view.onOpen();
    view.book.pages=[Object.assign(newPage('blank'),{width:500,height:500}),newPage('blank')];view.render();
-   const panel=()=>document.querySelector('.pb-popover'),h=()=>view.undoStack.length;
+   const panel=()=>document.querySelector('.pb-popover:not([inert])'),h=()=>view.undoStack.length;
    const button=(el,text)=>[...el.querySelectorAll('button')].find(b=>b.textContent===text);
    const press=async()=>{const b=view.root.querySelector('[data-pb-writing-tool="table"]');check(b,'table button');b.click();await wait(()=>view.tool==='table','table mode not entered');};
    const surface=()=>view.surfaces.find(s=>s.page===view.page),send=(name,id,x,y)=>{
@@ -103,7 +103,9 @@ const source=`
      check(beforeH<middleH&&middleH<searchBox().getBoundingClientRect().height,'field unfolds progressively and makes space');
    }else check(!searchBox().getAnimations().length,'reduced motion: no animation');
    term().value='test';term().dispatchEvent(new Event('input',{bubbles:true}));check(!searchBox().getAnimations().length&&document.activeElement===term(),'typing does not replay entrance');
-   searchToggle().click();check(searchBox().hidden&&document.activeElement===searchToggle(),'close restores magnifier focus');
+   searchToggle().click();check(document.activeElement===searchToggle()&&searchToggle().getAttribute('aria-expanded')==='false','close restores magnifier focus');
+   if(matchMedia('(prefers-reduced-motion:no-preference)').matches){const closing=searchBox().getAnimations()[0];check(closing&&searchBox().inert,'collapse is visible but inactive');closing.pause();closing.currentTime=0;const expanded=searchBox().getBoundingClientRect().height;closing.currentTime=65;check(searchBox().getBoundingClientRect().height<expanded,'search visibly collapses');closing.finish();}
+   await wait(()=>searchBox().hidden,'search hidden after exit');
    const papers=[...view.sidebar.querySelectorAll('.pb-side-grid .pb-page-card')],frame=papers[0].getBoundingClientRect(),second=papers[1].getBoundingClientRect();
    check(Math.abs(frame.top-second.top)<1&&second.left>frame.right,'two pages share a thumbnail row');
    const reading=view.page,other=view.book.pages[1],thumb=view.sidebar.querySelectorAll('.pb-side-grid .pb-page-card')[1];const originallyBookmarked=other.bookmark;
@@ -121,6 +123,7 @@ const source=`
    check(swatchMetrics(stickySelected())===inkSize,'selected sticky and ink swatches have identical size, radius, gaps and selection ring');
    const alt=view.contextEl.querySelector('.pb-sticky-swatch[aria-pressed=false]');const altLabel=alt.getAttribute('aria-label');alt.click();await tick();
    check(stickySelected()?.getAttribute('aria-label')===altLabel,'sticky swatches retain their own palette and update selection');
+   view.setTool('lasso');const mode=view.contextEl.querySelector('[data-pb-lasso-type]');check(mode.classList.contains('is-active')&&mode.getAttribute('aria-pressed')==='true','current lasso mode is highlighted in context strip');
    view.setTool(prevTool);
    view.penPanel(sideToggle);const penPane=panel();check(penPane,'pen settings');const advanced=button(penPane,'笔设置');check(advanced,'pen settings submenu');
    const aids=['笔设置','手写辅助','数学助手'].map(name=>button(penPane,name));
@@ -155,7 +158,18 @@ const source=`
    const ordinary=document.body.createDiv('menu'),owned=document.body.createDiv('menu');owned.createSpan('pb-menu-caption');
    check(getComputedStyle(ordinary).animationName!=='pb-popup-enter'&&getComputedStyle(owned).animationName===animation,'only plugin menus have custom motion');ordinary.remove();owned.remove();
    for(let i=0;i<3;i++){rail().children[i].click();check(getComputedStyle(rail()).borderRadius==='14px'&&[...rail().children].every(el=>getComputedStyle(el).borderRadius==='11px'&&getComputedStyle(el).boxShadow==='none'),'concentric 14px rail and inset 11px tab without an uneven shadow');}
-   palette.querySelector('button[aria-label="关闭"]').click();
+   const sampler=()=>palette.querySelector('.pb-eyedropper'),sampleEvent=(name,kind,id,x,y)=>{const s=surface(),r=s.ui.getBoundingClientRect();pointer(s.ui,name,id,r.left+x*r.width/500,r.top+y*r.height/500,.5,kind);};
+   const original=view.color,paper=view.page.color.toUpperCase(),getLens=()=>document.querySelector('.pb-picker-lens');
+   sampler().click();check(palette.isConnected&&sampler().getAttribute('aria-pressed')==='true','palette stays visible and signals sampling');
+   sampleEvent('pointermove','mouse',30,120,140);await wait(()=>getLens()?.querySelector('.pb-picker-label').textContent===paper,'mouse hover samples actual rendered paper');
+   winEscape();check(!getLens()&&view.color===original&&panel()===palette,'Escape cancels sample without closing palette or applying color');
+   sampler().click();sampleEvent('pointerdown','touch',31,138,141);sampleEvent('pointermove','touch',31,142,162);
+   await wait(()=>getLens()?.querySelector('.pb-picker-label').textContent===paper,'touch hold previews');
+   check(view.color===original&&getLens().getBoundingClientRect().bottom<surface().sheet.getBoundingClientRect().top+162*surface().sheet.getBoundingClientRect().height/500,'touch preview above finger; no commit until release');
+   sampleEvent('pointerup','touch',31,142,162);await wait(()=>!view.sampleColor,'release applies');check(view.color.toUpperCase()===paper&&panel()===palette,'touch applies sampled color and retains palette');
+   view.chooseColor(original,false);
+   function winEscape(){document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));}
+   palette.querySelector('button[aria-label="关闭"]').click();if(!reduced){check(palette.isConnected&&palette.inert,'closing palette remains painted, is no longer interactive');const anim=palette.getAnimations().find(a=>!a.animationName);check(anim,'real exit animation');anim.pause();anim.currentTime=80;check(+getComputedStyle(palette).opacity<1,'palette fades before removal');anim.finish();}await wait(()=>!palette.isConnected,'palette removed after exit');
    view.moreMenu();const more=panel();
    const labels=[...more.querySelectorAll('.pb-settings-row>.pb-row-label,.setting-item-name')];
    check(labels.length>15,'real More menu rows');
@@ -212,7 +226,7 @@ const source=`
    surface().ui.dispatchEvent(new MouseEvent('dblclick',{clientX:box.left+125*box.width/500,clientY:box.top+150*box.height/500,bubbles:true}));
    await wait(()=>document.querySelector('.pb-table-dialog textarea'),'existing table opens existing cell editor');
    const dialog=document.querySelector('.pb-table-dialog'),cell=dialog.querySelector('textarea');cell.value='kept';cell.dispatchEvent(new Event('input',{bubbles:true}));
-   button(dialog,'保存').click();await tick();check(o.cells[0][0]==='kept'&&close(o.w,160,.05),'existing editor still saves cell, preserving frame');
+   button(dialog,'保存').click();if(!reduced)check(dialog.inert&&dialog.isConnected,'modal exit before removal');await wait(()=>o.cells?.[0]?.[0]==='kept','editor close commits cells');check(o.cells[0][0]==='kept'&&close(o.w,160,.05),'existing editor still saves cell, preserving frame');
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
 `;

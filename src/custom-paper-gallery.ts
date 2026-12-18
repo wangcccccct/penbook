@@ -1,3 +1,4 @@
+import {markDialog} from './popup-motion';
 import {t} from './i18n';
 import {App,Modal,TFile,Notice} from 'obsidian';
 import {CUSTOM_PAPER_FOLDER,CUSTOM_PAPER_BYTES,CUSTOM_PAPER_FILE_LIMIT,CUSTOM_PAPER_LIMIT,makeCustomPaper,ownedPaper,paperCandidate,paperFileName,renamedPaperFileName,type OwnedPaper} from './custom-paper';
@@ -25,7 +26,7 @@ export class CustomPaperGallery extends Modal{
  private generation=0;
  private memberBusy=false;
  constructor(app:App,private readonly insert:(book:OwnedPaper)=>void|Promise<void>,private readonly valid:()=>boolean){super(app);}
- onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+ onOpen(){markDialog(this);
   this.owner=this.contentEl.ownerDocument;this.titleEl.setText(t("本地纸张图库"));
   const root=this.contentEl;
   root.createEl('p',{text:t("只显示本资料库「Penbook 自定义纸张」里的纸张副本。仅手动导入 PNG、JPEG 或 PDF 第一页；不读取其他笔记。")});

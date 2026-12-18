@@ -1,3 +1,4 @@
+import {markDialog} from './popup-motion';
 import {t} from './i18n';
 import {App,Modal,Platform,SecretComponent} from 'obsidian';
 import {androidInkBase,androidInkHealth,androidInkCapabilities,androidInkRecognizeText,canUseAndroidInk,
@@ -30,7 +31,7 @@ export class AndroidInkSettingsDialog extends Modal{
  private checking=false;
  private draft:AndroidDeviceInkPrefs;
  constructor(app:App,private readonly tools:SettingsTools={}){super(app);this.draft=loadAndroidInkPrefs(app);}
- onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+ onOpen(){markDialog(this);
   this.owner=this.contentEl.ownerDocument;this.owner.addEventListener('visibilitychange',this.onHidden);
   this.titleEl.setText(t("Android ML Kit 伴侣"));
   const root=this.contentEl;
@@ -112,7 +113,7 @@ export class AndroidInkTextDialog extends Modal{
  private current(){
   return this.owner===this.contentEl.ownerDocument&&!this.owner?.hidden&&!this.tools.signal?.aborted&&this.tools.isCurrent();
  }
- onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+ onOpen(){markDialog(this);
   this.owner=this.contentEl.ownerDocument;this.owner.addEventListener('visibilitychange',this.hidden);this.tools.signal?.addEventListener('abort',this.cancel,{once:true});
   this.titleEl.setText(t("Android 本机手写转文字"));
   const root=this.contentEl;

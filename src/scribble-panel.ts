@@ -1,3 +1,4 @@
+import {removeSurface} from './popup-motion';
 import {t} from './i18n';
 import {LIVE_POINT_LIMIT,LIVE_STROKE_LIMIT,type LiveInkPoint,type LiveInkStroke} from './live-ink';
 import {collectLivePoints} from './scribble-capture';
@@ -117,6 +118,6 @@ export class ScribblePanel{
  }
  close(){
   if(this.closed)return;
-  this.closed=true;this.controller?.abort();this.lifecycle.abort();this.root.remove();this.opts.closed();
+  this.closed=true;this.controller?.abort();this.lifecycle.abort();removeSurface(this.root);this.opts.closed();
  }
 }

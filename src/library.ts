@@ -1,3 +1,4 @@
+import {markDialog} from './popup-motion';
 import {clearReadingPositions,explicitReadingOpen,readingPositionsEnabled,setReadingPositionsEnabled} from './reading-position';
 import {t} from './i18n';
 import {isCustomPaperPath} from './custom-paper';
@@ -55,7 +56,7 @@ export class Library extends Modal{
     this.inflight=work;
     try{return await work;}finally{if(this.inflight===work)this.inflight=undefined;}
   }
-  onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+  onOpen(){markDialog(this);
     const epoch=++this.epoch;
     this.modalEl.addClass('pb-library-modal');this.titleEl.setText(t("Penbook · 笔记本"));
     const controls=this.contentEl.createEl('search',{cls:'pb-library-controls'});

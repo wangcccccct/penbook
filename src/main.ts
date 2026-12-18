@@ -1,3 +1,4 @@
+import {markDialog} from './popup-motion';
 import {clearReadingPositions,explicitReadingOpen,readingPositionsEnabled,remapReadingPositions} from './reading-position';
 import {OpenFileIntent,installOpenFileIntents} from './open-file-intent';
 import type {AutoMigrationResult} from './storage-v2/auto-migrate.mjs';
@@ -270,7 +271,7 @@ export const PAPERS=PAPER_NAMES;
 
 class MigrationRecovery extends Modal {
   constructor(private plugin:PenbookPlugin){super(plugin.app);}
-  onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+  onOpen(){markDialog(this);
     this.titleEl.setText(t('恢复中断的笔记本迁移'));
     this.contentEl.createEl('p',{text:t('请输入原路径。只查找这一本的中断记录，不扫描其他文件，也不会覆盖新文件。')});
     const form=this.contentEl.createEl('form'),input=form.createEl('input',{attr:{type:'text',placeholder:'教材/课程.penbook','aria-label':t('原笔记本路径'),required:''}});
@@ -285,7 +286,7 @@ class MigrationRecovery extends Modal {
 }
 class DiagnosticsPanel extends Modal {
   constructor(private plugin:PenbookPlugin){super(plugin.app);}
-  onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+  onOpen(){markDialog(this);
     this.titleEl.setText(t('本地诊断'));
     const counts=issues.snapshot(),keys=(Object.keys(issueLabels) as Issue[]).filter(k=>counts[k]);
     this.contentEl.createEl('p',{text:t('只统计本次启动以来的问题数。不会收集笔记内容、坐标、文件名或路径，也不会自动上传。')});

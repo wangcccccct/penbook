@@ -82,9 +82,9 @@ const source=`
    view.file={path:'photo-fixture.penbook',basename:'photo-fixture'};view.raw=raw=JSON.stringify(view.book);
    view.setTool('lasso');view.selection=new Set([image.id]);view.render();await tick();
    const modal=()=>document.querySelector('.modal');
-   const menu=()=>{const open=document.querySelector('.pb-popover');if(open)open.querySelector('[aria-label="关闭"]')?.click();
+   const menu=()=>{const open=document.querySelector('.pb-popover:not([inert])');if(open)open.querySelector('[aria-label="关闭"]')?.click();
      const more=view.selectionBar.querySelector('[aria-label="更多对象操作"]');check(more,'real lower object toolbar');more.click();
-     return document.querySelector('.pb-popover');};
+     return document.querySelector('.pb-popover:not([inert])');};
    const entry=()=>menu()?.querySelector('[aria-label="校正照片透视"]');
    const button=name=>[...modal().querySelectorAll('button')].find(b=>b.textContent===name);
    const key=(comp,name,shift=false)=>comp.dispatchEvent(new KeyboardEvent('keydown',{key:name,shiftKey:shift,cancelable:true,bubbles:true}));
@@ -120,7 +120,7 @@ const source=`
    check(restored.resource==='original'&&restored.crop.x===.1&&restored.rotation===22&&view.book.resources.original.data===original,'undo restores original crop, asset, rotation');
    restored.locked=true;view.selection=new Set([restored.id]);view.updateSelectionBar();check(!entry(),'locked ordinary image cannot edit');
    restored.locked=false;restored.pdfNative={};view.updateSelectionBar();check(!entry(),'PDF annotation omitted');
-   document.querySelector('.pb-popover')?.querySelector('[aria-label="关闭"]')?.click();
+   document.querySelector('.pb-popover:not([inert])')?.querySelector('[aria-label="关闭"]')?.click();
    await view.onClose();
  };
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));

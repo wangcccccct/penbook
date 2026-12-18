@@ -112,7 +112,7 @@ const source=String.raw`
    const seed=async(...items)=>{view.inlineEditor?.finish(false);view.cancelScribble();bookPage.items=items;view.undoStack=[];view.redoStack=[];view.drawPages();await wait(()=>!!surface()?.visible&&surface().backgroundReady,'surface available');await tick();};
    const layout=o=>scribbleTextGeometry(document,o,surface().vectorInk.textSource(o)??undefined);
    const withPage=(x,y,o)=>scribbleToScreen(x,y,surface().sheet.getBoundingClientRect(),bookPage,o);
-   const blob=()=>document.querySelector('.pb-scribble-panel');
+   const blob=()=>document.querySelector('.pb-scribble-panel:not([inert])');
    const fire=(id,ps,opts={})=>{
      const el=opts.el??surface().ui;
      pointer(el,'pointerdown',id,ps[0].x,ps[0].y,.4,'pen',1000+id*100);

@@ -12,7 +12,7 @@ export function normalizeHighlighterPalette(value:unknown):HighlighterPalette{
     ?[...new Set((list as unknown[]).map(normalizedHex).filter((v):v is string=>v!==undefined))].slice(0,limit):[...fallback];
   return {color:normalizedHex(state.color)??HIGHLIGHTER_COLORS[0],presets:colors(state.presets,HIGHLIGHTER_COLORS,128),history:colors(state.history,[],24)};
 }
-interface PaletteOptions {title?:string;value:string;presets:string[];history:string[];choose:(color:string)=>void;save:()=>void;eyedropper?:()=>void;presetsChanged?:()=>void;extra?:(panel:HTMLElement,close:()=>void)=>void}
+interface PaletteOptions {title?:string;value:string;presets:string[];history:string[];choose:(color:string)=>void;save:()=>void;eyedropper?:(panel:HTMLElement,button:HTMLButtonElement,choose:(color:string)=>void)=>void;cancelEyedropper?:()=>void;presetsChanged?:()=>void;extra?:(panel:HTMLElement,close:()=>void)=>void}
 export function inkPalette(anchor:HTMLElement,options:PaletteOptions){
   popover(anchor,(panel,close)=>{panel.addClass('pb-palette-panel');let tab:'preset'|'custom'|'history'='preset',editing=false,current=options.value;
     const choose=(color:string)=>{current=color;options.value=color;options.history.splice(0,options.history.length,...[color,...options.history.filter(c=>c!==color)].slice(0,24));options.choose(color);options.save();draw();};
@@ -27,8 +27,8 @@ export function inkPalette(anchor:HTMLElement,options:PaletteOptions){
       }else{const grid=panel.createDiv('pb-palette-grid'),colors=tab==='history'?options.history:options.presets;
         for(const color of colors){const b=grid.createEl('button',{cls:'pb-palette-swatch',attr:{title:editing?t("移除预设 {0}",color):color,'aria-label':editing?t("移除预设 {0}",color):color}});b.style.background=color;b.toggleClass('is-active',color.toLowerCase()===options.value.toLowerCase());if(editing)icon(b,'minus',18);else if(color.toLowerCase()===options.value.toLowerCase())pathIcon(b,UI_ICONS.check,18);b.onclick=()=>{if(editing&&tab==='preset'){options.presets.splice(options.presets.indexOf(color),1);options.presetsChanged?.();options.save();draw();}else choose(color);};}
         if(!colors.length)grid.createEl('p',{text:t("还没有颜色历史")});if(tab==='preset')panelIcon(grid,'plus',t("添加颜色"),()=>{tab='custom';draw();});}
-      if(options.eyedropper){const b=panel.createEl('button',{cls:'pb-panel-icon pb-eyedropper',attr:{title:t("从页面吸取颜色"),'aria-label':t("从页面吸取颜色")}});pathIcon(b,UI_ICONS.eyedropper);b.onclick=()=>{close();options.eyedropper?.();};}
+      if(options.eyedropper){const b=panel.createEl('button',{cls:'pb-panel-icon pb-eyedropper',attr:{title:t("从页面吸取颜色"),'aria-label':t("从页面吸取颜色")}});pathIcon(b,UI_ICONS.eyedropper);b.onclick=()=>{if(panel.classList.contains('pb-sampling'))options.cancelEyedropper?.();else options.eyedropper?.(panel,b,choose);};}
       options.extra?.(panel,close);
     };draw();
-  });
+  },()=>options.cancelEyedropper?.());
 }

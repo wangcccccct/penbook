@@ -1,3 +1,4 @@
+import {markDialog} from './popup-motion';
 import {t} from './i18n';
 import {Modal,type App} from 'obsidian';
 import {drawDatedPlanner,makePlanner,plannerOutline,type PlannerLocale,type PlannerOptions,type PlannerWeekStart} from './dated-planner';
@@ -12,7 +13,7 @@ export function datedPlannerWizard(app:App):Promise<Notebook|null>{
   class PlannerDialog extends Modal{
    private result:Notebook|null=null;
    private preview?:PlannerOptions;
-   onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
+   onOpen(){markDialog(this);
     this.titleEl.setText(t("新建手写计划本"));
     const root=this.contentEl;
     root.createEl('p',{text:t("在所选月份生成可直接手写的月历，也可加上有互相跳转链接的周计划。只创建新笔记本，不使用设备日历或网络。")});

@@ -87,7 +87,7 @@ const source=`
    const fixed=label=>view.root.querySelector('[aria-label="'+label+'"]');
    const option=()=>fixed('笔记本与页面选项');
    const openEditor=()=>{
-      option().click();const b=[...document.querySelectorAll('.pb-popover .pb-settings-row')].find(e=>e.textContent==='自定书写工具栏');
+      option().click();const b=[...document.querySelectorAll('.pb-popover:not([inert]) .pb-settings-row')].find(e=>e.textContent==='自定书写工具栏');
       check(b,'fixed options expose editor');b.click();return document.querySelector('.modal');
    };
    const start=center();check(start[0]==='lasso'&&start.length===13&&new Set(start).size===13,'original order, no malformed/duplicate/pinned hide');
@@ -121,7 +121,7 @@ const source=`
    await wait(()=>storage.writes===2,'reset persisted exactly once');
    check(center().join(',')===start.join(',')&&storage.value.writingToolbar.hidden.includes('future-feature'),'default reset preserves newer entries');
    check(fixed('撤销（Ctrl/Cmd+Z）')&&fixed('下一页')&&option(),'fixed controls unaffected');
-   option().click();check([...document.querySelectorAll('.pb-popover .pb-settings-row')].some(e=>e.textContent==='旋转页面'),'rotation remains in fixed options');document.querySelector('.pb-popover [aria-label="关闭"]').click();
+   option().click();check([...document.querySelectorAll('.pb-popover:not([inert]) .pb-settings-row')].some(e=>e.textContent==='旋转页面'),'rotation remains in fixed options');document.querySelector('.pb-popover:not([inert]) [aria-label="关闭"]').click();
    const lock=()=>view.footer.querySelector('[data-pb-zoom-lock]');
    const unlockedPath=lock().querySelector('path').getAttribute('d');
    check(lock().getAttribute('aria-pressed')==='false','default unlocked');
@@ -164,7 +164,7 @@ const source=`
    const lasso=()=>view.toolbar.querySelector('[data-pb-writing-tool="lasso"]');
    const type=()=>view.contextEl.querySelector('button[aria-haspopup=dialog]');
    const glyph=el=>el.querySelector('path')?.getAttribute('d');
-   const visiblePanel=()=>document.querySelector('.pb-popover');
+   const visiblePanel=()=>document.querySelector('.pb-popover:not([inert])');
    const rowNamed=(name)=>[...visiblePanel().querySelectorAll('.pb-settings-row')].find(x=>x.textContent===name);
    const buttons=['手绘套索','矩形框选','多边形套索'];
    const icons=new Set();
@@ -209,7 +209,7 @@ const source=`
    const labelFor=(color,marker)=> (marker?'荧光笔颜色 ':'墨水颜色 ')+color;
    const waitTool=(pen,tool='pen')=>wait(()=>current.pen===pen&&current.tool===tool,'tool selected: '+pen+'/'+tool);
    const choose=(color,marker)=>{const b=button(labelFor(color,marker));check(b,'quick-color slot '+color);b.click();};
-   const panel=()=>document.querySelector('.pb-popover');
+   const panel=()=>document.querySelector('.pb-popover:not([inert])');
    const closePanel=()=>panel()?.querySelector('[aria-label="关闭"]').click();
    const textButton=(txt)=>[...panel().querySelectorAll('button')].find(b=>b.textContent===txt);
    const runKey=async(key,code)=>{current.root.focus();const e=new KeyboardEvent('keydown',{key,code,bubbles:true,cancelable:true});check(current.key(e)&&e.defaultPrevented,'existing shortcut '+key);await tick();};
