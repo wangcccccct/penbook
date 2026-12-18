@@ -3467,7 +3467,15 @@ export class PenbookView extends FileView {
     submenuRow(g,t("更改模板"),()=>templatePicker(anchor,this.page,draft=>{const before=this.snapshot();this.page.paper=draft.paper;this.page.color=draft.color;this.page.width=draft.width;this.page.height=draft.height;this.changed(before);this.render();}),'','palette');row(g,t("前往页面"),act(()=>this.contents()),`1–${this.book.pages.length}`,'next');
     const remove=section(panel,t("清空页面或删除页面"));submenuRow(remove,t("删除特定项目"),act(()=>this.removeItems(anchor)),'','delete');row(remove,t("清除页面"),act(()=>this.clearPage()),'','eraser',true);row(remove,t("删除当前页"),act(()=>this.deletePage()),'','delete',true);
     const settings=section(panel,t("设置"));
-    const withIcon=(setting:Setting,name:IconName)=>{setting.nameEl.addClass('pb-setting-with-icon');setting.nameEl.prepend(icon(setting.nameEl,name));};
+    const withIcon=(setting:Setting,name:IconName)=>{
+      const select=setting.controlEl?.querySelector('select');
+      if(select){
+        select.setAttribute('aria-label',setting.nameEl.textContent??'');
+        const wrap=setting.controlEl.createDiv('pb-more-select');
+        wrap.appendChild(select);dropdownIcon(wrap);
+      }
+      setting.nameEl.addClass('pb-setting-with-icon');setting.nameEl.prepend(icon(setting.nameEl,name));
+    };
     row(settings,t("自定书写工具栏"),act(()=>new WritingToolbarDialog(this.app,this.plugin.settings.writingToolbar,value=>this.applyWritingToolbar(value)).open()),'','settings');
     row(settings,this.pageZoomLocked?t("解锁页面缩放"):t("锁定页面缩放"),act(()=>this.setPageZoomLocked(!this.pageZoomLocked)),'',this.pageZoomLocked?'unlock':'lock');
     row(settings,this.page.locked?t("解锁页面"):t("锁定页面"),()=>{const before=this.snapshot();this.page.locked=!this.page.locked;this.changed(before);this.drawSidebar();this.drawPages();close();},'',this.page.locked?'unlock':'lock');withIcon(toggle(settings,t("显示已解决的便签"),this.plugin.settings.showResolved,v=>{this.plugin.settings.showResolved=v;void this.plugin.saveSettings();this.repaint();}),'sticky');

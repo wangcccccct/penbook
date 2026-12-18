@@ -32,7 +32,7 @@ const stub={name:'obsidian-test',setup:b=>{
       setName(name){this.name=name;this.row.createSpan({text:name});return this;}
       addButton(fn){const input=this.row.createEl('button');const f={setButtonText(v){input.textContent=v;return f;},setCta(){return f;},onClick(v){input.onclick=v;return f;}};fn(f);return this;}
       addText(fn){const inputEl=this.row.createEl('input',{attr:{'aria-label':this.name}});const f={inputEl,setValue(v){inputEl.value=v;return f;},onChange(cb){inputEl.oninput=()=>cb(inputEl.value);return f;}};fn(f);return this;}
-      addDropdown(fn){this.row.empty();this.row.addClass('setting-item');this.nameEl=this.row.createDiv('setting-item-info').createDiv({cls:'setting-item-name',text:this.name});this.row.createDiv('setting-item-control').createEl('select');const b={addOptions(){return b;},setValue(){return b;},onChange(){return b;}};fn(b);return this;}
+      addDropdown(fn){this.row.empty();this.row.addClass('setting-item');this.nameEl=this.row.createDiv('setting-item-info').createDiv({cls:'setting-item-name',text:this.name});this.controlEl=this.row.createDiv('setting-item-control');const select=this.controlEl.createEl('select');const b={addOptions(opts){for(const [value,label] of Object.entries(opts))select.createEl('option',{value,text:label});return b;},setValue(v){select.value=v;return b;},onChange(cb){select.onchange=()=>cb(select.value);return b;}};fn(b);return this;}
       addToggle(fn){this.row.empty();this.row.addClass('setting-item');this.nameEl=this.row.createDiv('setting-item-info').createDiv({cls:'setting-item-name',text:this.name});const button=this.row.createDiv('setting-item-control').createDiv('checkbox-container');const input=button.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
         const field={setValue(value){input.checked=value;button.toggleClass('is-enabled',value);return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
         fn(field);return this;}
@@ -88,6 +88,9 @@ const source=`
    sideToggle.click();await wait(()=>view.sidebar.getBoundingClientRect().width<1,'sidebar closed');
    view.root.querySelector('[aria-label="显示或隐藏页面列表"]').click();await wait(()=>view.sidebar.getBoundingClientRect().width>100,'sidebar opened');
    const nav=(name)=>view.sidebar.querySelector('[aria-label="'+name+'"]');
+   const pageRail=view.sidebar.querySelector('.pb-side-tabs'),pageTab=pageRail.querySelector('[aria-pressed=true]'),outer=pageRail.getBoundingClientRect(),inner=pageTab.getBoundingClientRect(),radius=el=>parseFloat(getComputedStyle(el).borderTopLeftRadius);
+   check(close(inner.left-outer.left,inner.top-outer.top,0.5)&&close(outer.bottom-inner.bottom,inner.top-outer.top,0.5)&&close(radius(pageRail)-radius(pageTab),inner.top-outer.top,0.5),'page tab has concentric outer and inner corners');
+   const thumbStyle=getComputedStyle(view.sidebar.querySelector('.pb-page-card.is-active canvas'));check(thumbStyle.boxShadow.includes('2px')&&thumbStyle.boxShadow.includes('4px'),'active paper has concentric gap and ring');
    nav('目录').click();check(view.sidebar.querySelector('.pb-side-entry,.pb-side-empty'),'contents inside notebook');
    nav('附件').click();check(view.sidebar.querySelector('.pb-side-empty'),'empty attachments');
    nav('页面').click();check(view.sidebar.querySelector('.pb-page-card'),'return to thumbnails');
@@ -142,6 +145,12 @@ const source=`
      const x=r.getBoundingClientRect().left;if(edge===undefined)edge=x;
      check(Math.abs(x-edge)<1,'aligned More menu text: '+label.textContent+' '+x+' vs '+edge);
    }
+   check([...more.querySelectorAll('button.pb-settings-row')].every(el=>getComputedStyle(el).borderRadius==='10px'),'More menu actions have rounded hover geometry');
+   const selects=[...more.querySelectorAll('.pb-more-select select')];
+   check(selects.map(el=>el.getAttribute('aria-label')).join()==='滚动方向,边栏'&&selects.every(el=>el.options.length===2),'native selects with two accessible options each');
+   for(const el of selects){const arrow=el.parentElement.querySelector('svg');check(arrow.getBoundingClientRect().width===13&&getComputedStyle(arrow).pointerEvents==='none'&&getComputedStyle(el).borderTopStyle==='solid','persistent dropdown box and chevron');}
+   const side=selects[1],old=side.value;side.value=old==='right'?'left':'right';side.dispatchEvent(new Event('change'));
+   check(view.plugin.settings.leftHanded===(side.value==='right'),'dropdown still changes sidebar alignment');side.value=old;side.dispatchEvent(new Event('change'));
    more.querySelector('button[aria-label="关闭"]').click();
    for(const strip of [view.toolbar,view.contextEl]){
      const original=strip.style.width;strip.style.width='100px';

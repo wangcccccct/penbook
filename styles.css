@@ -541,3 +541,27 @@
 .pb-icon-list>.pb-settings-row:not(:has(>.pb-leading-icon))>.pb-row-label,
 .pb-icon-list>.setting-item .setting-item-name:not(.pb-setting-with-icon){padding-inline-start:30px}
 .pb-icon-list>.setting-item .pb-setting-with-icon{display:flex;align-items:center;gap:10px}
+
+/* A rounded action highlight extends around the icon without moving its text. */
+.pb-popover.pb-more-panel .pb-settings-group>button.pb-settings-row{
+ box-sizing:border-box;width:calc(100% + 12px);max-width:none;margin-inline:-6px;
+ padding-inline:6px;border-radius:10px
+}
+.pb-more-select{position:relative;display:inline-flex;align-items:center;max-width:100%;color:var(--text-normal)}
+.pb-popover.pb-more-panel .setting-item-control .pb-more-select>select{
+ appearance:none;-webkit-appearance:none;box-sizing:border-box;min-width:74px;
+ min-height:30px;max-width:100%;height:auto;margin:0;padding:4px 28px 4px 10px;
+ border:1px solid var(--background-modifier-border);border-radius:8px;
+ background:var(--background-secondary);color:var(--text-normal);cursor:pointer
+}
+.pb-popover.pb-more-panel .pb-more-select>select:hover{background-color:var(--background-modifier-hover)}
+.pb-more-select>.pb-icon{position:absolute;inset-inline-end:8px;top:50%;transform:translateY(-50%);width:13px;height:13px;pointer-events:none;color:var(--text-muted)}
+
+/* The thumbnail's selection frame follows the paper, not the caption or card. */
+.pb-sidebar .pb-side-grid .pb-page-card.is-active canvas{
+ outline:none;
+ box-shadow:0 0 0 2px var(--background-primary),0 0 0 4px var(--interactive-accent)
+}
+@media(forced-colors:active){
+ .pb-sidebar .pb-side-grid .pb-page-card.is-active canvas{outline:2px solid Highlight;outline-offset:2px;box-shadow:none}
+}
