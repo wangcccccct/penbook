@@ -497,3 +497,27 @@
 .pb-side-filter-wrap{position:relative;display:inline-flex;align-items:center;max-width:calc(100% - 34px);color:var(--text-accent)}
 .pb-sidebar .pb-side-filter-wrap select.pb-side-filter{appearance:none;-webkit-appearance:none;background-image:none;max-width:100%;padding-inline:12px 29px}
 .pb-side-filter-wrap>.pb-icon{position:absolute;inset-inline-end:9px;top:50%;transform:translateY(-50%);width:13px;height:13px;pointer-events:none}
+
+/* Obsidian gives standalone settings a bottom margin and top-aligns their
+   controls. Inside a grouped panel those defaults offset every row in its fill. */
+:is(.pb-popover,.pb-notebook-modal,.pb-library-modal,.pb-table-dialog,.pb-size-dialog,.pb-scribble-panel,.pb-zoom-panel) .setting-item{
+ align-items:center;align-content:center;box-sizing:border-box;margin-block:0
+}
+.pb-popover.pb-tool-panel .pb-settings-group{padding:0}
+.pb-popover.pb-tool-panel .pb-settings-group :is(.setting-item,.pb-settings-row,.pb-slider-setting){
+ box-sizing:border-box;min-height:40px;margin:0;padding:8px 12px;
+ border:0;position:relative
+}
+.pb-popover.pb-tool-panel .pb-settings-group>:is(.setting-item,.pb-settings-row,.pb-slider-setting):not(:last-child)::before{
+ content:"";position:absolute;inset-inline:12px;bottom:0;height:1px;background:var(--background-modifier-border);pointer-events:none
+}
+:is(.pb-popover,.pb-notebook-modal,.pb-library-modal,.pb-table-dialog,.pb-size-dialog,.pb-scribble-panel,.pb-zoom-panel) :is(.setting-item-name,.pb-settings-row>span,.pb-segments button){
+ line-height:1.35
+}
+.pb-popover .pb-settings-group .setting-item-info{margin:0}
+.pb-popover .pb-settings-group .setting-item-control{min-width:0;align-self:center}
+.pb-popover .pb-settings-group .setting-item:has(.checkbox-container){flex-wrap:nowrap;gap:12px}
+.pb-popover .pb-settings-group .setting-item:has(.checkbox-container) .setting-item-control{flex:0 0 auto}
+.pb-popover .pb-settings-group .setting-item-name{overflow-wrap:anywhere}
+.pb-popover .pb-segments button{display:flex;align-items:center;justify-content:center;padding-block:0}
+.pb-popover.pb-tool-panel .pb-section-title{margin-inline:12px}

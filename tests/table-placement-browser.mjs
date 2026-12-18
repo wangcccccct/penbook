@@ -33,8 +33,8 @@ const stub={name:'obsidian-test',setup:b=>{
       addButton(fn){const input=this.row.createEl('button');const f={setButtonText(v){input.textContent=v;return f;},setCta(){return f;},onClick(v){input.onclick=v;return f;}};fn(f);return this;}
       addText(fn){const inputEl=this.row.createEl('input',{attr:{'aria-label':this.name}});const f={inputEl,setValue(v){inputEl.value=v;return f;},onChange(cb){inputEl.oninput=()=>cb(inputEl.value);return f;}};fn(f);return this;}
       addDropdown(fn){const b={addOptions(){return b;},setValue(){return b;},onChange(){return b;}};fn(b);return this;}
-      addToggle(fn){const input=this.row.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
-        const field={setValue(value){input.checked=value;return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
+      addToggle(fn){this.row.empty();this.row.addClass('setting-item');this.row.createDiv('setting-item-info').createDiv({cls:'setting-item-name',text:this.name});const button=this.row.createDiv('setting-item-control').createDiv('checkbox-container');const input=button.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
+        const field={setValue(value){input.checked=value;button.toggleClass('is-enabled',value);return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
         fn(field);return this;}
     }
     export class SecretComponent{} export class FuzzySuggestModal{} export class Menu{items=[];setUseNativeMenu(v){this.native=v;return this;}addSeparator(){return this;}addItem(f){const i={setTitle(s){i.title=s;return i;},setIcon(s){i.icon=s;return i;},setWarning(v){i.warning=v;return i;},onClick(cb){i.click=cb;return i;}};f(i);this.items.push(i);return this;}showAtMouseEvent(){window.menuProbe=this;}} export class TFile{} export class FileSystemAdapter{}
@@ -104,6 +104,17 @@ const source=`
    const again=view.sidebar.querySelector('.pb-side-filter');again.value='all';again.dispatchEvent(new Event('change'));nav('页面概览').click();check(view.sidebar.classList.contains('pb-overview'),'overview opens');view.sidebar.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(!view.sidebar.classList.contains('pb-overview'),'overview dismisses');
    view.penPanel(sideToggle);const penPane=panel();check(penPane,'pen settings');const advanced=button(penPane,'笔设置');check(advanced,'pen settings submenu');advanced.click();
    const pe=getComputedStyle(penPane),back=penPane.querySelector('button[aria-label="返回"]'),exit=penPane.querySelector('button[aria-label="关闭"]');
+   if(document.body.hasAttribute('data-host-css')){
+     const rect=node=>node.getBoundingClientRect(),mid=r=>(r.top+r.bottom)/2;
+     const grp=penPane.querySelector('.pb-settings-group'),rows=[...grp.querySelectorAll('.setting-item')];
+     check(rows.length===4,'four real switch rows');
+     const assertCentered=()=>{const group=rect(grp);for(const row of rows){
+       const r=rect(row),label=rect(row.querySelector('.setting-item-name')),control=rect(row.querySelector('.checkbox-container'));
+       check(close(mid(label),mid(r),1)&&close(mid(control),mid(r),1),'label and switch centered on the row');
+       check(close(label.left-group.left,group.right-control.right,1),'equal insets');
+     }check(close(rect(rows[0]).top,group.top,1)&&close(rect(rows.at(-1)).bottom,group.bottom,1),'no leftover margin within group');};
+     assertCentered();const label=rows[0].querySelector('.setting-item-name'),old=label.textContent;label.textContent='Long translated setting label that needs to take multiple lines instead of displacing the switch';assertCentered();label.textContent=old;
+   }
    check(parseFloat(pe.borderRadius)===14&&[back,exit].every(el=>el&&getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(el).borderRadius==='10px'),'rounded panel and transparent toolbar-radius header buttons');exit.click();
    await press();await wait(()=>surface().backgroundReady,'paper loaded');
    send('pointerdown',1,80,90);send('pointerup',1,80,90);await tick();check(!panel()&&!view.page.items.length&&h()===0,'click created no modal/history');
@@ -150,7 +161,7 @@ const server=createServer(async(req,res)=>{
   if(req.url==='/result'){const chunks=[];for await(const chunk of req)chunks.push(chunk);result(Buffer.concat(chunks).toString());res.end('ok');return;}
   if(req.url==='/test.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.contents);return;}
   if(req.url==='/style.css'){res.setHeader('Content-Type','text/css');res.end(styles);return;}
-  if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><body class="theme-light"><script defer src="/test.js"></script>');return;}
+  if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><body class="theme-light" '+(process.env.PENBOOK_HOST_CSS?'data-host-css':'')+'><script defer src="/test.js"></script>');return;}
   res.writeHead(404).end();
 });
 try{
