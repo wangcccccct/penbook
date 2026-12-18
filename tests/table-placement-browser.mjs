@@ -37,7 +37,7 @@ const stub={name:'obsidian-test',setup:b=>{
         const field={setValue(value){input.checked=value;return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
         fn(field);return this;}
     }
-    export class SecretComponent{} export class FuzzySuggestModal{} export class Menu{items=[];setUseNativeMenu(v){this.native=v;return this;}addSeparator(){return this;}addItem(f){const i={setTitle(s){i.title=s;return i;},setIcon(s){i.icon=s;return i;},onClick(){return i;}};f(i);this.items.push(i);return this;}showAtMouseEvent(){window.menuProbe=this;}} export class TFile{} export class FileSystemAdapter{}
+    export class SecretComponent{} export class FuzzySuggestModal{} export class Menu{items=[];setUseNativeMenu(v){this.native=v;return this;}addSeparator(){return this;}addItem(f){const i={setTitle(s){i.title=s;return i;},setIcon(s){i.icon=s;return i;},setWarning(v){i.warning=v;return i;},onClick(cb){i.click=cb;return i;}};f(i);this.items.push(i);return this;}showAtMouseEvent(){window.menuProbe=this;}} export class TFile{} export class FileSystemAdapter{}
     export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
   `}));
 }};
@@ -93,6 +93,11 @@ const source=`
    nav('页面').click();check(view.sidebar.querySelector('.pb-page-card'),'return to thumbnails');
    const papers=[...view.sidebar.querySelectorAll('.pb-side-grid .pb-page-card')],frame=papers[0].getBoundingClientRect(),second=papers[1].getBoundingClientRect();
    check(Math.abs(frame.top-second.top)<1&&second.left>frame.right,'two pages share a thumbnail row');
+   const reading=view.page,other=view.book.pages[1],thumb=view.sidebar.querySelectorAll('.pb-side-grid .pb-page-card')[1];const originallyBookmarked=other.bookmark;
+   const testMenu=()=>{check(view.page===reading&&view.index===0,'menu must not change displayed page');check(window.menuProbe.items.filter(i=>i.warning).map(i=>i.title).join('|')==='清空页面内容…|删除页面…','destructive items only');};
+   thumb.dispatchEvent(new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true}));testMenu();
+   thumb.querySelector('button').click();testMenu();window.menuProbe.items.find(i=>i.title==='添加书签').click();check(view.page===reading&&other.bookmark&&!reading.bookmark,'context action applies to the other page');window.menuProbe.items.length=0;other.bookmark=originallyBookmarked;view.undoStack.length=0;view.drawSidebar();
+   const synthetic={...other,title:'Calculus · 2',background:{resource:'pdfTest',page:1}};view.book.resources.pdfTest={name:'Calculus.pdf',type:'pdf'};check(view.sidebarPageTitle(synthetic)===''&&view.sidebarPageTitle({...synthetic,title:'积分方法'})==='积分方法','legacy automatic title hidden, manual title retained');delete view.book.resources.pdfTest;
    const pick=view.sidebar.querySelector('.pb-side-filter');pick.value='bookmarks';pick.dispatchEvent(new Event('change'));check(!view.sidebar.querySelector('.pb-page-card'),'bookmark filter');
    const again=view.sidebar.querySelector('.pb-side-filter');again.value='all';again.dispatchEvent(new Event('change'));nav('页面概览').click();check(view.sidebar.classList.contains('pb-overview'),'overview opens');view.sidebar.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(!view.sidebar.classList.contains('pb-overview'),'overview dismisses');
    view.penPanel(sideToggle);const penPane=panel();check(penPane,'pen settings');const advanced=button(penPane,'笔设置');check(advanced,'pen settings submenu');advanced.click();

@@ -44,7 +44,7 @@ export function annotationItems(annotation:PdfAnnotation,p:PDFPageProxy):Item[]{
   }
   return result.map(o=>({...o,pdfAnnotationId:annotation.id,pdfMarkup:{...o.pdfMarkup,subtype:annotation.subtype,contents,author:annotation.title,subject:annotation.subject,lineEndings:annotation.lineEndings},opacity:annotation.opacity??1}));
 }
-export async function importPdfPages(pdf:PDFDocumentProxy,key:string,name:string,book:Notebook):Promise<Page[]>{
+export async function importPdfPages(pdf:PDFDocumentProxy,key:string,_name:string,book:Notebook):Promise<Page[]>{
   const pages:Page[]=[],pending:{page:Page;link:NonNullable<Page['pdfLinks']>[number];dest:unknown}[]=[];
   let archive:AnnotationArchive|undefined;
   const attachment=(await pdf.getAttachments())?.get(ANNOTATION_ATTACHMENT);
@@ -55,7 +55,7 @@ export async function importPdfPages(pdf:PDFDocumentProxy,key:string,name:string
   for(let i=0;i<pdf.numPages;i++){
     const source=await pdf.getPage(i+1);
     try{
-      const vp=source.getViewport({scale:1}),p=newPage('blank');p.width=vp.width;p.height=vp.height;p.title=`${name.replace(/\.pdf$/i,'')} · ${i+1}`;p.background={resource:key,page:i};p.pdfLinks=[];p.pdfAnnotationIds=[];
+      const vp=source.getViewport({scale:1}),p=newPage('blank');p.width=vp.width;p.height=vp.height;p.background={resource:key,page:i};p.pdfLinks=[];p.pdfAnnotationIds=[];
       const text=await source.getTextContent();p.pdfText=text.items.flatMap(t=>'str'in t?[t.str]:[]).join(' ');
       const raw:unknown[]=await source.getAnnotations();
       for(const value of raw){const a=pdfAnnotation(value);if(!a)continue;

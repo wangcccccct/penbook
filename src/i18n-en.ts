@@ -1,5 +1,7 @@
 // English UI strings. Keys are the canonical Simplified Chinese phrases.
 export default {
+  "清空第 {0} 页（可撤销）": "Clear page {0} (undoable)",
+  "删除第 {0} 页（可撤销）": "Delete page {0} (undoable)",
   "自定义行列数": "Custom dimensions",
   "筛选页面": "Filter pages",
   "页面概览": "Page overview",
