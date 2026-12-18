@@ -420,7 +420,7 @@ export class PenbookView extends FileView {
   private drawToolbar(){
     const scroll=this.toolbar.scrollLeft;this.toolbar.empty();this.toolbarLeft.empty();this.toolbarRight.empty();this.historyEl.empty();this.penButtons.clear();
     this.button(this.toolbarLeft,'☰','显示或隐藏页面列表',()=>{this.root.toggleClass('pb-sidebar-hidden',!this.root.hasClass('pb-sidebar-hidden'));this.drawSidebar();this.drawToolbar();},!this.root.hasClass('pb-sidebar-hidden')&&!this.root.hasClass('pb-immersive'));
-    this.button(this.toolbarLeft,t("搜索"),'搜索页面与内容',()=>{this.root.removeClass('pb-sidebar-hidden');this.root.removeClass('pb-immersive');this.sidebarTab='pages';this.drawSidebar();this.drawToolbar();this.sidebar.querySelector('input')?.focus();});
+    this.button(this.toolbarLeft,t("搜索"),'搜索页面与内容',()=>{this.root.removeClass('pb-sidebar-hidden');this.root.removeClass('pb-immersive');this.sidebarTab='pages';this.sidebarSearchOpen=true;this.drawSidebar();this.drawToolbar();this.sidebar.querySelector('input')?.focus();});
     this.button(this.toolbarLeft,'⛶','沉浸模式',()=>{this.root.toggleClass('pb-immersive',!this.root.hasClass('pb-immersive'));this.drawSidebar();this.drawToolbar();},this.root.hasClass('pb-immersive'));
     const layout=toolbarLayout(normalizeToolbar(this.plugin.settings.writingToolbar),this.tool);
     for(const tool of layout){
@@ -980,37 +980,56 @@ export class PenbookView extends FileView {
       else this.drawSidebar();
     }));
   }
+  private sidebarOverview=false;
+  private sidebarFilter:'all'|'bookmarks'|'outline'='all';
+  private sidebarSearchOpen=false;
   private sidebarTab:'pages'|'outline'|'files'='pages';
   private drawSidebar(){
     this.initialAndroidSidebar=undefined;
-    const structure=JSON.stringify([this.sidebarTab,this.sidebarTab==='files'?Object.entries(this.book.resources).map(([k,r])=>[k,r.name]):null,this.sidebarQuery,this.book.pages.map(p=>[p.id,p.title,p.outline,p.locked,p.bookmark,p.width,p.height,p.tags,p.paper,p.color,p.spacing,p.background,p.backgroundRotation])]);
+    const structure=JSON.stringify([this.sidebarOverview,this.sidebarFilter,this.sidebarSearchOpen,this.sidebarTab,this.sidebarTab==='files'?Object.entries(this.book.resources).map(([k,r])=>[k,r.name]):null,this.sidebarQuery,this.book.pages.map(p=>[p.id,p.title,p.outline,p.locked,p.bookmark,p.width,p.height,p.tags,p.paper,p.color,p.spacing,p.background,p.backgroundRotation])]);
     if(!this.sidebarQuery&&this.sidebar===this.sidebarElement&&structure===this.sidebarStructure){this.syncSidebarActive();this.pendingThumbs.add(this.page.id);for(const p of this.book.pages){if(this.store||unloaded(p))continue;const old=this.sidebarItems.get(p.id);if(!old||old.items!==p.items||old.length!==p.items.length){this.pendingThumbs.add(p.id);this.sidebarItems.set(p.id,{items:p.items,length:p.items.length});}}if(this.thumbFrame===undefined)this.thumbFrame=this.contentEl.win.requestAnimationFrame(()=>{this.thumbFrame=undefined;for(const id of this.pendingThumbs)this.thumbPainters.get(id)?.();this.pendingThumbs.clear();});return;}
     this.sidebarStructure=structure;this.sidebarElement=this.sidebar;this.thumbPainters.clear();this.pageCards.clear();this.sidebarPixels.clear();this.sidebarActiveId=this.page.id;this.sidebarItems.clear();this.pendingThumbs.clear();if(this.thumbFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.thumbFrame);this.thumbFrame=undefined;
     this.thumbsController?.abort();this.thumbsController=new AbortController();const signal=this.thumbsController.signal;
     this.thumbObservers.forEach(o=>o.disconnect());this.thumbObservers=[];
     this.thumbEpoch++;const epoch=this.thumbEpoch;this.sidebar.empty();
-    const nav=this.sidebar.createDiv({cls:'pb-side-tabs',attr:{role:'group','aria-label':t("笔记本导航")}});
-    for(const [tab,label,glyph] of [['pages',t("页面"),'sidebar'],['outline',t("目录"),'file'],['files',t("附件"),'image']] as const){
-      const b=nav.createEl('button',{attr:{type:'button','aria-label':label,'aria-pressed':String(this.sidebarTab===tab)}});
-      icon(b,glyph,16);b.createSpan({text:label});b.onclick=()=>{this.sidebarTab=tab;this.drawSidebar();this.sidebar.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true});};
+    this.sidebar.toggleClass('pb-overview',this.sidebarOverview);
+    this.sidebar.onkeydown=e=>{if(e.key==='Escape'&&this.sidebarOverview){e.preventDefault();e.stopPropagation();this.sidebarOverview=false;this.drawSidebar();this.sidebar.querySelector<HTMLButtonElement>('.pb-side-head button')?.focus();}};
+    const top=this.sidebar.createDiv('pb-side-top'),head=top.createDiv('pb-side-head');
+    const mini=(el:HTMLElement,label:string,path:string,fn:()=>void)=>{
+      const b=el.createEl('button',{cls:'clickable-icon pb-side-action',attr:{type:'button','aria-label':label,title:label}});pathIcon(b,path,18);b.onclick=fn;return b;
+    };
+    mini(head,t("页面概览"),this.sidebarOverview?ICONS.fit:ICONS.fullscreen,()=>{this.sidebarOverview=!this.sidebarOverview;this.drawSidebar();}).setAttribute('aria-expanded',String(this.sidebarOverview));
+    const names={pages:t("页面"),outline:t("目录"),files:t("附件")};
+    head.createEl('strong',{text:names[this.sidebarTab]});
+    mini(head,t("关闭"),UI_ICONS.close,()=>{this.sidebarOverview=false;this.root.addClass('pb-sidebar-hidden');this.drawToolbar();this.drawSidebar();this.toolbarLeft.querySelector<HTMLButtonElement>('button')?.focus();});
+    const nav=top.createDiv({cls:'pb-side-tabs',attr:{role:'group','aria-label':t("笔记本导航")}});
+    for(const tab of ['pages','outline','files'] as const){
+      const label=names[tab],b=nav.createEl('button',{attr:{type:'button','aria-label':label,title:label,'aria-pressed':String(this.sidebarTab===tab)}});
+      icon(b,tab==='pages'?'sidebar':tab==='outline'?'file':'image',19);b.onclick=()=>{this.sidebarTab=tab;this.drawSidebar();this.sidebar.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true});};
     }
+    const body=this.sidebar.createDiv('pb-side-body');
     if(this.sidebarTab==='outline'){
       let hits=0;
       this.book.pages.forEach((p,i)=>{const title=p.outline||p.title;if(!title)return;hits++;
-        const b=this.sidebar.createEl('button',{cls:'pb-side-entry',attr:{type:'button'}});icon(b,p.bookmark?'bookmark':'file',16);
+        const b=body.createEl('button',{cls:'pb-side-entry',attr:{type:'button'}});icon(b,p.bookmark?'bookmark':'file',16);
         b.createSpan({text:title});b.createEl('small',{text:String(i+1)});b.onclick=()=>this.goTo(i);});
-      if(!hits)this.sidebar.createEl('p',{cls:'pb-side-empty',text:t("为页面添加大纲标题后，会显示在这里。")});return;
+      if(!hits)body.createEl('p',{cls:'pb-side-empty',text:t("为页面添加大纲标题后，会显示在这里。")});return;
     }
     if(this.sidebarTab==='files'){
       const files=Object.entries(this.book.resources);
       for(const [key,r] of files){
-        const row=this.sidebar.createDiv('pb-side-entry');icon(row,r.type==='pdf'?'pdf':'image',16);row.createSpan({text:r.name});
+        const row=body.createDiv('pb-side-entry');icon(row,r.type==='pdf'?'pdf':'image',16);row.createSpan({text:r.name});
         const index=this.book.pages.findIndex(p=>p.background?.resource===key||!unloaded(p)&&p.items.some(o=>o.resource===key));
         if(index>=0){const go=row.createEl('button',{text:String(index+1),attr:{type:'button','aria-label':t("第 {0} 页",index+1)}});go.onclick=()=>this.goTo(index);}
       }
-      if(!files.length)this.sidebar.createEl('p',{cls:'pb-side-empty',text:t("这本笔记还没有图片或 PDF 附件。")});return;
+      if(!files.length)body.createEl('p',{cls:'pb-side-empty',text:t("这本笔记还没有图片或 PDF 附件。")});return;
     }
-    const search=this.sidebar.createEl('search').createEl('input',{attr:{type:'search',placeholder:t("搜索页面与内容"),'aria-label':t("搜索页面与内容"),value:this.sidebarQuery}});
+    const actions=body.createDiv('pb-side-filters'),pick=actions.createEl('select',{cls:'pb-side-filter',attr:{'aria-label':t("筛选页面")}});
+    for(const [value,label] of [['all',t("全部页面")],['bookmarks',t("已加书签")],['outline',t("已加入目录")]])pick.createEl('option',{value,text:label});
+    pick.value=this.sidebarFilter;pick.onchange=()=>{this.sidebarFilter=pick.value as typeof this.sidebarFilter;this.drawSidebar();};
+    mini(actions,t("搜索页面与内容"),ICONS.search,()=>{this.sidebarSearchOpen=!this.sidebarSearchOpen;if(!this.sidebarSearchOpen)this.sidebarQuery='';this.drawSidebar();if(this.sidebarSearchOpen)this.sidebar.querySelector('input')?.focus();});
+    const searchWrap=body.createEl('search');searchWrap.hidden=!this.sidebarSearchOpen;
+    const search=searchWrap.createEl('input',{attr:{type:'search',placeholder:t("搜索页面与内容"),'aria-label':t("搜索页面与内容"),value:this.sidebarQuery}});
     const filter=()=>{
       this.sidebarQuery=search.value;
       const start=search.selectionStart,end=search.selectionEnd;
@@ -1021,14 +1040,14 @@ export class PenbookView extends FileView {
     };
     search.addEventListener('input',e=>{if(!('isComposing' in e&&e.isComposing))filter();});
     search.addEventListener('compositionend',()=>{if(search.isConnected)filter();});
-    const cards=this.sidebar.createDiv(),query=normalizeQuery(this.sidebarQuery);
+    const query=normalizeQuery(this.sidebarQuery),cards=body.createDiv(query?'pb-side-search-results':'pb-side-grid');
     if(query){
       if(!this.sidebarPageIndex||this.sidebarIndexedBook!==this.book){
         this.sidebarIndexedBook=this.book;
         this.sidebarPageIndex=this.book.pages.map(indexPage);
       }
       const hits=this.sidebarPageIndex.flatMap(p=>{const hit=matchPage(p,query);return hit?[hit]:[];});
-      this.sidebar.createEl('p',{cls:'pb-search-status',text:hits.length?t("{0} 页匹配",hits.length):t("没有匹配的页面。"),attr:{role:'status'}});
+      body.createEl('p',{cls:'pb-search-status',text:hits.length?t("{0} 页匹配",hits.length):t("没有匹配的页面。"),attr:{role:'status'}});
       let limit=40;
       const show=()=>{
         cards.empty();
@@ -1049,14 +1068,17 @@ export class PenbookView extends FileView {
     const thumbnails=new Map<Element,()=>void>(),thumbnailObserver=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){thumbnailObserver.unobserve(entry.target);thumbnails.get(entry.target)?.();thumbnails.delete(entry.target);}},{root:this.sidebar});this.thumbObservers.push(thumbnailObserver);
     const mobileV2=Platform.isMobileApp&&!!this.store,large=mobileV2||this.book.pages.length>256;
     this.book.pages.forEach((p,i)=>{
+      if(this.sidebarFilter==='bookmarks'&&!p.bookmark||this.sidebarFilter==='outline'&&!p.outline&&!p.title)return;
       const card=cards.createDiv('pb-page-card');card.toggleClass('is-active',i===this.index);card.tabIndex=0;card.setAttribute('role','button');card.setAttribute('aria-label',p.title||t("第 {0} 页",i+1));
       this.pageCards.set(p.id,card);
       if(!this.store&&!unloaded(p))this.sidebarItems.set(p.id,{items:p.items,length:p.items.length});
-      const thumbScale=Math.min(96/p.width,512/p.height),thumb=card.createEl('canvas'),thumbWidth=Math.max(1,Math.round(p.width*thumbScale)),thumbHeight=Math.max(1,Math.round(p.height*thumbScale));
+      const thumbScale=Math.min(160/p.width,512/p.height),thumb=card.createEl('canvas'),thumbWidth=Math.max(1,Math.round(p.width*thumbScale)),thumbHeight=Math.max(1,Math.round(p.height*thumbScale));
       if(large){thumb.width=thumb.height=1;thumb.addClass('pb-thumb-lazy');thumb.setCssProps({'--pb-thumb-ratio':thumbWidth+'/'+thumbHeight});}
       else{thumb.width=thumbWidth;thumb.height=thumbHeight;const ctx=thumb.getContext('2d');if(ctx){ctx.save();ctx.scale(thumbScale,thumbScale);this.renderer.paper(ctx,p);ctx.restore();}}
-      card.createSpan({text:`${i+1}. ${p.title||t("未命名页面")}`});if(p.bookmark)icon(card.createSpan({cls:'pb-page-star'}),'bookmark',18);if(p.locked){card.setAttribute('aria-label',t("{0} · 已锁定",p.title||t("第 {0} 页",i+1)));const badge=card.createSpan({cls:'pb-page-lock',attr:{title:t("页面已锁定"),'aria-label':t("页面已锁定")}});icon(badge,'lock',16);}
-      card.onclick=()=>this.goTo(i);card.oncontextmenu=e=>{e.preventDefault();this.goTo(i);this.pageMenu(e);};card.onkeydown=e=>{if(e.key==='Enter')this.goTo(i);};
+      const caption=card.createDiv('pb-thumb-caption');caption.createSpan({text:String(i+1),cls:'pb-folio'});
+      if(p.title)caption.createSpan({text:p.title,cls:'pb-thumb-title'});
+      const more=mini(caption,t("更多页面操作"),ICONS.more,()=>{});more.onclick=e=>{e.stopPropagation();this.goTo(i);this.pageMenu(e);};more.onkeydown=e=>e.stopPropagation();if(p.bookmark)icon(card.createSpan({cls:'pb-page-star'}),'bookmark',18);if(p.locked){card.setAttribute('aria-label',t("{0} · 已锁定",p.title||t("第 {0} 页",i+1)));const badge=card.createSpan({cls:'pb-page-lock',attr:{title:t("页面已锁定"),'aria-label':t("页面已锁定")}});icon(badge,'lock',16);}
+      const visit=()=>{if(this.sidebarOverview){this.sidebarOverview=false;this.drawSidebar();}this.goTo(i);};card.onclick=visit;card.oncontextmenu=e=>{e.preventDefault();this.goTo(i);this.pageMenu(e);};card.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();visit();}};
       card.draggable=true;card.ondragstart=e=>e.dataTransfer?.setData('application/penbook-page',p.id);card.ondragover=e=>{if(e.dataTransfer?.types.includes('application/penbook-page'))e.preventDefault();};card.ondrop=e=>{e.preventDefault();const id=e.dataTransfer?.getData('application/penbook-page'),from=this.book.pages.findIndex(p=>p.id===id);if(from>=0&&from!==i){const before=this.snapshot();const [moved]=this.book.pages.splice(from,1);this.book.pages.splice(i,0,moved);this.index=i;this.changed(before);this.render();}};
       const cardPageId=p.id;
       const paint=()=>void this.run(async()=>{
@@ -1090,7 +1112,7 @@ export class PenbookView extends FileView {
       });
       this.thumbPainters.set(p.id,paint);if(i===this.index)paint();else{thumbnails.set(card,paint);thumbnailObserver.observe(card);}
     });
-    this.button(this.sidebar,t("＋ 添加页面"),'添加页面',()=>this.addPage()).addClass('pb-sidebar-add');
+    const add=cards.createEl('button',{cls:'pb-sidebar-add',attr:{type:'button','aria-label':t("添加页面")}});icon(add,'plus',22);add.createSpan({text:t("添加页面")});add.onclick=()=>void this.run(()=>this.addPage());
   }
   private drawFooter(){
     this.syncPageAudio();
@@ -3390,7 +3412,7 @@ export class PenbookView extends FileView {
       case 'previous-page':this.navigate(-1);break;case 'next-page':this.navigate(1);break;case 'first-page':this.goTo(0);break;case 'last-page':this.goTo(this.book.pages.length-1);break;
       case 'zoom-in':this.setZoom(this.zoom*1.2);break;case 'zoom-out':this.setZoom(this.zoom/1.2);break;case 'zoom-reset':this.setZoom(1);break;case 'fit':this.fit();break;
       case 'thinner':case 'thicker':{const delta=action==='thinner'?-1:1;if(this.tool==='eraser')this.eraserSize=Math.max(2,Math.min(70,this.eraserSize+delta));else this.width=Math.max(.5,Math.min(20,this.width+delta*.5));this.drawContext();break;}
-      case 'search':this.root.removeClass('pb-sidebar-hidden');this.root.removeClass('pb-immersive');this.sidebarTab='pages';this.drawSidebar();this.drawToolbar();this.sidebar.querySelector('input')?.focus();break;
+      case 'search':this.root.removeClass('pb-sidebar-hidden');this.root.removeClass('pb-immersive');this.sidebarTab='pages';this.sidebarSearchOpen=true;this.drawSidebar();this.drawToolbar();this.sidebar.querySelector('input')?.focus();break;
       case 'sidebar':this.root.toggleClass('pb-sidebar-hidden',!this.root.hasClass('pb-sidebar-hidden'));this.drawSidebar();this.drawToolbar();break;
       case 'immersive':this.root.toggleClass('pb-immersive',!this.root.hasClass('pb-immersive'));this.drawSidebar();this.drawToolbar();break;
       case 'reading':this.inlineEditor?.finish(true,true);this.reading=!this.reading;this.drawPages();this.drawToolbar();break;

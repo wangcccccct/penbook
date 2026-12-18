@@ -91,6 +91,13 @@ const source=`
    nav('目录').click();check(view.sidebar.querySelector('.pb-side-entry,.pb-side-empty'),'contents inside notebook');
    nav('附件').click();check(view.sidebar.querySelector('.pb-side-empty'),'empty attachments');
    nav('页面').click();check(view.sidebar.querySelector('.pb-page-card'),'return to thumbnails');
+   const papers=[...view.sidebar.querySelectorAll('.pb-side-grid .pb-page-card')],frame=papers[0].getBoundingClientRect(),second=papers[1].getBoundingClientRect();
+   check(Math.abs(frame.top-second.top)<1&&second.left>frame.right,'two pages share a thumbnail row');
+   const pick=view.sidebar.querySelector('.pb-side-filter');pick.value='bookmarks';pick.dispatchEvent(new Event('change'));check(!view.sidebar.querySelector('.pb-page-card'),'bookmark filter');
+   const again=view.sidebar.querySelector('.pb-side-filter');again.value='all';again.dispatchEvent(new Event('change'));nav('页面概览').click();check(view.sidebar.classList.contains('pb-overview'),'overview opens');view.sidebar.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(!view.sidebar.classList.contains('pb-overview'),'overview dismisses');
+   view.penPanel(sideToggle);const penPane=panel();check(penPane,'pen settings');const advanced=button(penPane,'笔设置');check(advanced,'pen settings submenu');advanced.click();
+   const pe=getComputedStyle(penPane),back=penPane.querySelector('button[aria-label="返回"]'),exit=penPane.querySelector('button[aria-label="关闭"]');
+   check(parseFloat(pe.borderRadius)===14&&[back,exit].every(el=>el&&getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(el).borderRadius==='10px'),'rounded panel and transparent toolbar-radius header buttons');exit.click();
    await press();await wait(()=>surface().backgroundReady,'paper loaded');
    send('pointerdown',1,80,90);send('pointerup',1,80,90);await tick();check(!panel()&&!view.page.items.length&&h()===0,'click created no modal/history');
    send('pointerdown',2,80,90);send('pointermove',2,260,180);await tick();check(isPreview()&&!panel()&&h()===0,'visible provisional frame before release');
@@ -130,13 +137,13 @@ const source=`
  run().then(()=>fetch('/result',{method:'POST',body:'pass'}),e=>fetch('/result',{method:'POST',body:e.stack||String(e)}));
 `;
 const {outputFiles:[bundle]}=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'ts'},write:false,bundle:true,platform:'browser',format:'iife',external:['node:*','fs','path'],loader:{'.svg':'text'},plugins:[stub,pdfWorkerSourcePlugin,await pdfAssetsPlugin()]});
-const styles=await readFile('styles.css','utf8'),dir=await mkdtemp(join(tmpdir(),'penbook-table-place-'));
+const styles=(process.env.PENBOOK_HOST_CSS?await readFile(process.env.PENBOOK_HOST_CSS,'utf8'):'')+'\n'+await readFile('styles.css','utf8'),dir=await mkdtemp(join(tmpdir(),'penbook-table-place-'));
 let result;const done=new Promise(ok=>result=ok);
 const server=createServer(async(req,res)=>{
   if(req.url==='/result'){const chunks=[];for await(const chunk of req)chunks.push(chunk);result(Buffer.concat(chunks).toString());res.end('ok');return;}
   if(req.url==='/test.js'){res.setHeader('Content-Type','text/javascript');res.end(bundle.contents);return;}
   if(req.url==='/style.css'){res.setHeader('Content-Type','text/css');res.end(styles);return;}
-  if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><script defer src="/test.js"></script>');return;}
+  if(req.url==='/'){res.setHeader('Content-Type','text/html');res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/style.css"><body class="theme-light"><script defer src="/test.js"></script>');return;}
   res.writeHead(404).end();
 });
 try{

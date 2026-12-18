@@ -1,5 +1,11 @@
 // English UI strings. Keys are the canonical Simplified Chinese phrases.
 export default {
+  "自定义行列数": "Custom dimensions",
+  "筛选页面": "Filter pages",
+  "页面概览": "Page overview",
+  "已加入目录": "In contents",
+  "已加书签": "Bookmarked",
+  "全部页面": "All pages",
   "这本笔记还没有图片或 PDF 附件。": "This notebook has no image or PDF attachments.",
   "为页面添加大纲标题后，会显示在这里。": "Add an outline title to a page to see it here.",
   "笔记本导航": "Notebook navigation",
