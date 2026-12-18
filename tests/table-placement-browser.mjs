@@ -69,11 +69,20 @@ const source=`
  const run=async()=>{
    let current;const handlers=new Map();
    const app={scope:{},workspace:{on(type,cb){handlers.set(type,cb);},getActiveViewOfType:()=>current},vault:{on:()=>{}},loadLocalStorage:()=>null},content=el('div');
-   content.style.cssText='width:960px;height:770px;--interactive-accent:blue';document.body.append(content);
+   content.style.cssText='width:960px;height:770px;--interactive-accent:blue';const host=el('div',{cls:'workspace-leaf-content'});host.style.display='block';content.classList.add('view-content');host.append(content);document.body.append(host);
+   const status=el('div',{cls:'status-bar',text:'0 条反向链接'});status.style.cssText='position:absolute;left:825px;top:743px;width:135px;height:27px;right:auto;bottom:auto';document.body.append(status);
    const plugin=new PenbookPlugin(app,{value:{},writes:0});await plugin.onload();
    const view=new PenbookView({app,contentEl:content},plugin);current=view;view.valid=true;
    await view.onOpen();
    view.book.pages=[Object.assign(newPage('blank'),{width:500,height:500}),newPage('blank')];view.render();
+   await tick();
+   const footerAt=()=>view.footer.getBoundingClientRect(),controlAt=()=>view.footer.querySelector('[data-pb-zoom-lock]').getBoundingClientRect();
+   check(close(footerAt().bottom,content.getBoundingClientRect().bottom,1),'no host padding strip below the footer');
+   const wide=status.getBoundingClientRect();check(footerAt().top<wide.bottom&&footerAt().bottom>wide.top&&controlAt().right<wide.left,'wide: footer shares a row with native backlinks without covering them');
+   status.style.left='150px';status.style.width='810px';await tick();await tick();
+   check(controlAt().bottom<=status.getBoundingClientRect().top,'long status bar never covers zoom controls');
+   status.hidden=true;status.style.display='none';await tick();await tick();
+   check(view.footer.style.getPropertyValue('--pb-host-status-below')==='0px','hidden native bar does not reserve a blank row');
    const panel=()=>document.querySelector('.pb-popover:not([inert])'),h=()=>view.undoStack.length;
    const button=(el,text)=>[...el.querySelectorAll('button')].find(b=>b.textContent===text);
    const press=async()=>{const b=view.root.querySelector('[data-pb-writing-tool="table"]');check(b,'table button');b.click();await wait(()=>view.tool==='table','table mode not entered');};

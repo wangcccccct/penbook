@@ -144,7 +144,7 @@ export class PenbookView extends FileView {
   private readingSaveTimer?:number;
   private readingSample?:{book:Notebook;file:TFile;epoch:number;mark:ReadingAnchor};
   private pageObservers:IntersectionObserver[]=[];private thumbObservers:IntersectionObserver[]=[];
-  private toolbarLeft!:HTMLElement;private toolbarRight!:HTMLElement;private toolbarScrollWrap!:HTMLElement;private contextRow!:HTMLElement;private toolsObserver?:ResizeObserver;private historyEl!:HTMLElement;
+  private toolbarLeft!:HTMLElement;private toolbarRight!:HTMLElement;private toolbarScrollWrap!:HTMLElement;private contextRow!:HTMLElement;private toolsObserver?:ResizeObserver;private statusBar?:HTMLElement;private historyEl!:HTMLElement;
   private initialAndroidSidebar?:HTMLElement;
   private laserTrail?:{surface:Surface;points:{point:Point;start:boolean}[];releasedAt?:number};private laserFrame?:number;
   private rulerLengthLabel?:HTMLElement;private rulerShown=false;private rulerSnap=true;private rulerPage?:{id:string;guide:Ruler};
@@ -270,7 +270,9 @@ export class PenbookView extends FileView {
     this.registerDomEvent(this.contentEl,'dragover',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();this.root?.addClass('pb-drop');}});
     this.registerDomEvent(this.contentEl,'dragleave',()=>this.root?.removeClass('pb-drop'));
     this.registerDomEvent(this.contentEl,'drop',e=>{this.root?.removeClass('pb-drop');if(e.dataTransfer?.files.length){e.preventDefault();const files=Array.from(e.dataTransfer.files);void this.run(async()=>{for(const f of files)await this.importFile(f);});}});
-    this.resizeObserver=new ResizeObserver(()=>{if(this.zoom<=0)this.fit();this.layoutContextToolbar();this.updateToolbarEdges();this.queueSelectionTools();this.queuePageTracking();this.queueInkHover();});this.resizeObserver.observe(this.contentEl);
+    this.statusBar=doc.querySelector<HTMLElement>('.status-bar')??undefined;
+    this.registerEvent(this.app.workspace.on('layout-change',()=>this.layoutFooter()));
+    this.resizeObserver=new ResizeObserver(()=>{this.layoutFooter();if(this.zoom<=0)this.fit();this.layoutContextToolbar();this.updateToolbarEdges();this.queueSelectionTools();this.queuePageTracking();this.queueInkHover();});this.resizeObserver.observe(this.contentEl);if(this.statusBar)this.resizeObserver.observe(this.statusBar);
     this.register(()=>{this.resizeObserver?.disconnect();this.toolsObserver?.disconnect();});
   }
   async onClose(){this.stopEyedropper?.();await this.saveBeforeClosing();this.finishViewportZoom();this.flushReadingPosition();this.resetReadingPosition();this.notebookLoad++;this.cancelScribble();this.externalScratch?.cancel();this.closePageAudio();rememberAnchor(null);if(this.laserFrame!==undefined)this.contentEl.win.cancelAnimationFrame(this.laserFrame);this.laserFrame=undefined;this.laserTrail=undefined;this.destroyWritingZoom();this.releaseSurfaces();this.thumbsController?.abort();this.undoStack=[];this.redoStack=[];this.snapshots.clear();this.thumbPainters.clear();this.pageCards.clear();this.sidebarPixels.clear();this.sidebarItems.clear();this.pendingThumbs.clear();this.uiTheme=undefined;this.backgroundEraser.stop();this.closed=true;this.renderEpoch++;this.thumbEpoch++;this.pageObservers.forEach(o=>o.disconnect());this.thumbObservers.forEach(o=>o.disconnect());await this.pdfs.clear();await this.releaseNotebookStorage();this.renderer.clear();}
@@ -419,7 +421,7 @@ export class PenbookView extends FileView {
     if(Platform.isAndroidApp&&this.store){this.initialAndroidSidebar=this.sidebar;this.drawPages();}
     else if(Platform.isMobileApp&&this.store){this.drawPages();this.drawSidebar();}
     else{this.drawSidebar();this.drawPages();}
-    this.drawFooter();this.updateSelectionBar();
+    this.drawFooter();this.updateSelectionBar();this.layoutFooter();
     this.queueReadingRestore();
     this.stage.addEventListener('wheel',e=>this.viewportWheel(e),{passive:false});if(scroll)this.contentEl.win.requestAnimationFrame(()=>{if(this.stage?.isConnected){this.stage.scrollLeft=scroll.left;this.stage.scrollTop=scroll.top;}});
   }
@@ -1178,6 +1180,18 @@ export class PenbookView extends FileView {
       this.thumbPainters.set(p.id,paint);if(i===this.index)paint();else{thumbnails.set(card,paint);thumbnailObserver.observe(card);}
     });
     const add=cards.createEl('button',{cls:'pb-sidebar-add',attr:{type:'button','aria-label':t("添加页面")}});icon(add,'plus',22);add.createSpan({text:t("添加页面")});add.onclick=()=>void this.run(()=>this.addPage());
+  }
+  private layoutFooter(){
+    const footer=this.footer;if(!footer?.isConnected)return;
+    const box=footer.getBoundingClientRect(),status=this.statusBar?.getBoundingClientRect();
+    let right=0,below=0;
+    if(status&&status.width&&status.height&&status.left<box.right&&status.right>box.left&&status.top<box.bottom&&status.bottom>box.top){
+      // Normal desktop: share the bottom edge with Obsidian without moving its status bar.
+      // A narrow split or a long native status bar needs a second row, not covered buttons.
+      if(status.left-box.left>=480)right=Math.ceil(box.right-status.left)+6;
+      else below=Math.ceil(Math.min(status.height,box.bottom-status.top));
+    }
+    footer.style.setProperty('--pb-host-status-right',right+'px');footer.style.setProperty('--pb-host-status-below',below+'px');
   }
   private drawFooter(){
     this.syncPageAudio();
