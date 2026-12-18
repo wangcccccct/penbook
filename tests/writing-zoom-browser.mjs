@@ -590,6 +590,21 @@ const source=`
    const heldHighlight=fp.items.at(-1);
    check(heldHighlight.pen==='highlighter'&&heldHighlight.shape==='line'&&heldHighlight.opacity===.3&&!heldHighlight.fill&&!f.surfaces[0].highlightPreview,'shape keeps transparent highlighter outline and temporary blend layer clears');
    f.pen='ballpoint';f.plugin.settings.inkProfiles.ballpoint={...DEFAULT_INK,autoShape:true,fill:true};f.width=4;
+   for(const [index,ry] of [48,39].entries()){
+     const id=801+index,px=275,py=475,rx=48;
+     send('pointerdown',id,px+rx,py);
+     for(let n=1;n<=72;n++){const a=n*Math.PI/36;send('pointermove',id,px+rx*Math.cos(a),py+ry*Math.sin(a));}
+     await wait(()=>f.gesture?.heldShown?.shape==='ellipse','real circle or oval fitted before lifting pen');
+     const initial=f.gesture.heldShown,cx=initial.x+initial.w/2,cy=initial.y+initial.h/2,rad=Math.hypot(px+rx-cx,py-cy);
+     if(index===1)check(initial.w/initial.h>1.1,'imperfect circle exercises the ellipse branch');
+     for(const [k,angle] of [[1,Math.PI/2],[1.45,Math.PI*.76],[.7,Math.PI*1.12]]){
+       send('pointermove',id,cx+rad*k*Math.cos(angle),cy+rad*k*Math.sin(angle));await tick();
+       const o=f.gesture.heldShown;
+       check(close(o.w,initial.w*k,.5)&&close(o.h,initial.h*k,.5)&&close(o.rotation,initial.rotation,.01)&&same([o.x+o.w/2,o.y+o.h/2],[cx,cy]),'held circle scales only with radius; tangential motion cannot rotate or flatten it');
+     }
+     const pose=f.gesture.heldShown;send('pointerup',id,px,py);await tick();
+     check(fp.items.at(-1)===pose,'release commits the last visible proportions');
+   }
    f.setTool('shape');
    const arrowButton=f.contextEl.querySelector('[aria-label="箭头"]');
    check(!!arrowButton,'manual arrow still reachable');arrowButton.click();await tick();

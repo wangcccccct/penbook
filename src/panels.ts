@@ -1,3 +1,4 @@
+import {slidingSegments} from './segmented-control';
 import {t} from './i18n';
 import { Setting } from 'obsidian';
 import { icon, pathIcon, IconName, UI_ICONS } from './icons';
@@ -55,7 +56,11 @@ export function widthSlider(parent:HTMLElement,label:string,value:number,min:num
   set(value);
   return {range,set};
 }
-export function segments<T extends string>(parent:HTMLElement,options:[T,string][],active:T,change:(value:T)=>void){const bar=parent.createDiv('pb-segments');for(const[value,label]of options){const b=bar.createEl('button',{text:label,attr:{'aria-pressed':String(active===value)}});b.toggleClass('is-active',active===value);b.onclick=()=>{for(const child of bar.querySelectorAll('button')){child.toggleClass('is-active',child===b);child.setAttribute('aria-pressed',String(child===b));}change(value);};}return bar;}
+export function segments<T extends string>(parent:HTMLElement,options:[T,string][],active:T,change:(value:T)=>void){
+  const bar=parent.createDiv('pb-segments');
+  for(const[,label]of options)bar.createEl('button',{text:label,attr:{type:'button'}});
+  slidingSegments(parent,bar,options.findIndex(([v])=>v===active),i=>change(options[i][0]));return bar;
+}
 export function cards<T extends string>(parent:HTMLElement,options:{value:T;label:string;path?:string;preview?:(el:HTMLElement)=>void}[],active:T,change:(value:T)=>void){
   const grid=parent.createDiv(options.length===2?'pb-choice-cards pb-choice-cards-two':'pb-choice-cards');for(const option of options){const b=grid.createEl('button',{attr:{'aria-label':option.label,'aria-pressed':String(active===option.value)}});b.toggleClass('is-active',active===option.value);if(option.path)pathIcon(b,option.path,30);option.preview?.(b);b.createSpan({text:option.label});b.onclick=()=>{for(const child of grid.querySelectorAll('button')){child.toggleClass('is-active',child===b);child.setAttribute('aria-pressed',String(child===b));}change(option.value);};}return grid;
 }

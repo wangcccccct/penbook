@@ -87,12 +87,30 @@ const source=`
    const sideToggle=view.root.querySelector('[aria-label="显示或隐藏页面列表"]');check(sideToggle,'sidebar toggle');
    sideToggle.click();await wait(()=>view.sidebar.getBoundingClientRect().width<1,'sidebar closed');
    view.root.querySelector('[aria-label="显示或隐藏页面列表"]').click();await wait(()=>view.sidebar.getBoundingClientRect().width>100,'sidebar opened');
+   const sb=view.stage,firstSheet=surface().sheet,firstRect=()=>firstSheet.getBoundingClientRect(),overlay=()=>view.contextRow.getBoundingClientRect();
+   const oldHeight=content.style.height;content.style.height='360px';await tick();sb.scrollTop=0;
+   check(firstRect().top>=overlay().bottom&&overlay().top>=sb.getBoundingClientRect().top,'first sheet starts below floating tools');
+   const initialY=firstRect().top,toolY=overlay().top;sb.scrollTop=110;await tick();
+   check(sb.scrollTop>=64&&firstRect().top<overlay().bottom&&close(overlay().top,toolY,1)&&close(initialY-firstRect().top,sb.scrollTop,1),'paper scrolls freely under stationary tools');
+   const was=view.tool;view.setTool('hand');await tick();
+   const sheet=firstRect(),bar=overlay(),x=Math.max(sheet.left+2,bar.left+bar.width*.55),y=bar.top+bar.height/2;
+   check(view.contextWrap.getBoundingClientRect().height===0&&document.elementFromPoint(x,y)?.closest('.pb-sheet')===firstSheet,'hand hits the paper through empty toolbar area');
+   view.setTool(was);content.style.height=oldHeight;sb.scrollTop=0;await tick();
    const nav=(name)=>view.sidebar.querySelector('[aria-label="'+name+'"]');
    const pageRail=view.sidebar.querySelector('.pb-side-tabs'),pageTab=pageRail.querySelector('[aria-pressed=true]'),outer=pageRail.getBoundingClientRect(),inner=pageTab.getBoundingClientRect(),radius=el=>parseFloat(getComputedStyle(el).borderTopLeftRadius);
    check(close(inner.left-outer.left,inner.top-outer.top,0.5)&&close(outer.bottom-inner.bottom,inner.top-outer.top,0.5)&&close(radius(pageRail)-radius(pageTab),inner.top-outer.top,0.5),'page tab has concentric outer and inner corners');
    const thumbStyle=getComputedStyle(view.sidebar.querySelector('.pb-page-card.is-active canvas'));check(thumbStyle.boxShadow.includes('2px')&&thumbStyle.boxShadow.includes('4px'),'active paper has concentric gap and ring');
-   nav('目录').click();check(view.sidebar.querySelector('.pb-side-entry,.pb-side-empty'),'contents inside notebook');
-   nav('附件').click();check(view.sidebar.querySelector('.pb-side-empty'),'empty attachments');
+   const testSlide=(host,from,b,interrupt=false)=>{
+     const old=host().querySelector('.pb-segment-indicator'),start=old.getBoundingClientRect().left-host().getBoundingClientRect().left;b.click();
+     const bar=host(),pill=bar.querySelector('.pb-segment-indicator'),target=bar.querySelector('[aria-pressed=true]'),end=target.getBoundingClientRect().left-bar.getBoundingClientRect().left;
+     if(matchMedia('(prefers-reduced-motion:reduce)').matches){check(!pill.getAnimations().length&&close(pill.getBoundingClientRect().left,target.getBoundingClientRect().left,1),'reduced motion selects directly');return;}
+     const a=pill.getAnimations()[0];check(a,from+' starts sliding');a.pause();a.currentTime=0;const pos=()=>pill.getBoundingClientRect().left-bar.getBoundingClientRect().left;
+     check(close(pos(),start,1),from+' starts at previous visible position');a.currentTime=65;
+     check(pos()>Math.min(start,end)&&pos()<Math.max(start,end),from+' visibly moves between the two choices');if(!interrupt){a.finish();check(close(pos(),end,1),'indicator lines up with selected button');}
+   };
+   const sideRail=()=>view.sidebar.querySelector('.pb-side-tabs');
+   testSlide(sideRail,'sidebar',nav('目录'),true);check(view.sidebar.querySelector('.pb-side-entry,.pb-side-empty'),'contents inside notebook');
+   testSlide(sideRail,'interrupted sidebar',nav('附件'));check(view.sidebar.querySelector('.pb-side-empty'),'empty attachments');
    nav('页面').click();check(view.sidebar.querySelector('.pb-page-card'),'return to thumbnails');
    const searchToggle=()=>view.sidebar.querySelector('[data-pb-search-toggle]'),searchBox=()=>view.sidebar.querySelector('search'),term=()=>searchBox().querySelector('input');
    searchToggle().click();check(searchToggle().getAttribute('aria-expanded')==='true'&&document.activeElement===term(),'page search opens focused');
@@ -157,7 +175,7 @@ const source=`
    check(getComputedStyle(palette).animationName===animation,'palette movement follows motion preference');
    const ordinary=document.body.createDiv('menu'),owned=document.body.createDiv('menu');owned.createSpan('pb-menu-caption');
    check(getComputedStyle(ordinary).animationName!=='pb-popup-enter'&&getComputedStyle(owned).animationName===animation,'only plugin menus have custom motion');ordinary.remove();owned.remove();
-   for(let i=0;i<3;i++){rail().children[i].click();check(getComputedStyle(rail()).borderRadius==='14px'&&[...rail().children].every(el=>getComputedStyle(el).borderRadius==='11px'&&getComputedStyle(el).boxShadow==='none'),'concentric 14px rail and inset 11px tab without an uneven shadow');}
+   for(let i=0;i<3;i++){if(i>0)testSlide(rail,'palette',rail().children[i]);check(getComputedStyle(rail()).borderRadius==='14px'&&[...rail().children].every(el=>getComputedStyle(el).borderRadius==='11px'&&getComputedStyle(el).boxShadow==='none'),'concentric 14px rail and inset 11px tab without an uneven shadow');}
    const sampler=()=>palette.querySelector('.pb-eyedropper'),sampleEvent=(name,kind,id,x,y)=>{const s=surface(),r=s.ui.getBoundingClientRect();pointer(s.ui,name,id,r.left+x*r.width/500,r.top+y*r.height/500,.5,kind);};
    const original=view.color,paper=view.page.color.toUpperCase(),getLens=()=>document.querySelector('.pb-picker-lens');
    sampler().click();check(palette.isConnected&&sampler().getAttribute('aria-pressed')==='true','palette stays visible and signals sampling');

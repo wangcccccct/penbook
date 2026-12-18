@@ -31,9 +31,11 @@ const stub={name:'obsidian-test',setup:b=>{
     export class Setting{
       constructor(host){this.row=host.createDiv();}
       setName(name){this.name=name;this.row.createSpan({text:name});return this;}
-      addDropdown(fn){const b={addOptions(){return b;},setValue(){return b;},onChange(){return b;}};fn(b);return this;}
-      addToggle(fn){const input=this.row.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
-        const field={setValue(value){input.checked=value;return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
+      addButton(fn){const input=this.row.createEl('button');const f={setButtonText(v){input.textContent=v;return f;},setCta(){return f;},onClick(v){input.onclick=v;return f;}};fn(f);return this;}
+      addText(fn){const inputEl=this.row.createEl('input',{attr:{'aria-label':this.name}});const f={inputEl,setValue(v){inputEl.value=v;return f;},onChange(cb){inputEl.oninput=()=>cb(inputEl.value);return f;}};fn(f);return this;}
+      addDropdown(fn){this.row.empty();this.row.addClass('setting-item');this.nameEl=this.row.createDiv('setting-item-info').createDiv({cls:'setting-item-name',text:this.name});this.controlEl=this.row.createDiv('setting-item-control');const select=this.controlEl.createEl('select');const b={addOptions(opts){for(const [value,label] of Object.entries(opts))select.createEl('option',{value,text:label});return b;},setValue(v){select.value=v;return b;},onChange(cb){select.onchange=()=>cb(select.value);return b;}};fn(b);return this;}
+      addToggle(fn){this.row.empty();this.row.addClass('setting-item');this.nameEl=this.row.createDiv('setting-item-info').createDiv({cls:'setting-item-name',text:this.name});const button=this.row.createDiv('setting-item-control').createDiv('checkbox-container');const input=button.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
+        const field={setValue(value){input.checked=value;button.toggleClass('is-enabled',value);return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
         fn(field);return this;}
     }
     export class SecretComponent{} export class FuzzySuggestModal{} export class Menu{} export class TFile{} export class FileSystemAdapter{}

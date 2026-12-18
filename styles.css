@@ -150,7 +150,7 @@
 
 /* Keep the contextual tools full width on small mobile panes. */
 @media screen {
-  .pb-root>.pb-context-row.pb-context-stacked:not(.pb-context-row-hidden){
+  .pb-root .pb-context-row.pb-context-stacked:not(.pb-context-row-hidden){
     display:grid;grid-template-columns:minmax(0,1fr);row-gap:4px;
     height:auto;min-height:0;padding-block:3px;
     padding-left:max(8px,env(safe-area-inset-left,0px));
@@ -595,3 +595,28 @@
 .pb-picker-glass canvas{width:66px;height:66px;image-rendering:pixelated}
 .pb-picker-reticle{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:8px;height:8px;border:1px solid #fff;box-shadow:0 0 0 1px #151515;box-sizing:border-box}
 .pb-picker-label{padding:1px 6px;border-radius:var(--radius-s);color:var(--text-normal);background:var(--background-primary);font:11px var(--font-monospace);box-shadow:var(--shadow-s)}
+
+/* Only the controls float. The paper scrolls underneath; the one leading inset
+   belongs to the scrollable document, not to the fixed chrome. */
+.pb-stage-frame{position:relative;display:flex;flex:1 1 0;min-width:0;min-height:0;--pb-tool-extent:48px}
+@media screen{
+ .pb-stage-frame>.pb-context-row{position:absolute;inset:0 0 auto;z-index:7;pointer-events:none;background:none}
+ .pb-stage-frame>.pb-context-row :is(.pb-context-wrap,.pb-history){pointer-events:auto}
+ .pb-stage-frame>.pb-stage{padding-block-start:calc(8px + var(--pb-tool-extent))}
+ .pb-stage-frame .pb-sheet:first-child{scroll-margin-block-start:calc(8px + var(--pb-tool-extent))}
+ .pb-bottom .pb-stage-frame>.pb-context-row{inset:auto 0 0}
+ .pb-bottom .pb-stage-frame>.pb-stage{padding-block-start:8px;padding-block-end:calc(8px + var(--pb-tool-extent))}
+ .pb-bottom .pb-stage-frame .pb-sheet:first-child{scroll-margin-block-start:8px}
+}
+
+/* Text and icons stay still; one separate, inset surface glides underneath. */
+.pb-side-top .pb-side-tabs.pb-sliding-segments,.pb-popover .pb-segments.pb-sliding-segments{
+ display:grid;grid-template-columns:repeat(var(--pb-segment-count),minmax(0,1fr));align-items:stretch;isolation:isolate
+}
+.pb-sliding-segments>button,.pb-sliding-segments>.pb-segment-indicator{grid-row:1}
+.pb-side-top .pb-side-tabs.pb-sliding-segments>button,.pb-popover[role=dialog] .pb-segments.pb-sliding-segments>button{
+ z-index:1;background:transparent;box-shadow:none
+}
+.pb-sliding-segments>.pb-segment-indicator{
+ z-index:0;pointer-events:none;background:var(--background-primary);border-radius:calc(var(--pb-segment-outline,14px) - var(--pb-segment-inset,3px))
+}

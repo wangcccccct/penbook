@@ -19,7 +19,7 @@ for(const shape of cases){
   assert.deepEqual(resizeHandleAt(f,start,axes,4),h);
   if(Math.hypot(start[0]-f.cx,start[1]-f.cy)<=held.dead)continue;
   for(const n of [.5,1.8,.001]){
-   const desired=h.axis==='width'?[n,1]:h.axis==='height'?[1,n]:[n,n],pt=movedResizeHandle(f,h,desired);
+   const desired=shape.shape==='ellipse'?[n,n]:h.axis==='width'?[n,1]:h.axis==='height'?[1,n]:[n,n],pt=movedResizeHandle(f,h,desired);
    const got=moveHeldShape(held,[...pt,.5]);
    assert.deepEqual(got.marker,pt);
    center(got.shape,f);eq(got.shape.w,shape.w*Math.max(.05,desired[0]));eq(got.shape.h,shape.h*Math.max(.05,desired[1]));
@@ -32,8 +32,8 @@ for(const shape of cases){
   };
   for(const degrees of [28,100,176,192,243,319,355,364,373]){
     const moved=move(1.23,degrees).shape;
-    center(moved,f);eq(moved.w,shape.w*(h.axis==='height'?1:1.23));eq(moved.h,shape.h*(h.axis==='width'?1:1.23));
-    eq(moved.rotation,shape.rotation+(shape.shape==='ellipse'&&!axes?0:degrees%360));assert.strictEqual(moved.points,shape.points);
+    center(moved,f);eq(moved.w,shape.w*(shape.shape==='ellipse'?1.23:h.axis==='height'?1:1.23));eq(moved.h,shape.h*(shape.shape==='ellipse'?1.23:h.axis==='width'?1:1.23));
+    eq(moved.rotation,shape.rotation+(shape.shape==='ellipse'?0:degrees%360));assert.strictEqual(moved.points,shape.points);
   }
   const pos=f.cx-(start[0]-f.cx),neg=f.cy-(start[1]-f.cy);
   const across=startHeldShape(shape,[...start,.5]);
@@ -72,7 +72,7 @@ assert.equal(curves.length,8);assert.deepEqual(curves.at(-1).slice(4),smooth.poi
 for(const [i,p] of edited.entries()){eq(p[0],original[i][0]+(i===5?17:0));eq(p[1],original[i][1]-(i===5?18:0));}
 const rotateState=startHeldShape(ellipse,[f.cx,f.cy+ellipse.h,.5]);
 const rotated=moveHeldShape(rotateState,[f.cx-ellipse.h,f.cy,.5]).shape;
-center(rotated,f);eq(rotated.rotation,ellipse.rotation+90);eq(rotated.width,ellipse.width);
+center(rotated,f);eq(rotated.rotation,ellipse.rotation);eq(rotated.width,ellipse.width);
 const world=(f,x,y)=>[f.cx+x*Math.cos(f.angle)-y*Math.sin(f.angle),f.cy+x*Math.sin(f.angle)+y*Math.cos(f.angle)];
 for(const angle of [0,22,45,90,121]){
  const ordinary=make('rectangle',100,65,angle),f=objectFrame(ordinary);

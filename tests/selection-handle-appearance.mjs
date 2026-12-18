@@ -73,7 +73,9 @@ const source=`
    const view=new PenbookView({app,contentEl:content},plugin);view.drawSidebar=()=>{};view.valid=true;
    const page=view.book.pages[0];Object.assign(page,{width:560,height:480,paper:'blank'});
    const object={...item('shape',120,110,80,80,'#448afb'),shape:'rectangle',width:3,rotation:32};
-   page.items.push(object);view.tool='lasso';view.render();
+   page.items.push(object);view.tool='lasso';
+   let saved=JSON.stringify(view.book);view.raw=saved;view.file={path:'handles.penbook',basename:'handles'};
+   app.vault.process=async(_file,update)=>{saved=update(saved);};view.render();
    view.selection=new Set([object.id]);view.updateSelectionBar();
    const match=(v,w,tol=.0001)=>Math.abs(v-w)<=tol;
    const armed=async(w,h,z,sideDots,cornerSize)=>{

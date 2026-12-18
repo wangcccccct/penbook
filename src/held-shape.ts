@@ -3,6 +3,7 @@ import {axisResizable,objectFrame,resizeHandleAt,resizeFromFrame,resizedShapeWid
 
 type XY=[number,number];
 type Hold= {kind:'line';shape:Item;anchor:XY;tip:XY;grab:XY}
+  | {kind:'radial';shape:Item;frame:ResizeFrame;radius:number;dead:number}
   | {kind:'center';shape:Item;frame:ResizeFrame;axis:ResizeHandle['axis'];radius:number;dead:number;bearing?:XY;angle:number};
 const supported=new Set(['line','arrow','triangle','ellipse','rectangle']);
 const vector=(f:ResizeFrame,p:Point):XY=>[p[0]-f.cx,p[1]-f.cy];
@@ -24,10 +25,13 @@ export function startHeldShape(shape:Item,point:Point,zoom=1):Hold|undefined{
   }
   const frame=objectFrame(shape),v=vector(frame,point),r=length(v);
   if(!Number.isFinite(r))return;
-  const handle=resizeHandleAt(frame,[point[0],point[1]],axisResizable(shape));
-  if(!handle)return;
   // A small screen-space dead zone keeps the angle from flipping at the pivot.
   const dead=Math.min(3/zoom,Math.hypot(shape.w,shape.h)*.08);
+  // A slightly imperfect hand-drawn circle can fit as an ellipse. While the pen
+  // is still down, preserve the fitted proportions and orientation in either case.
+  if(shape.shape==='ellipse')return {kind:'radial',shape,frame,radius:r>dead?r:0,dead};
+  const handle=resizeHandleAt(frame,[point[0],point[1]],axisResizable(shape));
+  if(!handle)return;
   return {kind:'center',shape,frame,axis:handle.axis,radius:r>dead?r:0,dead,bearing:r>dead?v:undefined,angle:0};
 }
 
@@ -52,12 +56,18 @@ export function moveHeldShape(state:Hold,point:Point):{shape:Item;marker:XY}|und
     return {marker,shape:{...shape,x,y,w,h,bw:w,bh:h,rotation:0,...resizedShapeWidth(shape,w,h,oldLength>1e-9?newLength/oldLength:1),
       points:[[anchor[0]-x,anchor[1]-y,.5],[bx-x,by-y,.5]]}};
   }
+  if(state.kind==='radial'){
+    const {shape,frame}=state,marker:XY=[point[0],point[1]],r=length(vector(frame,point));
+    if(!Number.isFinite(r))return;
+    if(!state.radius&&r>state.dead)state.radius=r;
+    const scale=state.radius?Math.min(20,Math.max(.05,r/state.radius)):1;
+    if(Math.abs(scale-1)<1e-10)return {shape,marker};
+    return {marker,shape:{...shape,...resizeFromFrame(shape,frame,[scale,scale]),...resizedShapeWidth(shape,shape.w*scale,shape.h*scale)}};
+  }
   const {shape,frame,axis,dead,bearing}=state,marker:XY=[point[0],point[1]],v=vector(frame,point),r=length(v);
   if(!Number.isFinite(r))return;
   if(!state.radius&&r>dead)state.radius=r;
-  // Handwritten circles have no directional handle while the pen is down.
-  const circle=shape.shape==='ellipse'&&!axisResizable(shape);
-  if(circle||r<=dead)state.bearing=undefined;
+  if(r<=dead)state.bearing=undefined;
   else{
     if(bearing&&!crossesPivot(bearing,v,dead)){
       const turn=Math.atan2(bearing[0]*v[1]-bearing[1]*v[0],dot(bearing,v));
