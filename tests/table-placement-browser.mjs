@@ -78,6 +78,7 @@ const source=`
    await tick();
    const footerAt=()=>view.footer.getBoundingClientRect(),controlAt=()=>view.footer.querySelector('[data-pb-zoom-lock]').getBoundingClientRect();
    check(close(footerAt().bottom,content.getBoundingClientRect().bottom,1),'no host padding strip below the footer');
+   check(close(view.toolbarWrap.getBoundingClientRect().top,content.getBoundingClientRect().top,1),'no host padding strip above the top toolbar');
    const wide=status.getBoundingClientRect();check(footerAt().top<wide.bottom&&footerAt().bottom>wide.top&&controlAt().right<wide.left,'wide: footer shares a row with native backlinks without covering them');
    status.style.left='150px';status.style.width='810px';await tick();await tick();
    check(controlAt().bottom<=status.getBoundingClientRect().top,'long status bar never covers zoom controls');

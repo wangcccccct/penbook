@@ -1,6 +1,6 @@
 .pb-view-content{padding:0}
 /* Obsidian's generic leaf padding reserves a second, empty row below our footer. */
-.workspace-leaf-content .view-content.pb-view-content{padding-block-end:var(--safe-area-inset-bottom,0px)}
+.workspace-leaf-content .view-content.pb-view-content{padding-block-start:0;padding-block-end:var(--safe-area-inset-bottom,0px)}
 .pb-root .pb-footer{padding-right:max(var(--pb-footer-inline,12px),var(--pb-host-status-right,0px));padding-bottom:calc(5px + var(--pb-host-status-below,0px))}
 .pb-root{height:100%;display:flex;flex-direction:column;background:var(--background-secondary);color:var(--text-normal);overflow:hidden;--pb-accent:var(--interactive-accent)}
 .pb-toolbar-wrap{position:relative;flex:none;min-width:0;z-index:3;background:var(--background-primary);border-bottom:1px solid var(--background-modifier-border)}.pb-toolbar{display:flex;align-items:center;gap:5px;padding:9px 12px;flex-wrap:nowrap;background:var(--background-primary);overflow-x:auto;overflow-y:hidden;touch-action:pan-x;overscroll-behavior-x:contain}.pb-toolbar>*{flex-shrink:0}.pb-toolbar-wrap::before,.pb-toolbar-wrap::after{content:"";position:absolute;top:0;bottom:0;width:32px;z-index:4;pointer-events:none;opacity:0}.pb-toolbar-wrap::before{left:0;background:linear-gradient(to right,var(--background-primary),transparent)}.pb-toolbar-wrap::after{right:0;background:linear-gradient(to left,var(--background-primary),transparent)}.pb-toolbar-wrap.pb-overflow-left::before,.pb-toolbar-wrap.pb-overflow-right::after{opacity:1}
