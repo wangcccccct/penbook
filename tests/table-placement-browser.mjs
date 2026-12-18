@@ -115,6 +115,13 @@ const source=`
    const synthetic={...other,title:'Calculus · 2',background:{resource:'pdfTest',page:1}};view.book.resources.pdfTest={name:'Calculus.pdf',type:'pdf'};check(view.sidebarPageTitle(synthetic)===''&&view.sidebarPageTitle({...synthetic,title:'积分方法'})==='积分方法','legacy automatic title hidden, manual title retained');delete view.book.resources.pdfTest;
    const pick=view.sidebar.querySelector('.pb-side-filter'),chevron=pick.parentElement.querySelector('svg');check(chevron?.getBoundingClientRect().width===13&&getComputedStyle(chevron).pointerEvents==='none','permanent filter chevron does not intercept clicks');pick.value='bookmarks';pick.dispatchEvent(new Event('change'));check(!view.sidebar.querySelector('.pb-page-card'),'bookmark filter');
    const again=view.sidebar.querySelector('.pb-side-filter');again.value='all';again.dispatchEvent(new Event('change'));nav('页面概览').click();check(view.sidebar.classList.contains('pb-overview'),'overview opens');view.sidebar.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(!view.sidebar.classList.contains('pb-overview'),'overview dismisses');
+   const swatchMetrics=b=>{const r=b.getBoundingClientRect(),c=getComputedStyle(b);return [r.width,r.height,c.borderRadius,c.marginInlineStart,c.marginInlineEnd,c.outlineWidth,c.outlineOffset].join();};
+   const inkSwatch=view.contextEl.querySelector('.pb-color-swatch.pb-color-selected'),inkSize=swatchMetrics(inkSwatch),prevTool=view.tool;
+   view.setTool('sticky');const stickySelected=()=>view.contextEl.querySelector('.pb-sticky-swatch[aria-pressed=true]');
+   check(swatchMetrics(stickySelected())===inkSize,'selected sticky and ink swatches have identical size, radius, gaps and selection ring');
+   const alt=view.contextEl.querySelector('.pb-sticky-swatch[aria-pressed=false]');const altLabel=alt.getAttribute('aria-label');alt.click();await tick();
+   check(stickySelected()?.getAttribute('aria-label')===altLabel,'sticky swatches retain their own palette and update selection');
+   view.setTool(prevTool);
    view.penPanel(sideToggle);const penPane=panel();check(penPane,'pen settings');const advanced=button(penPane,'笔设置');check(advanced,'pen settings submenu');
    const aids=['笔设置','手写辅助','数学助手'].map(name=>button(penPane,name));
    const glyphs=aids.map(b=>b?.querySelector('svg.pb-leading-icon path')?.getAttribute('d'));

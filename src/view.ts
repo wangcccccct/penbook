@@ -591,7 +591,7 @@ export class PenbookView extends FileView {
         }));
         recent.addClass('pb-sticky-shape');pathIcon(recent,TOOLBAR_ICONS.recent,22);
       }
-      for(const color of['#ffa9b4','#ffd0a0','#fff2a8','#b1ef92','#a6e9e7','#cbe1ff','#e7cef4','#f4c7e4','#e2e0d8','#ffffff']){const b=this.button(this.contextEl,'',t("便签颜色 {0}",color),()=>{this.stickyColor=color;this.drawContext();});b.addClass('pb-sticky-swatch');b.style.background=color;b.toggleClass('is-active',this.stickyColor===color);}
+      for(const color of['#ffa9b4','#ffd0a0','#fff2a8','#b1ef92','#a6e9e7','#cbe1ff','#e7cef4','#f4c7e4','#e2e0d8','#ffffff']){const active=this.stickyColor===color;const b=this.button(this.contextEl,'',t("便签颜色 {0}",color),()=>{this.stickyColor=color;this.drawContext();},active);b.addClass('pb-color-swatch','pb-sticky-swatch');b.style.background=color;b.toggleClass('pb-color-selected',active);}
     }else if(['pen','shape','text','link','table','tape'].includes(this.tool)){
       const selected=this.tool==='tape'?this.tapeColor:this.color;
       const current=this.button(this.contextEl,'',this.usingHighlighterPalette?'荧光笔颜色':this.tool==='link'?'链接文字颜色':'笔颜色',()=>this.colorPanel(current));current.addClass('pb-current-color');current.style.background=selected;current.style.color=this.contrast(selected);dropdownIcon(current);
