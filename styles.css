@@ -389,12 +389,7 @@
 .pb-ink-hover[hidden]{display:none}
 @media print{.pb-ink-hover-clip{display:none}}
 
-/* Keep brush disclosures inside the current popover and nib choices content-sized. */
-.pb-inline-section>summary{list-style:none;cursor:pointer}
-.pb-inline-section>summary::-webkit-details-marker{display:none}
-.pb-inline-section>summary .pb-inline-chevron{rotate:-90deg;flex-shrink:0}
-.pb-inline-section[open]>summary .pb-inline-chevron{rotate:0deg}
-.pb-inline-options{padding-inline-start:11px;border-inline-start:2px solid var(--background-modifier-border);margin:0 0 8px 2px}
+/* Keep nib choices content-sized. */
 .pb-popover .pb-choice-cards.pb-nib-cards{display:flex;flex-wrap:wrap;justify-content:center}
 .pb-popover .pb-nib-cards button{min-height:34px;min-width:0;width:auto;padding:6px 13px;border-radius:10px;white-space:nowrap}
 .pb-mm-setting .pb-slider-heading{align-items:center}
@@ -521,3 +516,7 @@
 .pb-popover .pb-settings-group .setting-item-name{overflow-wrap:anywhere}
 .pb-popover .pb-segments button{display:flex;align-items:center;justify-content:center;padding-block:0}
 .pb-popover.pb-tool-panel .pb-section-title{margin-inline:12px}
+
+/* Navigation rows match the existing 14px switch labels. Keep card captions,
+   slider values and headings at their original sizes. */
+.pb-popover.pb-tool-panel .pb-settings-row>span:not(.pb-row-value){font-size:14px}

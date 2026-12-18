@@ -856,7 +856,7 @@ export default {
   "校正照片透视": "Correct photo perspective",
   "斜体": "Italic",
   "写入程序仍在运行，未移除锁": "The writer is still running. The lock was not removed.",
-  "写作辅助": "Writing aids",
+  "手写辅助": "Handwriting aids",
   "新笔记本文件夹": "New notebook folder",
   "新建 Penbook": "New Penbook",
   "新建笔记本": "New notebook",

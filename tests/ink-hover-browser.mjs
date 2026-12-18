@@ -254,21 +254,21 @@ const source=`
    const nib=()=>view.contextEl.querySelector('[aria-label="'+(globalThis.penbookInkTestLocale==='en'?'Highlighter':'荧光笔')+'"]');
    for(const locale of ['zh-CN','en']){
      globalThis.penbookInkTestLocale=locale;view.drawContext();nib().click();await tick();
-     const p=pane(),details=p.querySelector('details.pb-inline-section'),summary=details.querySelector('summary');
-     const options=details.querySelector('.pb-inline-options');
+     const p=pane(),entry=()=>p.querySelector('button[data-pb-align-entry]');
      const caption=locale==='en'?'Draw and align':'绘制并对齐';
-     const counts=[p.querySelectorAll('.pb-settings-group input[type=checkbox]').length,details.querySelectorAll('input[type=checkbox]').length];
-     check(summary.textContent===caption&&!details.open&&counts.join()==='4,2','default disclosure closed; no duplicate switches '+JSON.stringify(counts));
+     check(entry()?.textContent===caption&&!p.querySelector('details')&&p.querySelectorAll('input[type=checkbox]').length===2,'root shows two flow switches and a navigation row');
      for(let loop=0;loop<3;loop++){
-       summary.click();await tick();check(details.open&&pane()===p&&options.getBoundingClientRect().height>0,'open real content in place');
-       check(p.querySelectorAll('details').length===1&&p.querySelectorAll('.pb-settings-group input[type=checkbox]').length===4,'one instance per option');
-       summary.click();await tick();check(!details.open&&details.getBoundingClientRect().height<=summary.getBoundingClientRect().height+2,'repeated click collapses single group');
+       entry().click();await tick();const back=p.querySelector('.pb-panel-header button');
+       check(pane()===p&&p.querySelector('h3').textContent===caption&&!entry()&&!p.querySelector('canvas')&&p.querySelectorAll('input[type=checkbox]').length===2,'alignment is a separate screen with just its two switches');
+       check(document.activeElement===back,'subpage focuses back');
+       back.click();await tick();
+       check(document.activeElement===entry()&&p.querySelector('canvas')&&p.querySelectorAll('input[type=checkbox]').length===2,'back restores page and focus');
      }
      const tipButtons=[...p.querySelectorAll('.pb-nib-cards button')];
      const labels=locale==='en'?['Round tip','Flat tip']:['圆头','平头'];
      check(tipButtons.map(b=>b.textContent).join()===labels.join()&&!p.querySelector('.pb-panel-note'),'nib buttons show names only');
      for(const button of tipButtons){
-       const size=button.getBoundingClientRect(),textSize=button.firstElementChild.getBoundingClientRect();
+       const size=button.getBoundingClientRect(),textSize=button.querySelector("span").getBoundingClientRect();
        check(size.width-textSize.width<36&&size.height<47,'button sized to label '+JSON.stringify({size,textSize}));
      }
      tipButtons[0].click();await wait(()=>view.currentNib==='round','round choice still functional');

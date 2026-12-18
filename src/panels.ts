@@ -1,6 +1,6 @@
 import {t} from './i18n';
 import { Setting } from 'obsidian';
-import { dropdownIcon, icon, pathIcon, IconName, UI_ICONS } from './icons';
+import { icon, pathIcon, IconName, UI_ICONS } from './icons';
 import {mmToDocumentWidth,widthInMm,widthMmNumber} from './pen-width';
 
 export function panelHeader(parent:HTMLElement,title:string,close?:()=>void,back?:()=>void){
@@ -26,12 +26,6 @@ export function toggle(parent:HTMLElement,label:string,value:boolean,change:(val
 export function slider(parent:HTMLElement,label:string,value:number,min:number,max:number,step:number,change:(value:number)=>void,format=(n:number)=>`${Math.round(n)}%`){
   const block=parent.createDiv('pb-slider-setting'),heading=block.createDiv('pb-slider-heading');heading.createSpan({text:label});const output=heading.createEl('output',{text:format(value)});
   const input=block.createEl('input',{attr:{type:'range',min:String(min),max:String(max),step:String(step),value:String(value),'aria-label':label}});input.oninput=()=>{output.setText(format(Number(input.value)));input.setAttribute('aria-valuetext',output.textContent??'');change(Number(input.value));};return input;
-}
-export function inlineSection(parent:HTMLElement,label:string){
-  const details=parent.createEl('details',{cls:'pb-inline-section'});
-  const summary=details.createEl('summary',{cls:'pb-settings-row'});
-  summary.createSpan({text:label});dropdownIcon(summary).classList.add('pb-inline-chevron');
-  return details.createDiv('pb-inline-options');
 }
 export function widthSlider(parent:HTMLElement,label:string,value:number,min:number,max:number,step:number,change:(width:number)=>void,options?:{compact?:boolean;typedCommit?:()=>void}){
   const block=parent.createDiv('pb-slider-setting pb-mm-setting');

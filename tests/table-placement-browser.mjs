@@ -116,6 +116,15 @@ const source=`
      assertCentered();const label=rows[0].querySelector('.setting-item-name'),old=label.textContent;label.textContent='Long translated setting label that needs to take multiple lines instead of displacing the switch';assertCentered();label.textContent=old;
    }
    check(parseFloat(pe.borderRadius)===14&&[back,exit].every(el=>el&&getComputedStyle(el).backgroundColor==='rgba(0, 0, 0, 0)'&&getComputedStyle(el).borderRadius==='10px'),'rounded panel and transparent toolbar-radius header buttons');exit.click();
+   const savedPen=view.pen;
+   for(const pen of ['pencil','highlighter']){
+     view.pen=pen;view.penPanel(sideToggle);const p=panel(),nav=p.querySelector('[data-pb-align-entry]');
+     const textSize=el=>getComputedStyle(el).fontSize,rootSize=textSize(p.querySelector('.setting-item-name'));
+     check(textSize(nav.querySelector('span'))===rootSize,'switch and navigation text use the same size');
+     nav.click();check(textSize(p.querySelector('.setting-item-name'))===rootSize&&!p.querySelector('canvas'),'subpage matches root label size');
+     p.querySelector('button[aria-label="返回"]').click();check(document.activeElement===p.querySelector('[data-pb-align-entry]'),'restores focus to alignment row');
+     p.querySelector('button[aria-label="关闭"]').click();
+   }view.pen=savedPen;
    await press();await wait(()=>surface().backgroundReady,'paper loaded');
    send('pointerdown',1,80,90);send('pointerup',1,80,90);await tick();check(!panel()&&!view.page.items.length&&h()===0,'click created no modal/history');
    send('pointerdown',2,80,90);send('pointermove',2,260,180);await tick();check(isPreview()&&!panel()&&h()===0,'visible provisional frame before release');

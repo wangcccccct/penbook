@@ -53,7 +53,7 @@ import { copyPages } from './page-transfer';
 import {planAdjacentDrop,pointInSheet,transferableBounds,transferableSelection} from './adjacent-transfer';
 import { form, pickFile, localFile, confirmAction, sizeControl, popover, rememberAnchor, toolAnchor, dismissPopoverFor, editTable } from './dialogs';
 import { icon, pathIcon, dropdownIcon, PEN_ICONS, SHAPE_ICONS, ERASER_ICONS, LASER_ICON, TOOLBAR_ICONS,UI_ICONS, ICONS, SELECTION_ICONS, selectionSwatchInk, actionIcon } from './icons';
-import { panelHeader, section, row, submenuRow, toggle, slider, cards, inlineSection, widthSlider } from './panels';
+import { panelHeader, section, row, submenuRow, toggle, slider, cards, widthSlider } from './panels';
 import {widthInMm} from './pen-width';
 import { inkPalette } from './palette';
 import { templatePicker } from './templates';
@@ -887,9 +887,18 @@ export class PenbookView extends FileView {
     };
     const options=()=>{panel.empty();panelHeader(panel,t("笔设置"),close,draw);const g=section(panel);flow(g);alignment(g);};
     if(['pencil','highlighter'].includes(this.pen)){
-      flow(settings);alignment(inlineSection(settings,t("绘制并对齐")));
+      flow(settings);
+      const entry=submenuRow(settings,t("绘制并对齐"),()=>{
+        panel.empty();
+        const header=panelHeader(panel,t("绘制并对齐"),close,()=>{
+          draw();panel.querySelector<HTMLButtonElement>('[data-pb-align-entry]')?.focus({preventScroll:true});
+        });
+        alignment(section(panel));
+        header.querySelector<HTMLButtonElement>('button')?.focus({preventScroll:true});
+      });
+      entry.dataset.pbAlignEntry='';
     }
-    else{submenuRow(settings,t("笔设置"),options,'','settings');submenuRow(settings,t("写作辅助"),()=>{panel.empty();panelHeader(panel,t("写作辅助"),close,draw);const g=section(panel);toggle(g,t("Auto Shape（停笔识别）"),this.ink.autoShape!==false,v=>{this.ink.autoShape=v;this.saveInkDefaults();});toggle(g,t("与其他形状对齐"),this.ink.alignShapes,v=>{this.ink.alignShapes=v;this.saveInkDefaults();});});submenuRow(settings,t("数学助手"),()=>{panel.empty();panelHeader(panel,t("数学助手"),close,draw);panel.createEl('p',{text:t("本地四则运算。输入表达式即可计算，手写识别暂未加入。")});const input=panel.createEl('input',{attr:{placeholder:t("例如 (12 + 8) / 4"),'aria-label':t("数学表达式")}}),output=panel.createEl('output');input.oninput=()=>{try{output.setText(String(calculate(input.value)));}catch{output.setText('');}};});}
+    else{submenuRow(settings,t("笔设置"),options,'','settings');submenuRow(settings,t("手写辅助"),()=>{panel.empty();panelHeader(panel,t("手写辅助"),close,draw);const g=section(panel);toggle(g,t("Auto Shape（停笔识别）"),this.ink.autoShape!==false,v=>{this.ink.autoShape=v;this.saveInkDefaults();});toggle(g,t("与其他形状对齐"),this.ink.alignShapes,v=>{this.ink.alignShapes=v;this.saveInkDefaults();});});submenuRow(settings,t("数学助手"),()=>{panel.empty();panelHeader(panel,t("数学助手"),close,draw);panel.createEl('p',{text:t("本地四则运算。输入表达式即可计算，手写识别暂未加入。")});const input=panel.createEl('input',{attr:{placeholder:t("例如 (12 + 8) / 4"),'aria-label':t("数学表达式")}}),output=panel.createEl('output');input.oninput=()=>{try{output.setText(String(calculate(input.value)));}catch{output.setText('');}};});}
   };draw();});}
   private widthPanel(anchor:HTMLElement){
     popover(anchor,(panel,close)=>{
