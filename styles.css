@@ -492,3 +492,8 @@
 :is(.pb-notebook-modal,.pb-library-modal,.pb-table-dialog,.pb-size-dialog,.pb-scribble-panel,.pb-zoom-panel){border-radius:14px}
 .pb-side-top .pb-side-tabs{border-radius:14px}
 .pb-side-top .pb-side-tabs button{border-radius:10px}
+
+/* Keep the filter indicator visible even in themes that remove native select arrows. */
+.pb-side-filter-wrap{position:relative;display:inline-flex;align-items:center;max-width:calc(100% - 34px);color:var(--text-accent)}
+.pb-sidebar .pb-side-filter-wrap select.pb-side-filter{appearance:none;-webkit-appearance:none;background-image:none;max-width:100%;padding-inline:12px 29px}
+.pb-side-filter-wrap>.pb-icon{position:absolute;inset-inline-end:9px;top:50%;transform:translateY(-50%);width:13px;height:13px;pointer-events:none}

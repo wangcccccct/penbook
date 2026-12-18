@@ -1031,8 +1031,9 @@ export class PenbookView extends FileView {
       }
       if(!files.length)body.createEl('p',{cls:'pb-side-empty',text:t("这本笔记还没有图片或 PDF 附件。")});return;
     }
-    const actions=body.createDiv('pb-side-filters'),pick=actions.createEl('select',{cls:'pb-side-filter',attr:{'aria-label':t("筛选页面")}});
+    const actions=body.createDiv('pb-side-filters'),filterWrap=actions.createSpan({cls:'pb-side-filter-wrap'}),pick=filterWrap.createEl('select',{cls:'pb-side-filter',attr:{'aria-label':t("筛选页面")}});
     for(const [value,label] of [['all',t("全部页面")],['bookmarks',t("已加书签")],['outline',t("已加入目录")]])pick.createEl('option',{value,text:label});
+    dropdownIcon(filterWrap);
     pick.value=this.sidebarFilter;pick.onchange=()=>{this.sidebarFilter=pick.value as typeof this.sidebarFilter;this.drawSidebar();};
     mini(actions,t("搜索页面与内容"),ICONS.search,()=>{this.sidebarSearchOpen=!this.sidebarSearchOpen;if(!this.sidebarSearchOpen)this.sidebarQuery='';this.drawSidebar();if(this.sidebarSearchOpen)this.sidebar.querySelector('input')?.focus();});
     const searchWrap=body.createEl('search');searchWrap.hidden=!this.sidebarSearchOpen;
