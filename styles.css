@@ -521,11 +521,23 @@
    slider values and headings at their original sizes. */
 .pb-popover.pb-tool-panel .pb-settings-row>span:not(.pb-row-value){font-size:14px}
 /* Keep the tab rail and its selected segment concentric at either end. */
-.pb-popover[role=dialog] .pb-segments{border-radius:14px;padding:3px}
+.pb-popover[role=dialog] .pb-segments,.pb-side-top .pb-side-tabs{
+ --pb-segment-outline:14px;--pb-segment-inset:3px;
+ border:0;box-sizing:border-box;border-radius:var(--pb-segment-outline);padding:var(--pb-segment-inset)
+}
 .pb-popover[role=dialog] .pb-segments button,
 .pb-popover[role=dialog] .pb-segments button.is-active,
+.pb-side-top .pb-side-tabs button{
+ border:0;box-sizing:border-box;border-radius:calc(var(--pb-segment-outline) - var(--pb-segment-inset));box-shadow:none
+}
 .pb-popover.pb-palette-panel button.pb-panel-icon{border-radius:10px}
 
 /* Only hide the two tool rails' scrollbar; keep overflow, wheel and touch scrolling. */
 .pb-toolbar-center>.pb-toolbar,.pb-context-wrap>.pb-tool-context{scrollbar-width:none}
 .pb-toolbar-center>.pb-toolbar::-webkit-scrollbar,.pb-context-wrap>.pb-tool-context::-webkit-scrollbar{display:none}
+
+/* An icon-bearing menu has one leading column, never staggered labels. */
+.pb-icon-list>.pb-settings-row>.pb-leading-icon,.pb-setting-with-icon>.pb-icon{width:20px;height:20px;flex:0 0 20px}
+.pb-icon-list>.pb-settings-row:not(:has(>.pb-leading-icon))>.pb-row-label,
+.pb-icon-list>.setting-item .setting-item-name:not(.pb-setting-with-icon){padding-inline-start:30px}
+.pb-icon-list>.setting-item .pb-setting-with-icon{display:flex;align-items:center;gap:10px}

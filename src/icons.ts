@@ -1,3 +1,6 @@
+import penLineSvg from '@phosphor-icons/core/assets/regular/pencil-line.svg';
+import mathOperationsSvg from '@phosphor-icons/core/assets/regular/math-operations.svg';
+import microphoneSvg from '@phosphor-icons/core/assets/regular/microphone.svg';
 import rulerSvg from '@phosphor-icons/core/assets/regular/ruler.svg';
 import favoritesSvg from '@phosphor-icons/core/assets/regular/star.svg';
 import recentToolsSvg from '@phosphor-icons/core/assets/regular/clock-counter-clockwise.svg';
@@ -157,7 +160,7 @@ const tape='M100 40a76 76 0 0 1 76 76c0 13.1-3.3 25.2-9.1 36h49.1a12 12 0 0 1 12
 const dot=outline(dotSvg);
 const diamond=outline(diamondSvg);
 
-export const ICONS={pen:penNib,eraser,lasso,shape:shapes,text:textBox,writingZoom,sticky:note,link,table,hand,undo,redo,plus,import:importIcon,export:exportIcon,read:book,fullscreen,more,sidebar,previous:left,next:right,minus,fit,copy,paste,delete:trash,palette,rotate,front,back,lock,unlock,group,ungroup,edit,crop,move,bookmark,notebook,settings,pdf,image,file,print,search};
+export const ICONS={handwriting:outline(penLineSvg),math:outline(mathOperationsSvg),microphone:outline(microphoneSvg),pen:penNib,eraser,lasso,shape:shapes,text:textBox,writingZoom,sticky:note,link,table,hand,undo,redo,plus,import:importIcon,export:exportIcon,read:book,fullscreen,more,sidebar,previous:left,next:right,minus,fit,copy,paste,delete:trash,palette,rotate,front,back,lock,unlock,group,ungroup,edit,crop,move,bookmark,notebook,settings,pdf,image,file,print,search};
 export type IconName=keyof typeof ICONS;
 export const ERASER_ICONS={stroke:eraser,pixel:eraser};
 export const SELECT_ALL_ICON=selectAll;

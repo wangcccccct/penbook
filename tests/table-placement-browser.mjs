@@ -32,8 +32,8 @@ const stub={name:'obsidian-test',setup:b=>{
       setName(name){this.name=name;this.row.createSpan({text:name});return this;}
       addButton(fn){const input=this.row.createEl('button');const f={setButtonText(v){input.textContent=v;return f;},setCta(){return f;},onClick(v){input.onclick=v;return f;}};fn(f);return this;}
       addText(fn){const inputEl=this.row.createEl('input',{attr:{'aria-label':this.name}});const f={inputEl,setValue(v){inputEl.value=v;return f;},onChange(cb){inputEl.oninput=()=>cb(inputEl.value);return f;}};fn(f);return this;}
-      addDropdown(fn){const b={addOptions(){return b;},setValue(){return b;},onChange(){return b;}};fn(b);return this;}
-      addToggle(fn){this.row.empty();this.row.addClass('setting-item');this.row.createDiv('setting-item-info').createDiv({cls:'setting-item-name',text:this.name});const button=this.row.createDiv('setting-item-control').createDiv('checkbox-container');const input=button.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
+      addDropdown(fn){this.row.empty();this.row.addClass('setting-item');this.nameEl=this.row.createDiv('setting-item-info').createDiv({cls:'setting-item-name',text:this.name});this.row.createDiv('setting-item-control').createEl('select');const b={addOptions(){return b;},setValue(){return b;},onChange(){return b;}};fn(b);return this;}
+      addToggle(fn){this.row.empty();this.row.addClass('setting-item');this.nameEl=this.row.createDiv('setting-item-info').createDiv({cls:'setting-item-name',text:this.name});const button=this.row.createDiv('setting-item-control').createDiv('checkbox-container');const input=button.createEl('input',{attr:{type:'checkbox','aria-label':this.name}});
         const field={setValue(value){input.checked=value;button.toggleClass('is-enabled',value);return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
         fn(field);return this;}
     }
@@ -102,7 +102,11 @@ const source=`
    const synthetic={...other,title:'Calculus · 2',background:{resource:'pdfTest',page:1}};view.book.resources.pdfTest={name:'Calculus.pdf',type:'pdf'};check(view.sidebarPageTitle(synthetic)===''&&view.sidebarPageTitle({...synthetic,title:'积分方法'})==='积分方法','legacy automatic title hidden, manual title retained');delete view.book.resources.pdfTest;
    const pick=view.sidebar.querySelector('.pb-side-filter'),chevron=pick.parentElement.querySelector('svg');check(chevron?.getBoundingClientRect().width===13&&getComputedStyle(chevron).pointerEvents==='none','permanent filter chevron does not intercept clicks');pick.value='bookmarks';pick.dispatchEvent(new Event('change'));check(!view.sidebar.querySelector('.pb-page-card'),'bookmark filter');
    const again=view.sidebar.querySelector('.pb-side-filter');again.value='all';again.dispatchEvent(new Event('change'));nav('页面概览').click();check(view.sidebar.classList.contains('pb-overview'),'overview opens');view.sidebar.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));check(!view.sidebar.classList.contains('pb-overview'),'overview dismisses');
-   view.penPanel(sideToggle);const penPane=panel();check(penPane,'pen settings');const advanced=button(penPane,'笔设置');check(advanced,'pen settings submenu');advanced.click();
+   view.penPanel(sideToggle);const penPane=panel();check(penPane,'pen settings');const advanced=button(penPane,'笔设置');check(advanced,'pen settings submenu');
+   const aids=['笔设置','手写辅助','数学助手'].map(name=>button(penPane,name));
+   const glyphs=aids.map(b=>b?.querySelector('svg.pb-leading-icon path')?.getAttribute('d'));
+   check(glyphs.every(Boolean)&&new Set(glyphs).size===3,'three distinct settings glyphs, not the trailing chevrons');
+   advanced.click();
    const pe=getComputedStyle(penPane),back=penPane.querySelector('button[aria-label="返回"]'),exit=penPane.querySelector('button[aria-label="关闭"]');
    if(document.body.hasAttribute('data-host-css')){
      const rect=node=>node.getBoundingClientRect(),mid=r=>(r.top+r.bottom)/2;
@@ -126,8 +130,19 @@ const source=`
      p.querySelector('button[aria-label="关闭"]').click();
    }view.pen=savedPen;
    view.colorPanel(sideToggle);const palette=panel(),rail=()=>palette.querySelector('.pb-segments');
-   for(let i=0;i<3;i++){rail().children[i].click();check(getComputedStyle(rail()).borderRadius==='14px'&&[...rail().children].every(el=>getComputedStyle(el).borderRadius==='10px'),'every end of color tabs stays rounded');}
+   for(let i=0;i<3;i++){rail().children[i].click();check(getComputedStyle(rail()).borderRadius==='14px'&&[...rail().children].every(el=>getComputedStyle(el).borderRadius==='11px'&&getComputedStyle(el).boxShadow==='none'),'concentric 14px rail and inset 11px tab without an uneven shadow');}
    palette.querySelector('button[aria-label="关闭"]').click();
+   view.moreMenu();const more=panel();
+   const labels=[...more.querySelectorAll('.pb-settings-row>.pb-row-label,.setting-item-name')];
+   check(labels.length>15,'real More menu rows');
+   let edge;
+   for(const label of labels){const leading=label.matches('.setting-item-name')?label.firstElementChild:label.previousElementSibling;
+     check(leading?.matches('svg.pb-icon')&&leading.getAttribute('aria-hidden')==='true','More menu has a decorative icon for '+label.textContent);
+     const r=document.createRange();r.selectNodeContents(label.lastChild);
+     const x=r.getBoundingClientRect().left;if(edge===undefined)edge=x;
+     check(Math.abs(x-edge)<1,'aligned More menu text: '+label.textContent+' '+x+' vs '+edge);
+   }
+   more.querySelector('button[aria-label="关闭"]').click();
    for(const strip of [view.toolbar,view.contextEl]){
      const original=strip.style.width;strip.style.width='100px';
      check(getComputedStyle(strip).scrollbarWidth==='none'&&strip.scrollWidth>strip.clientWidth,'toolbar strip overflows with invisible scrollbar');

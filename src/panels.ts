@@ -13,7 +13,7 @@ export function panelIcon(parent:HTMLElement,name:IconName,title:string,click:()
 export function section(parent:HTMLElement,title?:string){if(title)parent.createEl('h4',{cls:'pb-section-title',text:title});return parent.createDiv('pb-settings-group');}
 export function row(parent:HTMLElement,label:string,click:()=>void,value='',name?:IconName,danger=false){
   const b=parent.createEl('button',{cls:'pb-settings-row'+(danger?' pb-danger':'' ),attr:{type:'button'}});
-  if(name)icon(b,name);b.createSpan({text:label});
+  if(name){parent.addClass('pb-icon-list');icon(b,name).classList.add('pb-leading-icon');}b.createSpan({cls:'pb-row-label',text:label});
   if(value==='✓')pathIcon(b,UI_ICONS.check,18);else if(value)b.createSpan({cls:'pb-row-value',text:value});
   b.onclick=click;return b;
 }
