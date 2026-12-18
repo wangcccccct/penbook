@@ -22,7 +22,7 @@ const NAMES=['左上','右上','右下','左下'];
 export class PhotoPerspectiveDialog extends Modal{
  private session?:AbortController;
  constructor(app:App,private readonly crop:PhotoCrop|undefined,private readonly current:()=>boolean,private readonly source:(signal:AbortSignal)=>Promise<Blob>,private readonly replace:(data:Corrected)=>boolean){super(app);}
- onOpen(){
+ onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
    this.titleEl.setText(t('校正照片透视'));
    const root=this.contentEl,doc=root.doc,win=root.win,controller=new AbortController(),signal=controller.signal;
    this.session=controller;

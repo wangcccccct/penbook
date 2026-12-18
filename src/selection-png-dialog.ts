@@ -7,7 +7,7 @@ export class SelectionPngDialog extends Modal{
   private abort?:AbortController;
   private previewUrl?:string;
   constructor(app:App,private readonly valid:()=>boolean,private readonly paint:(scale:number,background:boolean,signal:AbortSignal)=>Promise<Result>,private readonly save:(blob:Blob)=>Promise<void>){super(app);}
-  onOpen(){
+  onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
     this.titleEl.setText(t("选区导出为 PNG"));
     const root=this.contentEl,win=root.win;
     const createSelect=(name:string,options:readonly (readonly [string,string])[])=>{

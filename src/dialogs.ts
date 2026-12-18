@@ -54,7 +54,7 @@ export function sizeDialog(app:App,title:string,value:number,min:number,max:numb
     const anchor=toolAnchor();if(anchor){let current=value,done=false;popover(anchor,(panel,close)=>{panel.addClass('pb-size-popover');panel.createEl('h3',{text:title});sizeControl(panel,title,current,min,max,step,kind,n=>current=n);new Setting(panel).addButton(b=>b.setButtonText(t("取消")).onClick(()=>{resolve(null);close();})).addButton(b=>b.setButtonText(t("确定")).setCta().onClick(()=>{done=true;resolve(current);close();}));const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();if(!done)resolve(null);}});observer.observe(panel.doc.body,{childList:true});});return;}
     class SizeDialog extends Modal {
       result:number|null=null;current=value;
-      onOpen(){this.titleEl.setText(title);this.contentEl.addClass('pb-size-dialog');sizeControl(this.contentEl,title,this.current,min,max,step,kind,n=>this.current=n);
+      onOpen(){this.modalEl?.classList.add('pb-dialog-surface');this.titleEl.setText(title);this.contentEl.addClass('pb-size-dialog');sizeControl(this.contentEl,title,this.current,min,max,step,kind,n=>this.current=n);
         new Setting(this.contentEl).addButton(b=>b.setButtonText(t("取消")).onClick(()=>this.close())).addButton(b=>b.setButtonText(t("确定")).setCta().onClick(()=>{this.result=this.current;this.close();}));}
       onClose(){resolve(this.result);this.contentEl.empty();}
     }
@@ -65,7 +65,7 @@ export function confirmAction(app:App,title:string,message:string,confirm=t("确
   return new Promise(resolve=>{
     class Confirmation extends Modal {
       confirmed=false;
-      onOpen(){
+      onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
         this.titleEl.setText(title);
         this.contentEl.createEl('p',{text:message});
         new Setting(this.contentEl)
@@ -113,7 +113,7 @@ export function form(app:App,title:string,fields:Field[],confirm=t("确定"),sig
         const observer=new MutationObserver(()=>{if(!panel.isConnected){observer.disconnect();if(!done)settle(null);}});observer.observe(panel.doc.body,{childList:true});});return;}
     class Dialog extends Modal {
       done=false; values=Object.fromEntries(fields.map(f=>[f.key,f.value]));
-      onOpen(){
+      onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
         this.titleEl.setText(title);
         const controls=gridSize?tableGrid(this.contentEl,(r,c)=>{this.done=true;settle({rows:String(r),columns:String(c)});this.close();}):this.contentEl;
         for(const f of fields){const s=new Setting(controls).setName(f.name);
@@ -134,7 +134,7 @@ export function pickFile(app:App,filter:(file:TFile)=>boolean,title:string):Prom
       done=false;getItems(){return this.app.vault.getFiles().filter(filter);}getItemText(f:TFile){return f.path;}
       onChooseItem(f:TFile){this.done=true;resolve(f);}onClose(){super.onClose();if(!this.done)resolve(null);}
     }
-    const p=new Picker(app);p.setPlaceholder(title);p.open();
+    const p=new Picker(app);p.modalEl.classList.add('pb-dialog-surface');p.setPlaceholder(title);p.open();
   });
 }
 export async function localFile(accept:string):Promise<File|null>{
@@ -149,7 +149,7 @@ export function editTable(app:App,table:Item,cell?:[number,number]):Promise<Pick
     class TableDialog extends Modal {
       result:Pick<Item,'rows'|'columns'|'cells'>|null=null;
       rows=tableSize(table).rows;columns=tableSize(table).columns;cells=tableCells(table);
-      onOpen(){
+      onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
         this.titleEl.setText(t("编辑表格"));this.modalEl.addClass('pb-table-dialog');
         const controls=this.contentEl.createDiv(),grid=this.contentEl.createDiv('pb-table-grid');
         const draw=()=>{

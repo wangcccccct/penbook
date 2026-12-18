@@ -37,7 +37,7 @@ const stub={name:'obsidian-test',setup:b=>{
         const field={setValue(value){input.checked=value;button.toggleClass('is-enabled',value);return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
         fn(field);return this;}
     }
-    export class SecretComponent{} export class FuzzySuggestModal{} export class Menu{items=[];setUseNativeMenu(v){this.native=v;return this;}addSeparator(){return this;}addItem(f){const i={setTitle(s){i.title=s;return i;},setIcon(s){i.icon=s;return i;},setWarning(v){i.warning=v;return i;},onClick(cb){i.click=cb;return i;}};f(i);this.items.push(i);return this;}showAtMouseEvent(){window.menuProbe=this;}} export class TFile{} export class FileSystemAdapter{}
+    export class SecretComponent{} export class FuzzySuggestModal{} export class Menu{items=[];setUseNativeMenu(v){this.native=v;return this;}addSeparator(){return this;}addItem(f){const i={setTitle(s){i.title=typeof s==="string"?s:s.textContent;i.hasMarker=!!s.querySelector?.(".pb-menu-caption");return i;},setIcon(s){i.icon=s;return i;},setWarning(v){i.warning=v;return i;},onClick(cb){i.click=cb;return i;}};f(i);this.items.push(i);return this;}showAtMouseEvent(){window.menuProbe=this;}} export class TFile{} export class FileSystemAdapter{}
     export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
   `}));
 }};
@@ -83,7 +83,7 @@ const source=`
    };
    const isPreview=()=>{const c=surface().ui,k=c.width/500,d=c.getContext('2d').getImageData(Math.round(79*k),Math.round(94*k),Math.ceil(3*k),Math.ceil(76*k)).data;return d.some((x,i)=>i%4===3&&x>0);};
    surface().ui.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
-   check(window.menuProbe?.native===false&&window.menuProbe?.items.length>6&&window.menuProbe.items.every(i=>i.icon),'host DOM context menu has a glyph for each command');
+   check(window.menuProbe?.native===false&&window.menuProbe?.items.length>6&&window.menuProbe.items.every(i=>i.icon&&i.hasMarker),'host DOM context menu has a glyph for each command');
    const sideToggle=view.root.querySelector('[aria-label="显示或隐藏页面列表"]');check(sideToggle,'sidebar toggle');
    sideToggle.click();await wait(()=>view.sidebar.getBoundingClientRect().width<1,'sidebar closed');
    view.root.querySelector('[aria-label="显示或隐藏页面列表"]').click();await wait(()=>view.sidebar.getBoundingClientRect().width>100,'sidebar opened');
@@ -94,6 +94,16 @@ const source=`
    nav('目录').click();check(view.sidebar.querySelector('.pb-side-entry,.pb-side-empty'),'contents inside notebook');
    nav('附件').click();check(view.sidebar.querySelector('.pb-side-empty'),'empty attachments');
    nav('页面').click();check(view.sidebar.querySelector('.pb-page-card'),'return to thumbnails');
+   const searchToggle=()=>view.sidebar.querySelector('[data-pb-search-toggle]'),searchBox=()=>view.sidebar.querySelector('search'),term=()=>searchBox().querySelector('input');
+   searchToggle().click();check(searchToggle().getAttribute('aria-expanded')==='true'&&document.activeElement===term(),'page search opens focused');
+   if(matchMedia('(prefers-reduced-motion:no-preference)').matches){
+     const anim=searchBox().getAnimations()[0];check(anim&&anim.animationName==='pb-page-search-in','opening animation exists');
+     anim.pause();anim.currentTime=0;const beforeH=searchBox().getBoundingClientRect().height;
+     anim.currentTime=55;const middleH=searchBox().getBoundingClientRect().height;anim.finish();
+     check(beforeH<middleH&&middleH<searchBox().getBoundingClientRect().height,'field unfolds progressively and makes space');
+   }else check(!searchBox().getAnimations().length,'reduced motion: no animation');
+   term().value='test';term().dispatchEvent(new Event('input',{bubbles:true}));check(!searchBox().getAnimations().length&&document.activeElement===term(),'typing does not replay entrance');
+   searchToggle().click();check(searchBox().hidden&&document.activeElement===searchToggle(),'close restores magnifier focus');
    const papers=[...view.sidebar.querySelectorAll('.pb-side-grid .pb-page-card')],frame=papers[0].getBoundingClientRect(),second=papers[1].getBoundingClientRect();
    check(Math.abs(frame.top-second.top)<1&&second.left>frame.right,'two pages share a thumbnail row');
    const reading=view.page,other=view.book.pages[1],thumb=view.sidebar.querySelectorAll('.pb-side-grid .pb-page-card')[1];const originallyBookmarked=other.bookmark;
@@ -133,6 +143,10 @@ const source=`
      p.querySelector('button[aria-label="关闭"]').click();
    }view.pen=savedPen;
    view.colorPanel(sideToggle);const palette=panel(),rail=()=>palette.querySelector('.pb-segments');
+   const reduced=matchMedia('(prefers-reduced-motion:reduce)').matches,animation=reduced?'none':'pb-popup-enter';
+   check(getComputedStyle(palette).animationName===animation,'palette movement follows motion preference');
+   const ordinary=document.body.createDiv('menu'),owned=document.body.createDiv('menu');owned.createSpan('pb-menu-caption');
+   check(getComputedStyle(ordinary).animationName!=='pb-popup-enter'&&getComputedStyle(owned).animationName===animation,'only plugin menus have custom motion');ordinary.remove();owned.remove();
    for(let i=0;i<3;i++){rail().children[i].click();check(getComputedStyle(rail()).borderRadius==='14px'&&[...rail().children].every(el=>getComputedStyle(el).borderRadius==='11px'&&getComputedStyle(el).boxShadow==='none'),'concentric 14px rail and inset 11px tab without an uneven shadow');}
    palette.querySelector('button[aria-label="关闭"]').click();
    view.moreMenu();const more=panel();
@@ -208,7 +222,7 @@ const server=createServer(async(req,res)=>{
 try{
   await new Promise((ok,fail)=>{server.on('error',fail);server.listen(0,'127.0.0.1',ok);});
   const url='http://127.0.0.1:'+server.address().port+'/';
-  const proc=spawn(browser,['--headless','--disable-gpu','--disable-background-networking','--disable-extensions','--disable-features=HeliumNoise','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
+  const proc=spawn(browser,['--headless',...(process.argv.includes('--reduced-motion')?['--force-prefers-reduced-motion=reduce']:[]),'--disable-gpu','--disable-background-networking','--disable-extensions','--disable-features=HeliumNoise','--no-first-run','--user-data-dir='+join(dir,'profile'),url]);
   let log='';proc.stderr.setEncoding('utf8').on('data',s=>log+=s);
   const closed=new Promise((ok,fail)=>{proc.on('error',fail);proc.on('close',ok);});
   let stop;

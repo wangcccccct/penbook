@@ -7,7 +7,7 @@ export function selectPdfPages(app:App,pages:readonly PageChoice[],current:strin
   return new Promise(resolve=>{
     class PageExportModal extends Modal {
       private result:ExportChoice|null=null;
-      onOpen(){
+      onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
         this.titleEl.setText(t("选择页面导出 PDF"));
         const content=this.contentEl,form=content.createEl('form',{cls:'pb-export-form',attr:{'aria-label':t("选择页面导出 PDF")}});
         let chosen=new Set(pages.some(p=>p.id===current)?[current]:[]);

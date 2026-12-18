@@ -5,7 +5,7 @@ import {moveToolbarTool,normalizeToolbar,requiredTool,resetToolbar,toolbarLayout
 
 export class WritingToolbarDialog extends Modal{
   constructor(app:App,private readonly initial:ToolbarPreferences|undefined,private readonly save:(settings:ToolbarPreferences)=>void){super(app);}
-  onOpen(){
+  onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
     this.titleEl.setText(t("自定书写工具栏"));
     const root=this.contentEl,button= (parent:HTMLElement,text:string,label?:string)=>parent.createEl('button',{text,attr:{type:'button',...(label?{'aria-label':label}:{})}});
     root.createEl('p',{text:t("只调整中间书写工具。常用工具始终可见；通过快捷键启用已隐藏的工具时，会暂时显示该工具。")});

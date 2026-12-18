@@ -55,7 +55,7 @@ export class Library extends Modal{
     this.inflight=work;
     try{return await work;}finally{if(this.inflight===work)this.inflight=undefined;}
   }
-  onOpen(){
+  onOpen(){this.modalEl?.classList.add('pb-dialog-surface');
     const epoch=++this.epoch;
     this.modalEl.addClass('pb-library-modal');this.titleEl.setText(t("Penbook · 笔记本"));
     const controls=this.contentEl.createEl('search',{cls:'pb-library-controls'});
