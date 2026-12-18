@@ -95,6 +95,8 @@ const source=`
    check(Math.abs(frame.top-second.top)<1&&second.left>frame.right,'two pages share a thumbnail row');
    const reading=view.page,other=view.book.pages[1],thumb=view.sidebar.querySelectorAll('.pb-side-grid .pb-page-card')[1];const originallyBookmarked=other.bookmark;
    const testMenu=()=>{check(view.page===reading&&view.index===0,'menu must not change displayed page');check(window.menuProbe.items.filter(i=>i.warning).map(i=>i.title).join('|')==='清空页面内容…|删除页面…','destructive items only');};
+   other.background={resource:'menuArtwork'};view.pageMenu(new MouseEvent('contextmenu'),other);testMenu();
+   check(window.menuProbe.items.find(i=>i.title==='移除背景（可撤销）')?.warning===false,'remove background is present and neutral');delete other.background;
    thumb.dispatchEvent(new MouseEvent('contextmenu',{button:2,bubbles:true,cancelable:true}));testMenu();
    thumb.querySelector('button').click();testMenu();window.menuProbe.items.find(i=>i.title==='添加书签').click();check(view.page===reading&&other.bookmark&&!reading.bookmark,'context action applies to the other page');window.menuProbe.items.length=0;other.bookmark=originallyBookmarked;view.undoStack.length=0;view.drawSidebar();
    const synthetic={...other,title:'Calculus · 2',background:{resource:'pdfTest',page:1}};view.book.resources.pdfTest={name:'Calculus.pdf',type:'pdf'};check(view.sidebarPageTitle(synthetic)===''&&view.sidebarPageTitle({...synthetic,title:'积分方法'})==='积分方法','legacy automatic title hidden, manual title retained');delete view.book.resources.pdfTest;

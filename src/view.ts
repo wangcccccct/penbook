@@ -3437,7 +3437,7 @@ export class PenbookView extends FileView {
     add('插入空白页面',()=>this.addPage(target));add('移动至页码…',()=>this.movePage(target));add('复制到其他笔记本…',()=>this.transferPage(false,target));add('移动到其他笔记本…',()=>this.transferPage(true,target));
     add('页面录音…',()=>{if(this.page!==target)this.goTo(book.pages.indexOf(target));this.openPageAudio();});
     add('复制页面链接',()=>this.copyLink(target));add('保存仅纸张模板（不含笔迹）',()=>this.saveTemplate(true,target));add('保存完整页面模板（含笔迹和背景）',()=>this.saveTemplate(false,target));add('更换图片背景',()=>this.importImageBackground(target));
-    if(target.background)add('移除背景（可撤销）',()=>{const before=this.snapshot();delete target.background;this.changed(before);this.drawPages();this.drawSidebar();},true);
+    if(target.background)add('移除背景（可撤销）',()=>{const before=this.snapshot();delete target.background;this.changed(before);this.drawPages();this.drawSidebar();});
     if(target.background&&this.book.resources[target.background.resource]?.type==='pdf')add('裁切 PDF 页面…',()=>this.cropPdfPage(target));
     menu.addSeparator();add('清空页面内容…',()=>this.clearPage(target),true);add('删除页面…',()=>this.deletePage(target),true);if(e)menu.showAtMouseEvent(e);else this.showMenu(menu);
   }
