@@ -288,7 +288,8 @@ export class PenbookView extends FileView {
   private trimHistory(){while(this.undoStack.length>1&&(this.undoStack.length+this.redoStack.length>50||historyWeight([...this.undoStack,...this.redoStack])>64*1024*1024))this.undoStack.shift();while(this.redoStack.length>1&&(this.undoStack.length+this.redoStack.length>50||historyWeight([...this.undoStack,...this.redoStack])>64*1024*1024))this.redoStack.shift();}
   private push(before:Snapshot){this.undoStack.push(before);this.redoStack=[];this.trimHistory();}
   private selectionImageRevision=0;
-  private tableDraft?:{surface:Surface;frame:ReturnType<PenbookView['tableFrame']>;cancel:AbortController};
+  private tableDimensions={rows:3,columns:3};
+  private tablePicker?:AbortController;
   private externalScratch?:PendingExternalScratch;
   private changed(before?:Snapshot){refreshPageConnectors(this.page.items,true);this.cancelScribble();this.externalScratch?.cancel();this.selectionImageRevision++;if(before)this.push(before);this.updateHistory();this.sidebarPageIndex=undefined;this.book.modified=new Date().toISOString();this.dirty=true;if(this.saveTimer)this.contentEl.win.clearTimeout(this.saveTimer);this.saveTimer=this.contentEl.win.setTimeout(()=>this.autosave(),650);this.updateSelectionBar();}
   private saveJobs=0;
@@ -548,6 +549,11 @@ export class PenbookView extends FileView {
       const type=control(t("橡皮擦类型"),ERASER_ICONS[this.plugin.settings.eraser],false,b=>this.eraserTypes(b));dropdownIcon(type);
       for(const radius of[8,22,45]){const b=this.button(this.contextEl,'',t("橡皮擦半径 {0}",radius),()=>{this.eraserSize=radius;this.drawContext();},this.eraserSize===radius);b.addClass('pb-eraser-size');const circle=b.createDiv('pb-eraser-disc');circle.style.width=circle.style.height=`${Math.min(36,radius*.75+8)}px`;}
       sizeControl(this.contextEl,t("橡皮擦半径"),this.eraserSize,2,70,1,'circle',n=>this.eraserSize=n);separator();control(t("橡皮擦设置"),UI_ICONS.tune,false,b=>this.eraserPanel(b));
+    }else if(this.tool==='table'){
+      const {rows,columns}=this.tableDimensions,title=t("{0} 行 × {1} 列",rows,columns);
+      const b=this.button(this.contextEl,'',title,()=>this.chooseTableSize(b));
+      b.removeAttribute('aria-pressed');b.setAttribute('aria-haspopup','dialog');b.dataset.pbTableSize='';
+      b.createSpan({text:rows+'×'+columns});dropdownIcon(b);separator();
     }else if(this.tool==='lasso'){
       this.drawLassoControls(this.contextEl);
       if(this.polygon?.vertices.length){
@@ -2067,8 +2073,16 @@ export class PenbookView extends FileView {
       polygon=near?[...v,near]:v;
       if(v.length){ctx.beginPath();ctx.arc(v[0][0],v[0][1],6/this.zoom,0,Math.PI*2);ctx.fillStyle=accent;ctx.fill();}
     }
-    if(this.gesture?.tool==='table'&&this.gesture.surface===s){const f=this.tableFrame(this.gesture);if(f)polygon=rectangularPath([f.x,f.y,.5],[f.x+f.w,f.y+f.h,.5],true);}
-    else if(this.tableDraft?.surface===s){const f=this.tableDraft.frame;if(f)polygon=rectangularPath([f.x,f.y,.5],[f.x+f.w,f.y+f.h,.5],true);}
+    if(this.gesture?.tool==='table'&&this.gesture.surface===s){
+      const f=this.tableFrame(this.gesture);if(f){
+        polygon=rectangularPath([f.x,f.y,.5],[f.x+f.w,f.y+f.h,.5],true);
+        const {rows,columns}=this.tableDimensions;
+        ctx.save();ctx.strokeStyle=accent;ctx.lineWidth=1/this.zoom;ctx.globalAlpha*=.55;ctx.beginPath();
+        for(let c=1;c<columns;c++){const x=f.x+f.w*c/columns;ctx.moveTo(x,f.y);ctx.lineTo(x,f.y+f.h);}
+        for(let r=1;r<rows;r++){const y=f.y+f.h*r/rows;ctx.moveTo(f.x,y);ctx.lineTo(f.x+f.w,y);}
+        ctx.stroke();ctx.restore();
+      }
+    }
     if(polygon?.length){ctx.beginPath();ctx.moveTo(polygon[0][0],polygon[0][1]);for(const p of polygon)ctx.lineTo(p[0],p[1]);ctx.strokeStyle=accent;ctx.lineWidth=1.5/this.zoom;ctx.setLineDash([5,4]);ctx.stroke();ctx.setLineDash([]);}
     cursor??=this.hover?.surface===s?this.hover.point:undefined;
     if(cursor&&!held&&!this.reading&&this.tool!=='hand'){
@@ -3185,24 +3199,24 @@ export class PenbookView extends FileView {
   }
   private cancelTableDraft(){
     if(this.gesture?.tool==='table')void this.finishGesture(false);
-    const draft=this.tableDraft;if(!draft)return;
-    this.tableDraft=undefined;draft.cancel.abort();
-    if(draft.surface.sheet.isConnected)this.paintUI(draft.surface);
+    this.tablePicker?.abort();this.tablePicker=undefined;
   }
-  private async insertTable(surface:Surface,frame:NonNullable<ReturnType<PenbookView['tableFrame']>>){
-    const {page}=surface,book=this.book,doc=this.contentEl.doc,epoch=this.renderEpoch,color=this.color;
-    if(!this.isReadingActive()||doc.hidden)return;
-    this.cancelTableDraft();
-    const draft=this.tableDraft={surface,frame,cancel:new AbortController()};
+  private async chooseTableSize(anchor:HTMLButtonElement){
+    this.cancelTableDraft();rememberAnchor(anchor);
+    const picker=this.tablePicker=new AbortController(),current=this.tableDimensions;
     try{
-      this.paintUI(surface);rememberAnchor(this.penButtons.get('table')??null);
-      const v=await form(this.app,t("插入表格"),[{key:'rows',name:t("行数"),value:'4',type:'number'},{key:'columns',name:t("列数"),value:'3',type:'number'}],undefined,draft.cancel.signal,true);
-      if(!v||this.tableDraft!==draft||!this.valid||this.closed||this.tool!=='table'||this.book!==book||this.page!==page||page.locked||
-        doc!==this.contentEl.doc||doc.hidden||!this.isReadingActive()||this.renderEpoch!==epoch||!surface.sheet.isConnected)return;
-      const rows=Math.max(1,Math.min(50,Math.trunc(Number(v.rows))||4)),columns=Math.max(1,Math.min(30,Math.trunc(Number(v.columns))||3));
-      const o={...item('table',frame.x,frame.y,frame.w,frame.h,color),rows,columns,width:1.5},before=this.snapshot();
-      page.items.push(o);this.selection=new Set([o.id]);this.changed(before);this.setTool('lasso');this.repaint();this.drawSidebar();
-    }finally{if(this.tableDraft===draft)this.cancelTableDraft();}
+      const values=await form(this.app,t("选择表格大小"),[{key:'rows',name:t("行数"),value:String(current.rows),type:'number'},{key:'columns',name:t("列数"),value:String(current.columns),type:'number'}],undefined,picker.signal,current);
+      if(!values||picker.signal.aborted||this.closed||this.tool!=='table'||!anchor.isConnected)return;
+      const count=(s:string,prev:number,max:number)=>Number.isFinite(Number(s))&&s.trim()!==''?Math.min(max,Math.max(1,Math.trunc(Number(s)))):prev;
+      this.tableDimensions={rows:count(values.rows,current.rows,50),columns:count(values.columns,current.columns,30)};
+      this.drawContext();this.contextEl.querySelector<HTMLElement>('[data-pb-table-size]')?.focus({preventScroll:true});
+    }finally{if(this.tablePicker===picker)this.tablePicker=undefined;}
+  }
+  private insertTable(surface:Surface,frame:NonNullable<ReturnType<PenbookView['tableFrame']>>){
+    const {page}=surface;
+    if(!this.valid||this.closed||page!==this.page||page.locked||!surface.sheet.isConnected||this.contentEl.doc.hidden||!this.isReadingActive())return;
+    const o={...item('table',frame.x,frame.y,frame.w,frame.h,this.color),...this.tableDimensions,width:1.5},before=this.snapshot();
+    page.items.push(o);this.selection=new Set([o.id]);this.changed(before);this.setTool('lasso');this.repaint();this.drawSidebar();
   }
   private async insertObject(kind:'text'|'sticky'|'link',p:Point){
     if(this.page.locked)return;rememberAnchor(this.penButtons.get(kind==='sticky'?'sticky':'text')??null);

@@ -88,6 +88,8 @@ const source=`
    sideToggle.click();await wait(()=>view.sidebar.getBoundingClientRect().width<1,'sidebar closed');
    view.root.querySelector('[aria-label="显示或隐藏页面列表"]').click();await wait(()=>view.sidebar.getBoundingClientRect().width>100,'sidebar opened');
    const sb=view.stage,firstSheet=surface().sheet,firstRect=()=>firstSheet.getBoundingClientRect(),overlay=()=>view.contextRow.getBoundingClientRect();
+   const bounds=e=>e.getBoundingClientRect(),historyBox=bounds(view.historyEl),toolBox=bounds(view.contextWrap);
+   check(close(historyBox.top,overlay().top+1,1)&&close(historyBox.height,46,1)&&close(historyBox.top,toolBox.top,1)&&close(historyBox.bottom,toolBox.bottom,1),'right-hand toolbar follows unchanged undo/redo top and bottom: '+JSON.stringify([historyBox.toJSON(),toolBox.toJSON()]));
    const oldHeight=content.style.height;content.style.height='360px';await tick();sb.scrollTop=0;
    check(firstRect().top>=overlay().bottom&&overlay().top>=sb.getBoundingClientRect().top,'first sheet starts below floating tools');
    const initialY=firstRect().top,toolY=overlay().top;sb.scrollTop=110;await tick();
@@ -218,20 +220,24 @@ const source=`
    view.root.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
    send('pointerup',3,260,180);await tick();check(!panel()&&!isPreview()&&h()===0,'Escape during drag');
    const drag=(id,a,b)=>{send('pointerdown',id,...a);send('pointermove',id,...b);send('pointerup',id,...b);};
-   drag(4,[80,90],[260,180]);await wait(panel,'form appears after drag');check(isPreview()&&h()===0,'chosen frame remains visible in settings');
-   button(panel(),'取消').click();await tick();check(!panel()&&!isPreview()&&h()===0,'form cancel clears preview');
-   drag(5,[80,90],[260,180]);await wait(panel,'form for navigation test');view.goTo(1,'instant');await tick();check(!panel()&&!view.book.pages[0].items.length&&h()===0,'switching pages cancels');
-   view.goTo(0,'instant');await tick();drag(6,[80,90],[260,180]);await wait(panel,'form for tab-switch test');
+   const sizeButton=()=>view.contextEl.querySelector('[data-pb-table-size]'),openSize=async()=>{sizeButton().click();await wait(panel,'row and column picker opens before drawing');};
+   check(sizeButton().textContent==='3×3','visible default dimensions');
+   await openSize();check(!isPreview()&&h()===0,'no page or undo changes while choosing');
+   button(panel(),'取消').click();await tick();check(!panel()&&sizeButton().textContent==='3×3','cancelling keeps old dimensions');
+   await openSize();view.goTo(1,'instant');await tick();check(!panel()&&!view.book.pages[0].items.length&&h()===0,'switching pages cancels');
+   view.goTo(0,'instant');await tick();await openSize();
    current=undefined;handlers.get('active-leaf-change')?.({view:{}});current=view;await tick();check(!panel()&&h()===0,'leaving and returning to tab cancels');
-   drag(7,[80,90],[260,180]);await wait(panel,'form for window blur test');window.dispatchEvent(new Event('blur'));await tick();check(!panel()&&h()===0,'window blur cancels');
+   await openSize();window.dispatchEvent(new Event('blur'));await tick();check(!panel()&&h()===0,'window blur cancels');
    const finish=async(id,a,b,expected,rows,cols)=>{
-     drag(id,a,b);await wait(panel,'row and column form');
+     const initial=h();await openSize();
      if(id===8){const cells=[...panel().querySelectorAll('.pb-table-picker button')];check(cells.length===64,'8×8 grid');
        const active=cells[(rows-1)*8+cols-1];active.focus();
        document.body.style.setProperty('--interactive-accent','rgb(22, 155, 88)');check(getComputedStyle(active).borderTopColor==='rgb(22, 155, 88)','colour follows host');
        document.body.style.setProperty('--interactive-accent','rgb(221, 77, 111)');check(getComputedStyle(active).borderTopColor==='rgb(221, 77, 111)','theme change follows without rebuilding');check(panel().querySelectorAll('.is-picked').length===rows*cols,'grid preview');active.click();
      }else{[...panel().querySelectorAll('input')].forEach((f,i)=>{f.value=String(i?cols:rows);f.dispatchEvent(new Event('input',{bubbles:true}));});
      button(panel(),'确定').click();}await tick();
+     check(!panel()&&h()===initial&&sizeButton().textContent===rows+'×'+cols,'size choice updates toolbar, not notebook');drag(id,a,b);await tick();
+     check(!panel(),'release immediately places the table, without a second prompt');
      const o=view.page.items.at(-1);check(o?.kind==='table'&&o.rows===rows&&o.columns===cols,'final row and column counts');
      check([o.x,o.y,o.w,o.h].every((value,i)=>close(value,expected[i],.05)),JSON.stringify(o));
      return o;
@@ -267,5 +273,5 @@ try{
   let stop;
   try{assert.equal(await Promise.race([done,closed.then(code=>'Chromium quit '+code+': '+log),new Promise(ok=>stop=setTimeout(()=>ok('Chromium timeout '+log),30000))]),'pass');}
   finally{clearTimeout(stop);proc.kill();await closed.catch(()=>{});}
-  console.log('PASS table tool previews/draws in both directions and at zoom; guarded form, one undo/redo and existing table cell editor.');
+  console.log('PASS table tool previews/draws in both directions and at zoom; size selection before positioning, one undo/redo and existing table cell editor.');
 }finally{server.close();await rm(dir,{recursive:true,force:true});}

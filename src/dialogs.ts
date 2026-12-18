@@ -78,9 +78,9 @@ export function confirmAction(app:App,title:string,message:string,confirm=t("确
     new Confirmation(app).open();
   });
 }
-function tableGrid(parent:HTMLElement,choose:(rows:number,columns:number)=>void){
+function tableGrid(parent:HTMLElement,current:{rows:number;columns:number},choose:(rows:number,columns:number)=>void){
   parent.addClass('pb-table-size-picker');
-  const status=parent.createEl('p',{cls:'pb-grid-size',text:t("{0} 行 × {1} 列",4,3)});
+  const status=parent.createEl('p',{cls:'pb-grid-size',text:t("{0} 行 × {1} 列",current.rows,current.columns)});
   const grid=parent.createDiv({cls:'pb-table-picker',attr:{role:'group','aria-label':t("选择表格大小")}});
   const buttons:HTMLButtonElement[]=[];
   const preview=(index:number)=>{
@@ -96,16 +96,18 @@ function tableGrid(parent:HTMLElement,choose:(rows:number,columns:number)=>void)
     b.onkeydown=e=>{const offset=({ArrowLeft:-1,ArrowRight:1,ArrowUp:-8,ArrowDown:8} as Record<string,number>)[e.key];
       if(offset){e.preventDefault();buttons[Math.max(0,Math.min(63,i+offset))].focus();}};
   }
-  preview(26);
+  if(current.rows<=8&&current.columns<=8){
+    const i=(current.rows-1)*8+current.columns-1;preview(i);buttons[0].tabIndex=-1;buttons[i].tabIndex=0;
+  }
   const custom=parent.createEl('details',{cls:'pb-table-custom'});custom.createEl('summary',{text:t("自定义行列数")});return custom;
 }
-export function form(app:App,title:string,fields:Field[],confirm=t("确定"),signal?:AbortSignal,gridSize=false):Promise<Record<string,string>|null> {
+export function form(app:App,title:string,fields:Field[],confirm=t("确定"),signal?:AbortSignal,gridSize?:{rows:number;columns:number}):Promise<Record<string,string>|null> {
   return new Promise(resolve=>{
     if(signal?.aborted){resolve(null);return;}
     let abort:()=>void;
     const settle=(value:Record<string,string>|null)=>{signal?.removeEventListener('abort',abort);resolve(value);};
     const anchor=toolAnchor();if(anchor){const values=Object.fromEntries(fields.map(f=>[f.key,f.value]));let done=false;
-      popover(anchor,(panel,close)=>{abort=close;signal?.addEventListener('abort',abort,{once:true});panel.createEl('h3',{text:title});const controls=gridSize?tableGrid(panel,(r,c)=>{done=true;settle({rows:String(r),columns:String(c)});close();}):panel;for(const f of fields){const setting=new Setting(controls).setName(f.name);
+      popover(anchor,(panel,close)=>{abort=close;signal?.addEventListener('abort',abort,{once:true});panel.createEl('h3',{text:title});const controls=gridSize?tableGrid(panel,gridSize,(r,c)=>{done=true;settle({rows:String(r),columns:String(c)});close();}):panel;for(const f of fields){const setting=new Setting(controls).setName(f.name);
         if(f.options)setting.addDropdown(d=>d.addOptions(f.options!).setValue(f.value).onChange(v=>values[f.key]=v));
         else if(f.type==='color')colorControl(setting.controlEl,f.value,v=>values[f.key]=v);
         else if(f.type==='textarea')setting.addTextArea(t=>t.setValue(f.value).onChange(v=>values[f.key]=v));
@@ -116,7 +118,7 @@ export function form(app:App,title:string,fields:Field[],confirm=t("确定"),sig
       done=false; values=Object.fromEntries(fields.map(f=>[f.key,f.value]));
       onOpen(){markDialog(this);
         this.titleEl.setText(title);
-        const controls=gridSize?tableGrid(this.contentEl,(r,c)=>{this.done=true;settle({rows:String(r),columns:String(c)});this.close();}):this.contentEl;
+        const controls=gridSize?tableGrid(this.contentEl,gridSize,(r,c)=>{this.done=true;settle({rows:String(r),columns:String(c)});this.close();}):this.contentEl;
         for(const f of fields){const s=new Setting(controls).setName(f.name);
           if(f.options)s.addDropdown(d=>d.addOptions(f.options!).setValue(f.value).onChange(v=>this.values[f.key]=v));
           else if(f.type==='textarea')s.addTextArea(t=>t.setValue(f.value).onChange(v=>this.values[f.key]=v));

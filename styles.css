@@ -620,3 +620,13 @@
 .pb-sliding-segments>.pb-segment-indicator{
  z-index:0;pointer-events:none;background:var(--background-primary);border-radius:calc(var(--pb-segment-outline,14px) - var(--pb-segment-inset,3px))
 }
+.pb-tool-context button[data-pb-table-size]{display:inline-flex;align-items:center;gap:5px;padding-inline:9px;width:auto;min-width:54px;font-variant-numeric:tabular-nums}
+/* Keep the original undo/redo pill in place. The tools use its top inset and height. */
+@media screen{
+ .pb-root .pb-stage-frame>.pb-context-row:not(.pb-context-stacked)>.pb-context-wrap:not(.pb-context-hidden){
+   align-self:flex-start;margin-block:1px 0;height:46px;box-sizing:border-box
+ }
+ .pb-root .pb-stage-frame>.pb-context-row:not(.pb-context-stacked)>.pb-context-wrap>.pb-tool-context{
+   height:100%;min-height:0;max-height:none;box-sizing:border-box;align-items:center;padding-block:4px
+ }
+}
