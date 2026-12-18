@@ -57,7 +57,7 @@ export class Library extends Modal{
   }
   onOpen(){
     const epoch=++this.epoch;
-    this.titleEl.setText(t("Penbook · 笔记本"));
+    this.modalEl.addClass('pb-library-modal');this.titleEl.setText(t("Penbook · 笔记本"));
     const controls=this.contentEl.createEl('search',{cls:'pb-library-controls'});
     const addSelect=<T extends string>(title:string,values:Record<T,string>,initial:T)=>{
       const id='pb-library-'+crypto.randomUUID(),field=controls.createDiv('pb-library-field');

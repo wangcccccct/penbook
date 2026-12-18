@@ -1,5 +1,12 @@
 // English UI strings. Keys are the canonical Simplified Chinese phrases.
 export default {
+  "这本笔记还没有图片或 PDF 附件。": "This notebook has no image or PDF attachments.",
+  "为页面添加大纲标题后，会显示在这里。": "Add an outline title to a page to see it here.",
+  "笔记本导航": "Notebook navigation",
+  "附件": "Attachments",
+  "目录": "Contents",
+  "选择表格大小": "Choose table size",
+  "{0} 行 × {1} 列": "{0} rows \u00d7 {1} columns",
   "笔记本仍开着。请合上它，再恢复迁移。": "The notebook is still open. Close it before recovering the migration.",
   "恢复": "Recover",
   "目标笔记本仍是较大的旧格式。请先在桌面端从文件列表打开它。": "The destination is a large legacy notebook. Open it from the file list on desktop first.",

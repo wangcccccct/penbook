@@ -77,13 +77,32 @@ export function confirmAction(app:App,title:string,message:string,confirm=t("确
     new Confirmation(app).open();
   });
 }
-export function form(app:App,title:string,fields:Field[],confirm=t("确定"),signal?:AbortSignal):Promise<Record<string,string>|null> {
+function tableGrid(parent:HTMLElement,choose:(rows:number,columns:number)=>void){
+  const status=parent.createEl('p',{cls:'pb-grid-size',text:t("{0} 行 × {1} 列",4,3)});
+  const grid=parent.createDiv({cls:'pb-table-picker',attr:{role:'group','aria-label':t("选择表格大小")}});
+  const buttons:HTMLButtonElement[]=[];
+  const preview=(index:number)=>{
+    const row=Math.floor(index/8),col=index%8;
+    status.setText(t("{0} 行 × {1} 列",row+1,col+1));
+    buttons.forEach((b,i)=>b.toggleClass('is-picked',Math.floor(i/8)<=row&&i%8<=col));
+  };
+  for(let i=0;i<64;i++){
+    const r=Math.floor(i/8)+1,c=i%8+1,b=grid.createEl('button',{attr:{type:'button','aria-label':t("{0} 行 × {1} 列",r,c)}});
+    buttons.push(b);b.tabIndex=i===0?0:-1;
+    b.onpointerenter=()=>preview(i);b.onfocus=()=>{buttons.forEach(x=>x.tabIndex=x===b?0:-1);preview(i);};
+    b.onclick=()=>choose(r,c);
+    b.onkeydown=e=>{const offset=({ArrowLeft:-1,ArrowRight:1,ArrowUp:-8,ArrowDown:8} as Record<string,number>)[e.key];
+      if(offset){e.preventDefault();buttons[Math.max(0,Math.min(63,i+offset))].focus();}};
+  }
+  preview(26);
+}
+export function form(app:App,title:string,fields:Field[],confirm=t("确定"),signal?:AbortSignal,gridSize=false):Promise<Record<string,string>|null> {
   return new Promise(resolve=>{
     if(signal?.aborted){resolve(null);return;}
     let abort:()=>void;
     const settle=(value:Record<string,string>|null)=>{signal?.removeEventListener('abort',abort);resolve(value);};
     const anchor=toolAnchor();if(anchor){const values=Object.fromEntries(fields.map(f=>[f.key,f.value]));let done=false;
-      popover(anchor,(panel,close)=>{abort=close;signal?.addEventListener('abort',abort,{once:true});panel.createEl('h3',{text:title});for(const f of fields){const setting=new Setting(panel).setName(f.name);
+      popover(anchor,(panel,close)=>{abort=close;signal?.addEventListener('abort',abort,{once:true});panel.createEl('h3',{text:title});if(gridSize)tableGrid(panel,(r,c)=>{done=true;settle({rows:String(r),columns:String(c)});close();});for(const f of fields){const setting=new Setting(panel).setName(f.name);
         if(f.options)setting.addDropdown(d=>d.addOptions(f.options!).setValue(f.value).onChange(v=>values[f.key]=v));
         else if(f.type==='color')colorControl(setting.controlEl,f.value,v=>values[f.key]=v);
         else if(f.type==='textarea')setting.addTextArea(t=>t.setValue(f.value).onChange(v=>values[f.key]=v));
@@ -94,6 +113,7 @@ export function form(app:App,title:string,fields:Field[],confirm=t("确定"),sig
       done=false; values=Object.fromEntries(fields.map(f=>[f.key,f.value]));
       onOpen(){
         this.titleEl.setText(title);
+        if(gridSize)tableGrid(this.contentEl,(r,c)=>{this.done=true;settle({rows:String(r),columns:String(c)});this.close();});
         for(const f of fields){const s=new Setting(this.contentEl).setName(f.name);
           if(f.options)s.addDropdown(d=>d.addOptions(f.options!).setValue(f.value).onChange(v=>this.values[f.key]=v));
           else if(f.type==='textarea')s.addTextArea(t=>t.setValue(f.value).onChange(v=>this.values[f.key]=v));

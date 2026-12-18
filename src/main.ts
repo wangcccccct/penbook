@@ -102,7 +102,7 @@ export default class PenbookPlugin extends Plugin {
       this.addCommand({id,name,checkCallback:checking=>{const v=this.app.workspace.getActiveViewOfType(PenbookView),target=activeDocument.activeElement?.closest('.prompt')?null:activeDocument.activeElement;if(!v||!v.canShortcut(id,target))return false;if(!checking)void v.executeShortcut(id,false,target).catch(error=>{console.error('Penbook',error);new Notice(errorText(error));});return true;}});
     }
     this.registerEvent(this.app.workspace.on('file-menu',(menu,file)=>{
-      if(file instanceof TFile && file.extension==='penbook' && desktop(this.app)){menu.addItem(i=>i.setTitle(t('恢复中断保存的写入锁')).onClick(()=>{void backend(this.app).unlockInterrupted(full(this.app,file.path)).then(ok=>new Notice(ok?t('已解锁，重新打开将读取完整提交'):t('没有中断写入锁'))).catch(e=>new Notice(errorText(e)))}));}
+      if(file instanceof TFile && file.extension==='penbook' && desktop(this.app)){menu.addItem(i=>i.setTitle(t('恢复中断保存的写入锁')).setIcon('lock-keyhole-open').onClick(()=>{void backend(this.app).unlockInterrupted(full(this.app,file.path)).then(ok=>new Notice(ok?t('已解锁，重新打开将读取完整提交'):t('没有中断写入锁'))).catch(e=>new Notice(errorText(e)))}));}
       if(file instanceof TFile && file.extension==='pdf')menu.addItem(i=>i.setTitle(t('用 Penbook 批注 PDF')).setIcon('pb-pen').onClick(()=>void this.fromPdf(file)));
       if(file instanceof TFile && file.extension==='penbook')menu.addItem(i=>i.setTitle(t('复制笔记本')).setIcon('pb-copy').onClick(()=>void this.duplicate(file)));
     }));

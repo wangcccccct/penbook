@@ -33,7 +33,7 @@ for(const shape of cases){
   for(const degrees of [28,100,176,192,243,319,355,364,373]){
     const moved=move(1.23,degrees).shape;
     center(moved,f);eq(moved.w,shape.w*(h.axis==='height'?1:1.23));eq(moved.h,shape.h*(h.axis==='width'?1:1.23));
-    eq(moved.rotation,shape.rotation+degrees%360);assert.strictEqual(moved.points,shape.points);
+    eq(moved.rotation,shape.rotation+(shape.shape==='ellipse'&&!axes?0:degrees%360));assert.strictEqual(moved.points,shape.points);
   }
   const pos=f.cx-(start[0]-f.cx),neg=f.cy-(start[1]-f.cy);
   const across=startHeldShape(shape,[...start,.5]);

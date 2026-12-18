@@ -55,7 +55,9 @@ export function moveHeldShape(state:Hold,point:Point):{shape:Item;marker:XY}|und
   const {shape,frame,axis,dead,bearing}=state,marker:XY=[point[0],point[1]],v=vector(frame,point),r=length(v);
   if(!Number.isFinite(r))return;
   if(!state.radius&&r>dead)state.radius=r;
-  if(r<=dead)state.bearing=undefined;
+  // Handwritten circles have no directional handle while the pen is down.
+  const circle=shape.shape==='ellipse'&&!axisResizable(shape);
+  if(circle||r<=dead)state.bearing=undefined;
   else{
     if(bearing&&!crossesPivot(bearing,v,dead)){
       const turn=Math.atan2(bearing[0]*v[1]-bearing[1]*v[0],dot(bearing,v));

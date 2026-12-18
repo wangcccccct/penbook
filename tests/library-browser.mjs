@@ -25,7 +25,7 @@ const stub={name:'obsidian-test',setup:b=>{
       registerView(){} registerExtensions(){} addRibbonIcon(){} addCommand(){} registerEvent(){}
       registerObsidianProtocolHandler(){} registerMarkdownCodeBlockProcessor(){} addSettingTab(){}
     }
-    export class Modal {constructor(app){this.app=app;this.contentEl=document.createElement('div');this.titleEl=document.createElement('h2');}open(){document.body.append(this.titleEl,this.contentEl);this.onOpen();}close(){this.onClose();this.contentEl.remove();this.titleEl.remove();}}
+    export class Modal {constructor(app){this.app=app;this.contentEl=document.createElement('div');this.modalEl=this.contentEl;this.titleEl=document.createElement('h2');}open(){document.body.append(this.titleEl,this.contentEl);this.onOpen();}close(){this.onClose();this.contentEl.remove();this.titleEl.remove();}}
     export class PluginSettingTab{} export class SecretComponent{} export class Setting{}
     export class FuzzySuggestModal{} export class Menu{} export class TFile{constructor(path,basename,mtime){this.path=path;this.basename=basename;this.extension='penbook';this.stat={mtime,size:10};}} export class FileSystemAdapter{}
     export const getLanguage=()=>window.testLanguage??"zh-CN";export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
@@ -60,6 +60,10 @@ const source=` import {Library} from './src/library';import {PenbookView} from '
    const workspace=Object.assign(bus(),{getLeaf:()=>({view:noteView,openFile:async file=>{opened=file;workspace.fire('file-open',file);}})});
    const vault=Object.assign(bus(),{getFiles:()=>{enumerations++;return files;},readBinary:async f=>{reads++;pathsRead.push(f.path);return new TextEncoder().encode('{}').buffer;},
      read:async f=>{await new Promise(ok=>setTimeout(ok,3));return JSON.stringify(pages.get(f));}});
+   // Obsidian's mobile reader takes vault-relative paths and checks the byte count.
+   vault.adapter={stat:async path=>{const f=files.find(x=>x.path===path);return f?{...f.stat,type:'file'}:null;},readBinary:async path=>{
+     const f=files.find(x=>x.path===path);if(!f||f.stat.size>1024)throw Error('unexpected whole-file read');
+     const bytes=new Uint8Array(f.stat.size);bytes.set(new Uint8Array(await vault.readBinary(f)));return bytes.buffer;}};
    const store={value:undefined,writes:0},app={vault,workspace};
    const plugin=new PenbookPlugin(app,store);await plugin.onload();
    const open=()=>{const lib=new Library(plugin);lib.open();return lib;};

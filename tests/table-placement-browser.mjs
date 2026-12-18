@@ -37,7 +37,7 @@ const stub={name:'obsidian-test',setup:b=>{
         const field={setValue(value){input.checked=value;return field;},onChange(cb){input.onchange=()=>cb(input.checked);return field;}};
         fn(field);return this;}
     }
-    export class SecretComponent{} export class FuzzySuggestModal{} export class Menu{} export class TFile{} export class FileSystemAdapter{}
+    export class SecretComponent{} export class FuzzySuggestModal{} export class Menu{items=[];setUseNativeMenu(v){this.native=v;return this;}addSeparator(){return this;}addItem(f){const i={setTitle(s){i.title=s;return i;},setIcon(s){i.icon=s;return i;},onClick(){return i;}};f(i);this.items.push(i);return this;}showAtMouseEvent(){window.menuProbe=this;}} export class TFile{} export class FileSystemAdapter{}
     export const Platform={isDesktopApp:false};export const normalizePath=x=>x;export const addIcon=()=>{};
   `}));
 }};
@@ -71,7 +71,7 @@ const source=`
    const app={scope:{},workspace:{on(type,cb){handlers.set(type,cb);},getActiveViewOfType:()=>current},vault:{on:()=>{}},loadLocalStorage:()=>null},content=el('div');
    content.style.cssText='width:960px;height:770px;--interactive-accent:blue';document.body.append(content);
    const plugin=new PenbookPlugin(app,{value:{},writes:0});await plugin.onload();
-   const view=new PenbookView({app,contentEl:content},plugin);current=view;view.drawSidebar=()=>{};view.valid=true;
+   const view=new PenbookView({app,contentEl:content},plugin);current=view;view.valid=true;
    await view.onOpen();
    view.book.pages=[Object.assign(newPage('blank'),{width:500,height:500}),newPage('blank')];view.render();
    const panel=()=>document.querySelector('.pb-popover'),h=()=>view.undoStack.length;
@@ -82,6 +82,15 @@ const source=`
      pointer(s.ui,name,id,b.left+x*b.width/s.page.width,b.top+y*b.height/s.page.height,.5,'mouse');
    };
    const isPreview=()=>{const c=surface().ui,k=c.width/500,d=c.getContext('2d').getImageData(Math.round(79*k),Math.round(94*k),Math.ceil(3*k),Math.ceil(76*k)).data;return d.some((x,i)=>i%4===3&&x>0);};
+   surface().ui.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true}));
+   check(window.menuProbe?.native===false&&window.menuProbe?.items.length>6&&window.menuProbe.items.every(i=>i.icon),'host DOM context menu has a glyph for each command');
+   const sideToggle=view.root.querySelector('[aria-label="显示或隐藏页面列表"]');check(sideToggle,'sidebar toggle');
+   sideToggle.click();await wait(()=>view.sidebar.getBoundingClientRect().width<1,'sidebar closed');
+   view.root.querySelector('[aria-label="显示或隐藏页面列表"]').click();await wait(()=>view.sidebar.getBoundingClientRect().width>100,'sidebar opened');
+   const nav=(name)=>view.sidebar.querySelector('[aria-label="'+name+'"]');
+   nav('目录').click();check(view.sidebar.querySelector('.pb-side-entry,.pb-side-empty'),'contents inside notebook');
+   nav('附件').click();check(view.sidebar.querySelector('.pb-side-empty'),'empty attachments');
+   nav('页面').click();check(view.sidebar.querySelector('.pb-page-card'),'return to thumbnails');
    await press();await wait(()=>surface().backgroundReady,'paper loaded');
    send('pointerdown',1,80,90);send('pointerup',1,80,90);await tick();check(!panel()&&!view.page.items.length&&h()===0,'click created no modal/history');
    send('pointerdown',2,80,90);send('pointermove',2,260,180);await tick();check(isPreview()&&!panel()&&h()===0,'visible provisional frame before release');
@@ -98,8 +107,12 @@ const source=`
    drag(7,[80,90],[260,180]);await wait(panel,'form for window blur test');window.dispatchEvent(new Event('blur'));await tick();check(!panel()&&h()===0,'window blur cancels');
    const finish=async(id,a,b,expected,rows,cols)=>{
      drag(id,a,b);await wait(panel,'row and column form');
-     [...panel().querySelectorAll('input')].forEach((f,i)=>{f.value=String(i?cols:rows);f.dispatchEvent(new Event('input',{bubbles:true}));});
-     button(panel(),'确定').click();await tick();
+     if(id===8){const cells=[...panel().querySelectorAll('.pb-table-picker button')];check(cells.length===64,'8×8 grid');
+       const active=cells[(rows-1)*8+cols-1];active.focus();
+       document.body.style.setProperty('--interactive-accent','rgb(22, 155, 88)');check(getComputedStyle(active).borderTopColor==='rgb(22, 155, 88)','colour follows host');
+       document.body.style.setProperty('--interactive-accent','rgb(221, 77, 111)');check(getComputedStyle(active).borderTopColor==='rgb(221, 77, 111)','theme change follows without rebuilding');check(panel().querySelectorAll('.is-picked').length===rows*cols,'grid preview');active.click();
+     }else{[...panel().querySelectorAll('input')].forEach((f,i)=>{f.value=String(i?cols:rows);f.dispatchEvent(new Event('input',{bubbles:true}));});
+     button(panel(),'确定').click();}await tick();
      const o=view.page.items.at(-1);check(o?.kind==='table'&&o.rows===rows&&o.columns===cols,'final row and column counts');
      check([o.x,o.y,o.w,o.h].every((value,i)=>close(value,expected[i],.05)),JSON.stringify(o));
      return o;
