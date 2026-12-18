@@ -391,7 +391,7 @@
 
 /* Keep nib choices content-sized. */
 .pb-popover .pb-choice-cards.pb-nib-cards{display:flex;flex-wrap:wrap;justify-content:center}
-.pb-popover .pb-nib-cards button{min-height:34px;min-width:0;width:auto;padding:6px 13px;border-radius:10px;white-space:nowrap}
+.pb-popover .pb-nib-cards button{min-height:34px;min-width:0;width:auto;padding:5px 13px;gap:4px;border-radius:10px;white-space:nowrap}
 .pb-mm-setting .pb-slider-heading{align-items:center}
 .pb-mm-entry{display:inline-flex;align-items:center;gap:6px;margin-inline-start:auto;color:var(--text-muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .pb-mm-entry>input[type=number]{width:5.2em;text-align:end;font:inherit}
@@ -520,3 +520,12 @@
 /* Navigation rows match the existing 14px switch labels. Keep card captions,
    slider values and headings at their original sizes. */
 .pb-popover.pb-tool-panel .pb-settings-row>span:not(.pb-row-value){font-size:14px}
+/* Keep the tab rail and its selected segment concentric at either end. */
+.pb-popover[role=dialog] .pb-segments{border-radius:14px;padding:3px}
+.pb-popover[role=dialog] .pb-segments button,
+.pb-popover[role=dialog] .pb-segments button.is-active,
+.pb-popover.pb-palette-panel button.pb-panel-icon{border-radius:10px}
+
+/* Only hide the two tool rails' scrollbar; keep overflow, wheel and touch scrolling. */
+.pb-toolbar-center>.pb-toolbar,.pb-context-wrap>.pb-tool-context{scrollbar-width:none}
+.pb-toolbar-center>.pb-toolbar::-webkit-scrollbar,.pb-context-wrap>.pb-tool-context::-webkit-scrollbar{display:none}

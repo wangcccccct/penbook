@@ -125,6 +125,14 @@ const source=`
      p.querySelector('button[aria-label="返回"]').click();check(document.activeElement===p.querySelector('[data-pb-align-entry]'),'restores focus to alignment row');
      p.querySelector('button[aria-label="关闭"]').click();
    }view.pen=savedPen;
+   view.colorPanel(sideToggle);const palette=panel(),rail=()=>palette.querySelector('.pb-segments');
+   for(let i=0;i<3;i++){rail().children[i].click();check(getComputedStyle(rail()).borderRadius==='14px'&&[...rail().children].every(el=>getComputedStyle(el).borderRadius==='10px'),'every end of color tabs stays rounded');}
+   palette.querySelector('button[aria-label="关闭"]').click();
+   for(const strip of [view.toolbar,view.contextEl]){
+     const original=strip.style.width;strip.style.width='100px';
+     check(getComputedStyle(strip).scrollbarWidth==='none'&&strip.scrollWidth>strip.clientWidth,'toolbar strip overflows with invisible scrollbar');
+     strip.scrollLeft=30;check(strip.scrollLeft>0,'strip can still scroll');strip.scrollLeft=0;strip.style.width=original;
+   }
    await press();await wait(()=>surface().backgroundReady,'paper loaded');
    send('pointerdown',1,80,90);send('pointerup',1,80,90);await tick();check(!panel()&&!view.page.items.length&&h()===0,'click created no modal/history');
    send('pointerdown',2,80,90);send('pointermove',2,260,180);await tick();check(isPreview()&&!panel()&&h()===0,'visible provisional frame before release');

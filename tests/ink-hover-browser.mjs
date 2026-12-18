@@ -238,11 +238,14 @@ const source=`
    const widthButton=()=>view.contextEl.querySelector('[aria-label="笔宽与笔画类型"]');
    const pane=()=>document.querySelector('.pb-popover');
    check(widthButton(),'actual width control in pen toolbar');
-   widthButton().click();const width=pane().querySelector('input[type=number]');
+   view.penPanel(widthButton());
+   const preview=()=>pane().querySelector('canvas.pb-pen-preview').toDataURL();
+   const nibSample=preview();pane().querySelector('[aria-label="关闭"]').click();
+   widthButton().click();check(preview()===nibSample,'pen and width panels render the same actual nib sample');const width=pane().querySelector('input[type=number]');
    check(width.value==='4.76'&&pane().querySelector('input[type=range]').getAttribute('aria-valuetext')==='4.76 mm','numeric width from exact 18 legacy units');
    check(view.width===18,'reading the rounded mm label does not mutate selected width');
    width.value='2.25';width.dispatchEvent(new Event('change',{bubbles:true}));
-   check(close(view.width,mmToDocumentWidth(2.25),1e-6)&&pane().textContent.includes('mm'),'manual mm input uses the same document width rendered by preview');
+   check(close(view.width,mmToDocumentWidth(2.25),1e-6)&&pane().textContent.includes('mm')&&preview()!==nibSample,'manual mm input changes the rendered stroke');
    pane().querySelector('[aria-label="关闭"]').click();
    const settingsRoot=content.createDiv();
    const defaultRow=plugin.testTab.getSettingDefinitions()[0].items.find(o=>o.name==='默认笔宽');defaultRow.render({controlEl:settingsRoot});
@@ -268,8 +271,8 @@ const source=`
      const labels=locale==='en'?['Round tip','Flat tip']:['圆头','平头'];
      check(tipButtons.map(b=>b.textContent).join()===labels.join()&&!p.querySelector('.pb-panel-note'),'nib buttons show names only');
      for(const button of tipButtons){
-       const size=button.getBoundingClientRect(),textSize=button.querySelector("span").getBoundingClientRect();
-       check(size.width-textSize.width<36&&size.height<47,'button sized to label '+JSON.stringify({size,textSize}));
+       const size=button.getBoundingClientRect(),contentWidth=Math.max(...[...button.children].map(el=>el.getBoundingClientRect().width));
+       check(size.width-contentWidth<36&&size.height<47,'button sized to nib preview and label '+JSON.stringify({size,contentWidth}));
      }
      tipButtons[0].click();await wait(()=>view.currentNib==='round','round choice still functional');
      pane().querySelector('.pb-nib-cards button:last-child').click();await wait(()=>view.currentNib==='flat','flat choice still functional');

@@ -849,15 +849,24 @@ export class PenbookView extends FileView {
   private ruledShape(g:Gesture){
     return this.snapToRulerEdge(this.makeShape(g.start,g.last,g.lastMoved,!g.ruler),g.ruler);
   }
+  private penWidthSample(panel:HTMLElement){
+    const canvas=panel.createEl('canvas',{cls:'pb-pen-preview',attr:{'aria-label':t("当前笔尖预览")}});
+    const sample=()=>{
+      const bounds=canvas.getBoundingClientRect(),w=bounds.width||280,h=bounds.height||70;
+      const dpr=panel.win.devicePixelRatio||1;
+      canvas.width=Math.max(1,Math.round(w*dpr));canvas.height=Math.max(1,Math.round(h*dpr));
+      const ctx=canvas.getContext('2d');if(!ctx)return;
+      ctx.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+      // Use document widths directly, rather than magnifying a thin stroke.
+      const margin=Math.min(w/4,Math.max(14,this.width)),points:Point[]=Array.from({length:80},(_,i)=>
+        [margin+(w-2*margin)*i/79,h*(.5+.2*Math.sin(i/13)),.18+.75*Math.sin(i/79*Math.PI)]);
+      const mark=this.inkStroke(points);mark.color=getComputedStyle(panel).getPropertyValue('--text-normal').trim();
+      this.renderer.draw(ctx,mark);
+    };sample();return sample;
+  }
   private penPanel(anchor:HTMLElement){popover(anchor,(panel,close)=>{panel.addClass('pb-tool-panel');const draw=()=>{
     panel.empty();panelHeader(panel,this.penLabel(this.pen,this.currentNib),()=>{close();this.drawContext();});
-    const canvas=panel.createEl('canvas',{cls:'pb-pen-preview',attr:{'aria-label':t("当前笔尖预览")}});
-    canvas.width=560;canvas.height=180;
-    const sample=()=>{
-      const ctx=canvas.getContext('2d')!;ctx.clearRect(0,0,560,180);
-      const points:Point[]=Array.from({length:80},(_,i)=>[35+i*6,90+Math.sin(i/13)*36,.18+.75*Math.sin(i/79*Math.PI)]);
-      const o=this.inkStroke(points);o.width=Math.max(5,this.width*2);o.color=getComputedStyle(panel).getPropertyValue('--text-normal').trim();this.renderer.draw(ctx,o);
-    };sample();
+    const sample=this.penWidthSample(panel);
     const tip=async(pen:Pen,nib?:Nib)=>{
       if(await this.choosePenNib(pen,nib)){draw();panel.querySelector<HTMLButtonElement>('.pb-choice-cards button[aria-pressed=true]')?.focus({preventScroll:true});}
     };
@@ -904,9 +913,8 @@ export class PenbookView extends FileView {
     popover(anchor,(panel,close)=>{
       const draw=()=>{
         panel.empty();panelHeader(panel,t("笔宽"),()=>{close();this.drawContext();});
-        const preview=panel.createDiv('pb-width-preview'),sample=preview.createDiv();
-        sample.style.height=`${this.width}px`;sample.style.background=this.color;
-        widthSlider(section(panel),t("笔宽"),this.width,.5,30,.1,n=>{this.width=n;sample.style.height=`${n}px`;});
+        const sample=this.penWidthSample(panel);
+        widthSlider(section(panel),t("笔宽"),this.width,.5,30,.1,n=>{this.width=n;sample();});
         if(this.solidNib){
           panel.createEl('p',{cls:'pb-panel-note',text:t("平头荧光笔与啫喱笔只用实线。切回圆头或普通画笔可继续使用之前的虚线、点线。")});
           return;
